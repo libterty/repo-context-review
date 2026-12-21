@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 664" width="760" height="664" role="img" aria-labelledby="title" xml:lang="en">
+  <title id="title">Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.</title>
+  <rect width="760" height="664" rx="16" fill="#f6f8fb"/>
+  <g font-family="Arial, Helvetica, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif" fill="#142e49">
+    <rect x="300" y="16" width="160" height="46" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-A" x="380" y="45" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Git diff</text>
+    <path d="M380 62V79" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 76h10l-5 8Z" fill="#597189"/>
+    <rect x="143" y="84" width="474" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-B" x="380" y="113" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Identify changed symbols and contracts</text>
+    <path d="M380 130V148 M195 160V148H565V160" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M190 160h10l-5 8Z" fill="#597189"/>
+    <path d="M560 160h10l-5 8Z" fill="#597189"/>
+    <rect x="24" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a9c7ed"/>
+    <path d="M25 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#e3efff"/>
+    <text id="label-C" x="195" y="197" text-anchor="middle" font-weight="700" font-size="18" fill="#184e98">Trace dependencies</text>
+    <circle cx="46" cy="237" r="4" fill="#184e98"/>
+    <text id="label-D" x="62" y="243" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Upstream callers</text>
+    <circle cx="46" cy="280" r="4" fill="#184e98"/>
+    <text id="label-E" x="62" y="286" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Downstream dependencies</text>
+    <circle cx="46" cy="323" r="4" fill="#184e98"/>
+    <text id="label-F" x="62" y="329" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Cross-service data flow</text>
+    <rect x="394" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a1d5ca"/>
+    <path d="M395 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#dff5f0"/>
+    <text id="label-I" x="565" y="197" text-anchor="middle" font-weight="700" font-size="18" fill="#0d6863">Check project context</text>
+    <circle cx="416" cy="237" r="4" fill="#0d6863"/>
+    <text id="label-H" x="432" y="243" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Git history and ADRs</text>
+    <circle cx="416" cy="280" r="4" fill="#0d6863"/>
+    <text id="label-J" x="432" y="286" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Tests and architecture docs</text>
+    <circle cx="416" cy="323" r="4" fill="#0d6863"/>
+    <text id="label-K" x="432" y="329" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">AGENTS.md and CLAUDE.md</text>
+    <path d="M195 348V368H565V348 M380 368V380" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 378h10l-5 8Z" fill="#597189"/>
+    <rect x="197" y="386" width="366" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-G" x="380" y="415" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Check the affected paths</text>
+    <path d="M380 432V451" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 448h10l-5 8Z" fill="#597189"/>
+    <rect x="197" y="456" width="366" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-L" x="380" y="485" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Compare old and new behavior</text>
+    <path d="M380 502V521" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 518h10l-5 8Z" fill="#597189"/>
+    <rect x="70" y="526" width="620" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-M" x="380" y="555" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Test the hypothesis against guards and counterexamples</text>
+    <path d="M380 572V591" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 588h10l-5 8Z" fill="#597189"/>
+    <rect x="197" y="596" width="366" height="46" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-N" x="380" y="625" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Report findings with evidence</text>
+  </g>
+</svg>

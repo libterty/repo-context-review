@@ -40,24 +40,7 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 ## 審查流程
 
-```mermaid
-flowchart TD
-    A["Git diff"] --> B["辨識變更的函式與資料契約"]
-    B --> C["追查依賴關係"]
-    C --> D["上游呼叫端"]
-    C --> E["下游依賴"]
-    C --> F["跨服務資料流"]
-    D --> G["核對受影響的路徑"]
-    E --> G
-    F --> G
-    H["Git 歷史與 ADR"] --> I["查證專案背景"]
-    J["測試與架構文件"] --> I
-    K["AGENTS.md 與 CLAUDE.md"] --> I
-    G --> L["比較修改前後的行為"]
-    I --> L
-    L --> M["檢查防護條件與反例"]
-    M --> N["列出問題與證據"]
-```
+![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/review-flow.zh-TW.svg)
 
 ## 從終端機查資料
 

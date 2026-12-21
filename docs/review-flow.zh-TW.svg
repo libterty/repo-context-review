@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 664" width="760" height="664" role="img" aria-labelledby="title" xml:lang="zh-TW">
+  <title id="title">審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。</title>
+  <rect width="760" height="664" rx="16" fill="#f6f8fb"/>
+  <g font-family="Arial, Helvetica, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif" fill="#142e49">
+    <rect x="300" y="16" width="160" height="46" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-A" x="380" y="45" text-anchor="middle" font-weight="600" font-size="19" fill="#fff">Git diff</text>
+    <path d="M380 62V79" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 76h10l-5 8Z" fill="#597189"/>
+    <rect x="196" y="84" width="368" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-B" x="380" y="113" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">辨識變更的函式與資料契約</text>
+    <path d="M380 130V148 M195 160V148H565V160" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M190 160h10l-5 8Z" fill="#597189"/>
+    <path d="M560 160h10l-5 8Z" fill="#597189"/>
+    <rect x="24" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a9c7ed"/>
+    <path d="M25 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#e3efff"/>
+    <text id="label-C" x="195" y="197" text-anchor="middle" font-weight="700" font-size="19" fill="#184e98">追查依賴關係</text>
+    <circle cx="46" cy="237" r="4" fill="#184e98"/>
+    <text id="label-D" x="62" y="243" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">上游呼叫端</text>
+    <circle cx="46" cy="280" r="4" fill="#184e98"/>
+    <text id="label-E" x="62" y="286" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">下游依賴</text>
+    <circle cx="46" cy="323" r="4" fill="#184e98"/>
+    <text id="label-F" x="62" y="329" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">跨服務資料流</text>
+    <rect x="394" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a1d5ca"/>
+    <path d="M395 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#dff5f0"/>
+    <text id="label-I" x="565" y="197" text-anchor="middle" font-weight="700" font-size="19" fill="#0d6863">查證專案背景</text>
+    <circle cx="416" cy="237" r="4" fill="#0d6863"/>
+    <text id="label-H" x="432" y="243" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">Git 歷史與 ADR</text>
+    <circle cx="416" cy="280" r="4" fill="#0d6863"/>
+    <text id="label-J" x="432" y="286" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">測試與架構文件</text>
+    <circle cx="416" cy="323" r="4" fill="#0d6863"/>
+    <text id="label-K" x="432" y="329" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">AGENTS.md 與 CLAUDE.md</text>
+    <path d="M195 348V368H565V348 M380 368V380" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 378h10l-5 8Z" fill="#597189"/>
+    <rect x="225" y="386" width="310" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-G" x="380" y="415" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">核對受影響的路徑</text>
+    <path d="M380 432V451" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 448h10l-5 8Z" fill="#597189"/>
+    <rect x="225" y="456" width="310" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-L" x="380" y="485" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">比較修改前後的行為</text>
+    <path d="M380 502V521" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 518h10l-5 8Z" fill="#597189"/>
+    <rect x="225" y="526" width="310" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-M" x="380" y="555" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">檢查防護條件與反例</text>
+    <path d="M380 572V591" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M375 588h10l-5 8Z" fill="#597189"/>
+    <rect x="225" y="596" width="310" height="46" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-N" x="380" y="625" text-anchor="middle" font-weight="600" font-size="19" fill="#fff">列出問題與證據</text>
+  </g>
+</svg>

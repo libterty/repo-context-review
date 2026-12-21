@@ -40,24 +40,7 @@ Use the actual target branch. For a local review, use `review --staged` or `revi
 
 ## How the review works
 
-```mermaid
-flowchart TD
-    A["Git diff"] --> B["Identify changed symbols and contracts"]
-    B --> C["Trace dependencies"]
-    C --> D["Upstream callers"]
-    C --> E["Downstream dependencies"]
-    C --> F["Cross-service data flow"]
-    D --> G["Check the affected paths"]
-    E --> G
-    F --> G
-    H["Git history and ADRs"] --> I["Check project context"]
-    J["Tests and architecture docs"] --> I
-    K["AGENTS.md and CLAUDE.md"] --> I
-    G --> L["Compare old and new behavior"]
-    I --> L
-    L --> M["Test the hypothesis against guards and counterexamples"]
-    M --> N["Report findings with evidence"]
-```
+![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/review-flow.svg)
 
 ## Inspect a snapshot from the terminal
 
