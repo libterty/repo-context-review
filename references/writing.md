@@ -5,6 +5,8 @@ The review report and the PR comment have different readers. The report goes to 
 ## One finding, one comment
 
 - Anchor the comment on the changed line that causes the problem, not on the line where the symptom shows up. Mention the consuming file:line in the text.
+- When the cause is a removal, anchor on the deleted line in the old revision, not on whatever replaced it, and name both the deleted line and the line to change. A comment about something that was taken out reads as unrelated when it sits on a new line that does not show the removal.
+- Give every comment one explicit ask. A finding with nothing to change on any line belongs in the review summary, not inline; an inline comment that only describes a risk leaves the author guessing what you want.
 - Keep it short: one or two sentences on what goes wrong, one sentence on the cause, one sentence on the fix. Then add a code block if it helps. Leave analysis, alternatives you ruled out and your verification steps in the report.
 - Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name.
 - Mark minor items with the team's prefix, such as `NIT:`. Use a `suggestion` block when the fix fits on the commented lines.
@@ -20,7 +22,7 @@ The review report and the PR comment have different readers. The report goes to 
 
 - When you suggest removing or rewriting someone's work, ask instead of ordering. Leave room for a reason you may not know about: "Would it be simpler to …? If there is another constraint, let me know."
 - Treat missing tests as a request, not a bug. Name the exact case that is not covered.
-- Write in the language the team uses for reviews. Keep identifiers, commands and quoted text in their original form.
+- Write in the language the team uses for reviews, and compose in that language instead of translating an English draft. Keep identifiers, commands and quoted text in their original form. Sentences that keep English word order cost the reader a second pass, and loan vocabulary from another variant of the same language reads as foreign.
 
 ## Check before showing the draft
 
@@ -37,6 +39,8 @@ The review report and the PR comment have different readers. The report goes to 
 ## 一個問題一則 comment
 
 - comment 放在造成問題的那一行，不是放在症狀出現的地方。使用端的 file:line 寫進內文。
+- 問題出在被刪掉的程式碼時，comment 標在舊版的刪除那一行，不要標在取代它的新行，並在內文同時點出被刪的那行和要改的那行。把「某段被拿掉了」標在一行看不出刪除的新程式碼上，讀的人看不出關聯。
+- 每則 comment 都要有一個明確的請求。某個問題在任何一行上都沒有東西要改，就寫進 review 總結，不要做成 inline comment；只描述風險、沒說要幹嘛的 inline comment，作者只能用猜的。
 - 寫短：問題一到兩句、原因一句、建議一句，需要的話再接程式碼。分析過程、排除過的可能和驗證步驟留在報告裡。
 - 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住，不要用函式名稱開頭。
 - 小問題用團隊習慣的前綴，例如 `NIT：`。修法剛好落在被留言的那幾行，就用 `suggestion` 區塊。
@@ -52,7 +56,8 @@ The review report and the PR comment have different readers. The report goes to 
 
 - 建議刪掉或重寫別人的實作時，用問的，不用命令句，並留空間給你可能不知道的考量：「不知道改成……會不會比較單純？如果有其他考量再跟我說一下，謝謝～」
 - 缺測試是請求，不是 bug。具體寫出哪個情境沒測到。
-- 用團隊平常 review 的語言。識別字、指令和引用的原文維持原樣。
+- 用團隊平常 review 的語言直接想、直接寫，不要先寫英文再翻。識別字、指令和引用的原文維持原樣。
+- 中文常見的翻譯腔：被動句（「欄位會被丟掉」）、英文關係子句直譯成一長串定語（「這份規格說不該走的 NAT 路徑」）、把 any 翻成「任何」、把 guard 翻成「守」（「有測試在守這件事」）。用詞也要是台灣的說法：限制不是約束、資料不是數據、預設不是默認、設定不是配置。
 
 ## 給草稿前自己檢查
 
