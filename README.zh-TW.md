@@ -42,28 +42,55 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 ![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/review-flow.zh-TW.svg)
 
-## 從終端機查資料
+## CLI 指令與參數
 
-在目標專案內執行。CLI 會輸出 JSON，供你或 Agent 進一步查證。
+在要分析的 Git 專案內執行，結果會以 JSON 顯示。以下的 `S` 指向 `install user` 安裝的腳本。若用 `install project`，請把第一行換成 `S="$(git rev-parse --show-toplevel)/.agents/skills/repo-context-review/scripts/repo_context.py"`。
 
 ```bash
 S="$HOME/.agents/skills/repo-context-review/scripts/repo_context.py"
+python3 -I -B "$S" review --worktree --focus src/fim --term retarget
+```
+
+這行指令會比對 HEAD 和工作區已追蹤的變更，優先檢查 `src/fim`，並在從 diff 找到的搜尋詞之外，加查 `retarget`。其他目錄的呼叫端仍可能出現在結果中。若目前沒有變更，想直接查現有程式碼，請用 `trace`。
+
+```bash
+python3 -I -B "$S" trace retarget --focus src/fim
+python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term retarget --term retarget_id --limit 60
+```
+
+### 指令
+
+| 指令 | 用途 |
+|---|---|
+| `map` | 列出主要目錄、可能的程式入口與文件。 |
+| `trace NAME` | 找出符號、事件或欄位的引用位置，以及可能的 Python 呼叫端。 |
+| `review` | 比對變更。必須從 `--base REF`、`--staged`、`--worktree` 三者中選一個。 |
+| `install user` | 將 Skill 安裝到個人家目錄，供 Codex 和 Claude Code 在所有專案使用。 |
+| `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
+
+### 參數
+
+| 參數 | 適用指令 | 說明 |
+|---|---|---|
+| `--focus PATH` | `map`、`trace`、`review` | 優先檢查一個檔案或目錄。路徑從 Git 根目錄算起，其他路徑仍會納入搜尋。 |
+| `--term TEXT` | `map`、`trace`、`review` | 加入區分大小寫的搜尋詞，按字面比對。可重複指定。只搜 `retarget` 不會命中 `retarget_id`，想查兩者就各加一次。 |
+| `--limit N` | `map`、`trace`、`review` | 多數清單最多顯示 N 筆，預設 24，可填 1–200。變更檔案清單的顯示上限最低為 50 筆。調高此值不會擴大掃描範圍。 |
+| `--base REF` | `review` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。 |
+| `--head REF` | `map`、`trace`、`review --base` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。 |
+| `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
+| `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
+| `-h`、`--help` | 所有指令 | 顯示用法後結束。 |
+
+`--head` 不能和 `--staged` 或 `--worktree` 一起用。工具不分析未追蹤檔案的內容，也不會自動更新遠端分支。每個搜尋詞最長 200 個字元。合併 `trace` 名稱、手動指定的詞和從 diff 擷取的詞後，會依序取前 32 個不重複的詞。
+
+### 其他範例
+
+```bash
 python3 -I -B "$S" map
 python3 -I -B "$S" trace "order.created" --head HEAD
-python3 -I -B "$S" review --base origin/main --head HEAD
 python3 -I -B "$S" review --staged
 python3 -I -B "$S" review --worktree --focus services/orders --term order_id
 ```
-
-| 模式 | 分析範圍 |
-|---|---|
-| `map` | 主要目錄、可能的程式入口與文件 |
-| `trace NAME` | 符號或事件的引用位置，以及 Python 呼叫線索 |
-| `review --base REF` | 從與 REF 的共同祖先比到指定 head，不含本機修改 |
-| `review --staged` | 從 HEAD 比到暫存區 |
-| `review --worktree` | 從 HEAD 比到工作區已追蹤的檔案，含暫存修改 |
-
-map 和 trace 預設讀取工作區已追蹤的檔案，可用 `--head REF` 指定版本。工具不分析未追蹤檔案的內容，也不會自動更新遠端分支。
 
 ## 限制與資料處理
 

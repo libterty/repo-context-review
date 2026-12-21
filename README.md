@@ -42,28 +42,55 @@ Use the actual target branch. For a local review, use `review --staged` or `revi
 
 ![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/review-flow.svg)
 
-## Inspect a snapshot from the terminal
+## CLI reference
 
-Run these inside the target repository. The CLI returns JSON evidence for the agent or a human reviewer to verify.
+Run these commands inside the repository you want to inspect. The CLI returns JSON. Set `S` to the script installed by `install user`. For `install project`, use `S="$(git rev-parse --show-toplevel)/.agents/skills/repo-context-review/scripts/repo_context.py"` instead.
 
 ```bash
 S="$HOME/.agents/skills/repo-context-review/scripts/repo_context.py"
+python3 -I -B "$S" review --worktree --focus src/fim --term retarget
+```
+
+This reviews tracked changes since HEAD, checks `src/fim` first, and adds `retarget` to the search terms inferred from the diff. Callers outside `src/fim` can still appear. If the diff is empty, use `trace` to search the current code directly.
+
+```bash
+python3 -I -B "$S" trace retarget --focus src/fim
+python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term retarget --term retarget_id --limit 60
+```
+
+### Commands
+
+| Command | Purpose |
+|---|---|
+| `map` | List top-level areas, likely entry points and documents. |
+| `trace NAME` | Find references to a symbol, event or field and potential Python callers. |
+| `review` | Compare changes. Choose exactly one of `--base REF`, `--staged` or `--worktree`. |
+| `install user` | Install for both Codex and Claude Code under your home directory. |
+| `install project` | Install for both tools under the current Git root. |
+
+### Options
+
+| Option | Applies to | Behavior |
+|---|---|---|
+| `--focus PATH` | `map`, `trace`, `review` | Prioritize one file or directory relative to the Git root. Other paths remain eligible. |
+| `--term TEXT` | `map`, `trace`, `review` | Add a case-sensitive literal search term. Repeat for multiple terms. For example, `retarget` does not match `retarget_id` on its own. |
+| `--limit N` | `map`, `trace`, `review` | Show up to N items in most lists. Default 24, range 1–200. The changed-file list has a minimum cap of 50. This does not increase the scan budget. |
+| `--base REF` | `review` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. |
+| `--head REF` | `map`, `trace`, `review --base` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. |
+| `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |
+| `--worktree` | `review` | Compare HEAD to tracked files on disk, including staged and unstaged edits. |
+| `-h`, `--help` | All commands | Print usage and exit. |
+
+Do not combine `--head` with `--staged` or `--worktree`. The CLI excludes untracked content and does not fetch remote refs. Each search term can contain up to 200 characters. The first 32 distinct terms are used, including the trace name, explicit terms and terms inferred from the diff.
+
+### More examples
+
+```bash
 python3 -I -B "$S" map
 python3 -I -B "$S" trace "order.created" --head HEAD
-python3 -I -B "$S" review --base origin/main --head HEAD
 python3 -I -B "$S" review --staged
 python3 -I -B "$S" review --worktree --focus services/orders --term order_id
 ```
-
-| Mode | What it inspects |
-|---|---|
-| `map` | Top-level areas, likely entry points and documents |
-| `trace NAME` | Matching references and Python call candidates |
-| `review --base REF` | Merge base with REF through the chosen head, excluding local edits |
-| `review --staged` | HEAD to the index |
-| `review --worktree` | HEAD to tracked files on disk, including staged edits |
-
-Map and trace default to tracked working files. Use `--head REF` for a committed snapshot. The CLI excludes untracked content. It does not update local refs.
 
 ## Limits and data handling
 
