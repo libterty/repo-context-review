@@ -117,3 +117,7 @@ The analyzer runs locally without a model API. Use a trusted Git checkout. Git f
 ## Test
 
 From the cloned directory, run `python3 -I -B tests/smoke.py`. The checks create temporary Git repositories and use an isolated home directory.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to run the checks and send a change. Report vulnerabilities as described in [SECURITY.md](SECURITY.md). This project follows the [Code of Conduct](CODE_OF_CONDUCT.md) and is released under the [MIT License](LICENSE).
