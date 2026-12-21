@@ -1,0 +1,16 @@
+# Only github-actions: this project has no requirements.txt, pyproject.toml or lock file.
+# Once a month, minor and patch bumps grouped into one PR; a new release waits 7 days (cooldown).
+# The workflows pin actions by commit SHA; dependabot keeps the SHA pin when it bumps them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    labels: [dependencies]

@@ -10,7 +10,6 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess as sp
-import sys
 
 # The standalone CLI can be used with either local agent without cloud credentials.
 GUIDE = """Respond in English or Traditional Chinese to match the user. Run python3 -I -B with the absolute path to repo_context.py next to this file from the target repository.
