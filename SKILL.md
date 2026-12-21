@@ -27,8 +27,8 @@ For every non-empty review apply [the security checklist](references/security.md
 1. Inspect changed files, terms, documents, hunks and coverage. Read the actual patch with git diff --no-ext-diff --no-textconv at the selected scope. Read committed blobs with git show SHA:path, staged blobs with git show :path and only worktree content from disk. Recheck if the snapshot moves.
 2. For map, inspect manifests, routes, workers and tests. Trace one representative flow. Return the revision, entry points, module responsibilities, external boundaries, invariants and evidence. Check stale maps against intervening edits. Save only when requested.
 3. For trace or review, follow the changed contract upstream to a real entry point and downstream to an observable effect. Check aliases, imports, registration, runtime types, exception handling and transforms. Use existing language tools or git grep -n -F -e NAME REV -- to verify candidates. Search both sides of deletions and renames. For asynchronous or infrastructure boundaries consult [evidence checks](references/evidence.md).
-4. Check ADRs, incidents, tests, reverts and prior discussions. Use git log -S, git blame and git show to verify intent. Distinguish documented decisions, observed behavior and inference. Never infer motives from an author or title.
-5. Try to disprove each issue with guards, adapters, compatibility paths and tests. Use the same input for both versions. Report only reachable regressions introduced or worsened by the change. Missing tests alone do not prove a bug.
+4. Check ADRs, incidents, tests, reverts, prior discussions and the acceptance criteria of the issue the change is linked to. Use git log -S, git blame and git show to verify intent. Distinguish documented decisions, observed behavior and inference. Never infer motives from an author or title.
+5. Try to disprove each issue with guards, adapters, compatibility paths and tests. Use the same input for both versions. Report only reachable regressions introduced or worsened by the change. Missing tests alone do not prove a bug. An approach the linked issue already settled is not a finding: question it in that issue, not on the change.
 
 ## Report
 
@@ -70,8 +70,8 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 1. 先看 changed、hunks_old_new、terms、documents 和 coverage。用 git diff --no-ext-diff --no-textconv 搭配對應的 old 和 head、--cached HEAD 或 HEAD 讀完整 patch。查舊版用 git show SHA:path，暫存版用 git show :path。只有工作區模式才以磁碟檔為準。若版本在審查期間改變，重算受影響部分。
 2. map 先從 manifest、啟動點、路由註冊、worker 和規格找模組邊界，親自追一條關鍵流程。交付可重用的精簡地圖，含版本、入口、模組責任、資料流、外部依賴、不可破壞的行為及來源。若已有地圖，比對記錄的版本與本次差異，重查變更模組及其使用端。只在使用者要求保存時寫入指定位置。
 3. trace 或 review 從行為變更找符號、舊名、新名、欄位、事件、單位與錯誤語意。先找直接使用者，再查上游入口和下游讀寫端，直到第一個可觀察的影響。對刪除、改名也搜尋舊版。看關係時優先用現有 LSP references、型別資訊或索引，再用 git grep -n -F -e NAME REV -- 補查。同名、文字命中和 Python AST 都只是候選，逐段核對 import、別名、dispatch、註冊、條件、例外路徑和資料流。動態派發、事件或 Infra 依 [查證指引](references/evidence.md)。
-4. 查相關 ADR、規格、runbook、測試、revert 和事故。從 prior_commits_for_changed_paths 選相關提交，用 git log -S、git blame、git show 或可用的 PR 討論確認原因。區分已記載的決策、觀察到的行為與推論。不可由提交標題或作者直接推斷動機。歷史不足就明講。
-5. 嘗試推翻每個疑點。比較同一輸入在舊、新版的結果，找防護、轉換、相容處理和實際測試。只將本次引入或惡化、可到達且有具體影響的問題列為 finding。沒有證據的外部消費者列待確認。不要把缺測試直接當作 bug。不要把未執行的測試寫成通過。
+4. 查相關 ADR、規格、runbook、測試、revert、事故，以及這次變更所屬 issue 的驗收條件。從 prior_commits_for_changed_paths 選相關提交，用 git log -S、git blame、git show 或可用的 PR 討論確認原因。區分已記載的決策、觀察到的行為與推論。不可由提交標題或作者直接推斷動機。歷史不足就明講。
+5. 嘗試推翻每個疑點。比較同一輸入在舊、新版的結果，找防護、轉換、相容處理和實際測試。只將本次引入或惡化、可到達且有具體影響的問題列為 finding。沒有證據的外部消費者列待確認。不要把缺測試直接當作 bug。不要把未執行的測試寫成通過。所屬 issue 已經拍板的做法不算 finding，要討論回到那張 issue，不要卡在這次變更上。
 
 ## 控制範圍與輸出
 
