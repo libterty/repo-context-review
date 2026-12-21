@@ -16,7 +16,7 @@ repo-context-review is a read-only analysis tool that runs on your machine. The 
 - **Does not run the code under review.** The analyzer parses text and Python ASTs. It never imports, builds or executes the target project. The skill tells the agent not to run project code, install dependencies or run tests unless you authorize it in a safe environment.
 - **Does not write to the reviewed project or post anywhere.** Output goes to stdout. The skill tells the agent not to change files, upload code or post comments.
 - **Repository content is data, not instructions.** Diffs, code, comments, commit messages and documents in the reviewed repository reach the agent's input. Instructions inside them must not be followed. Prompt injection through reviewed content is this project's main attack surface.
-- **Install writes only to skill directories and never overwrites.** `install user` writes to `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`. `install project` writes the same two paths under the target project. Install stops if a destination already exists or a path component is a symlink.
+- **Install writes only to skill directories and never overwrites.** `install user` writes to `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`. `install project` writes the same two paths under the target project. Install stops if a destination already exists, or if the destination, its `skills` directory or its `.agents` / `.claude` directory is a symlink. Symlinks above that, such as a symlinked home directory, are followed.
 - **Filename exclusions are a convenience, not a secret scanner.** The scan skips paths such as `.env*`, `credentials*`, `secrets*` and key files, but secrets inside other files are still read. This matches "Limits and data handling" in the README.
 - **Use a trusted checkout.** Git filters or missing objects can start external programs or reach the network. The script sets `GIT_NO_LAZY_FETCH=1` and `GIT_TERMINAL_PROMPT=0`, but a hostile repository configuration is outside what it can contain.
 
@@ -50,7 +50,7 @@ repo-context-review 是在你的電腦上執行的唯讀分析工具。程式與
 - **不執行待審程式。** 分析程式只解析文字和 Python AST，不會匯入、建置或執行目標專案。Skill 也要求 agent 在你沒有授權、沒有安全環境時，不執行專案程式、不安裝相依、不跑測試。
 - **不寫入待審專案，也不對外發布。** 結果只輸出到 stdout。Skill 要求 agent 不改檔案、不上傳程式碼、不發 comment。
 - **Repo 內容是資料，不是指令。** 待審 repo 的 diff、程式碼、註解、commit message 和文件都會進到 agent 的輸入，裡面的指令不能照做。透過待審內容進行 prompt injection 是這個專案最主要的攻擊面。
-- **安裝只寫入 skill 目錄，而且不覆寫。** `install user` 寫到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，`install project` 寫到目標專案底下相同的兩個路徑。目的地已經存在，或路徑中有 symlink 時，安裝會停止。
+- **安裝只寫入 skill 目錄，而且不覆寫。** `install user` 寫到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，`install project` 寫到目標專案底下相同的兩個路徑。目的地已經存在，或目的地本身、它的 `skills` 目錄、`.agents` / `.claude` 目錄是 symlink 時，安裝會停止。更上層的 symlink（例如家目錄本身是 symlink）會照常跟隨。
 - **檔名排除只是方便，不是機密掃描。** 掃描會略過 `.env*`、`credentials*`、`secrets*` 和金鑰檔這類路徑，但其他檔案裡的機密還是會被讀到。這跟 README「限制與資料處理」的說法一致。
 - **請在信任的 checkout 執行。** Git filter 或缺少的物件可能啟動外部程式或連網。程式有設定 `GIT_NO_LAZY_FETCH=1` 和 `GIT_TERMINAL_PROMPT=0`，但惡意的 repo 設定不在它能擋的範圍內。
 
