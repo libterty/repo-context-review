@@ -1,0 +1,86 @@
+name: Bug report
+description: The script or the skill behaves differently from the README or from what you expected
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reproduce with a small synthetic repository when you can. Command output can contain paths and code from the project you analyzed.
+        For security problems (repository content steering the agent, install writing outside the skill directories, secrets in the output), do not open an issue. Follow SECURITY.md.
+  - type: dropdown
+    id: command
+    attributes:
+      label: Command
+      multiple: true
+      options:
+        - map
+        - trace
+        - review --base
+        - review --staged
+        - review --worktree
+        - install user
+        - install project
+        - The skill itself (agent instructions)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The behavior you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Full command and JSON output
+      description: The exact command and the relevant part of the output. Mask paths, tokens and internal code.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: python3 --version
+    validations:
+      required: true
+  - type: input
+    id: git
+    attributes:
+      label: Git version
+      placeholder: git --version
+    validations:
+      required: true
+  - type: input
+    id: languages
+    attributes:
+      label: Languages of the analyzed project
+      placeholder: e.g. Python, TypeScript, Go
+    validations:
+      required: true
+  - type: dropdown
+    id: regression
+    attributes:
+      label: Is this a regression?
+      options:
+        - "No"
+        - "Yes"
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: last-good
+    attributes:
+      label: Last working commit
+      description: If it is a regression, the commit or version where it last worked.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate
+          required: true
+        - label: I masked paths, tokens and internal code in everything above
+          required: true

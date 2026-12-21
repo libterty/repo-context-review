@@ -1,0 +1,47 @@
+name: Maintenance
+description: Work that does not change observable behavior, such as performance, refactoring, CI, docs or dependencies
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Maintenance does not change behavior that users can observe. If it does, open a bug report or a feature request instead.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - performance
+        - refactor
+        - CI
+        - docs
+        - dependencies
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What is slow, hard to change, error-prone or about to expire. For performance, include current numbers and how you measured them, or mark them as an estimate.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What will change, and what explicitly will not.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How to tell it is finished.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate
+          required: true

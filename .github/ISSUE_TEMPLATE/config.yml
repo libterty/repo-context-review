@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & ideas
+    url: https://github.com/libterty/repo-context-review/discussions
+    about: Ask questions and discuss ideas before opening an issue.
+  - name: Report a security vulnerability
+    url: https://github.com/libterty/repo-context-review/security/advisories/new
+    about: Do not open a public issue for security problems. Report them privately.
+  - name: README
+    url: https://github.com/libterty/repo-context-review/blob/main/README.md
+    about: Install, commands and limits.
