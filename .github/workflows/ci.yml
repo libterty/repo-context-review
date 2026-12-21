@@ -24,13 +24,18 @@ env:
 jobs:
   test:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        # 3.9 is the minimum the README declares; keep it.
-        python: ["3.9", "3.13", "3.14"]
+        python: ["3.13", "3.14"]
+        os: [ubuntu-latest]
+        include:
+          # 3.9 is the minimum the README declares; keep it.
+          # setup-python has no 3.9 build for ubuntu-latest (26.04), only for 22.04 and 24.04.
+          - python: "3.9"
+            os: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
