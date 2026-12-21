@@ -38,7 +38,13 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 請將 origin/main 換成實際的合併目標。想看本機修改時，可以用 `review --staged` 或 `review --worktree`。
 
-想要 PR comment 草稿，在指令後面加一句「寫成 PR comment」。每個問題會寫成一則給作者看的短 comment，證據留在審查報告裡，不會自動發出。寫法見 [PR comment 寫作指引](references/writing.md)。
+想要 PR comment 草稿，在指令後面加一句「寫成 PR comment」：
+
+```text
+/repo-context-review review --base origin/main 寫成 PR comment
+```
+
+先給審查報告，再把每個問題各寫成一則短 comment 草稿，並標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。不會自動發出，可以自己貼上，或請 Agent 加成 pending review。寫法見 [PR comment 寫作指引](references/writing.md)。
 
 ## 審查流程
 
