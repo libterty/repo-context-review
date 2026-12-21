@@ -117,3 +117,7 @@ Python AST 最多追兩層候選呼叫。其他語言以文字和宣告位置為
 ## 測試
 
 在本專案根目錄執行 `python3 -I -B tests/smoke.py`。測試會建立暫時的 Git 專案，並使用獨立的家目錄。
+
+## 參與貢獻
+
+執行檢查和送出修改的方式見 [CONTRIBUTING.zh-TW.md](CONTRIBUTING.zh-TW.md)。回報弱點請依照 [SECURITY.md](SECURITY.md)。這個專案遵守[行為準則](CODE_OF_CONDUCT.md)，並以 [MIT 授權](LICENSE)釋出。
