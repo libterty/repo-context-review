@@ -61,6 +61,7 @@ python3 -I -B "$S" review --worktree --focus services/orders --term order_id --l
 ```
 
 - **範圍。** 分支模式從共同祖先比到指定 head。暫存模式從 HEAD 比到 index。工作區模式包含已追蹤的暫存和未暫存修改。map 與 trace 預設看本機已追蹤檔，可用 --head 固定版本。未追蹤檔不納入分析。工具不會替你更新遠端分支。
+- **專案與資安。** 先依 `project_context` 的來源路徑和獨立的掃描統計[查證各模組](../references/evidence.md)。有變更時，再依 `security_review` 的[資安查核項目](../references/security.md)比對保護措施與既有報告。提示本身不能證明存在弱點。
 - **判讀。** 先看 snapshot、old、changed，再看 terms、other_file_hits、tests_or_docs 與 python_candidates_hop_1、hop_2。呼叫候選的四欄是呼叫者、被呼叫名稱、檔案、行號。prior_commits_for_changed_paths 只提供查詢起點，不代表該次提交就是設計依據。
 - **篩選。** --focus 讓目錄優先，仍會查其他目錄。--term 可重複，適合補上字串事件、SQL 欄位、Terraform 變數與路由。--limit 改變顯示數量，不會增加掃描上限。
 - **限制。** 最多從 60 個變更檔擷取符號、32 個搜尋詞，掃描前 5,000 個候選檔案，總量約 32 MiB，每檔 512 KiB。排除部分常見機密檔名、二進位檔、產物和 symlink。大型專案先看 coverage、total 和 shallow，再分區補查。動態 import、DI、繼承、條件註冊和跨服務關係仍需人工或 Agent 確認。
@@ -81,7 +82,7 @@ python3 -I -B "$S" review --worktree --focus services/orders --term order_id --l
 3. **用輸入證明差異。** [125, 75] 原本傳入整數 200，現在傳入浮點數 2.0。若金流只接受整數，可能拒收。若直接當分計價，金額只剩原本的 1%。沒有金流執行紀錄就不能斷言已少收款。
 4. **找測試盲點。** 原本只測空清單，Python 的 0.0 == 0 仍成立。建議在 checkout 邊界用假的 gateway 驗證 amount_cents 的值為 200，且型別是 int。
 
-這次以唯讀方式查證，沒有執行金流程式。另以 25 項自動檢查驗證範圍隔離、兩層呼叫、刪除與改名、跨語言事件搜尋、異常處理和安裝行為。這些檢查不等同真實專案的缺陷召回率。
+這次以唯讀方式查證，沒有執行金流程式。另以自動檢查驗證範圍隔離、兩層呼叫、刪除與改名、跨語言事件搜尋、異常處理、安裝行為、多技術專案辨識和資安審查提示。這些檢查不等同真實專案的缺陷召回率。
 
 ## 真實設定範例如何避免過度推論
 

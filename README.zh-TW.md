@@ -42,6 +42,20 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 ![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/review-flow.zh-TW.svg)
 
+## 專案辨識與資安審查
+
+照原本的方式執行即可，不需要另外加參數。
+
+```text
+/repo-context-review review --base origin/main 依模組確認技術和使用端，核對本次權限變動及既有弱點公告。把待確認項目分開列出。
+```
+
+- **先看哪個模組受影響。** `map`、`trace` 和非空的 `review` 會回傳 `project_context`。CLI 依副檔名統計語言，從依賴清單和部署檔名列出框架、資料儲存與基礎設施的可能選項，並附來源路徑。Agent 再查啟動程式和實際使用端。例如前端宣告 React，不能據此推定同一個 repo 的背景服務也用 React。[查證方式](references/evidence.md)
+- **每次審查都要交代資安範圍。** 非空的 `review` 會回傳 `security_review`。基本項目涵蓋授權、資料保護和輸入輸出。遇到依賴清單、鎖版檔或部署設定變動，再提醒核對既有弱點公告或部署權限。Agent 會分開列出已證實的變更影響與待確認事項，敏感值不寫進回覆。[資安查核表與來源](references/security.md)
+- **如何判讀結果。** `review_required` 表示要查證。CLI 不會執行弱點掃描或自動查詢 CVE。若有現成報告，將可供讀取的報告位置提供給 Agent。只看到套件名稱或版本範圍，無法判定實際版本受影響。空 diff 只回傳版本與變更摘要。
+
+辨識是依線索推測。支援常見的 Python、JavaScript、Go、Rust、JVM、.NET 等專案，無法辨識時仍可由 Agent 查證。每次另外讀取最多 100 份依賴清單，每份上限 512 KiB，總量約 32 MiB。用 `--focus` 指定優先目錄，查看 `project_context.coverage` 和 `signals.total` 確認省略範圍。
+
 ## CLI 指令與參數
 
 在要分析的 Git 專案內執行，結果會以 JSON 顯示。以下的 `S` 指向 `install user` 安裝的腳本。若用 `install project`，請把第一行換成 `S="$(git rev-parse --show-toplevel)/.agents/skills/repo-context-review/scripts/repo_context.py"`。

@@ -30,9 +30,12 @@ A synthetic Git project contains an unrelated function with the same name, an im
 3. For [125, 75], the value changes from integer 200 to float 2.0. A strict gateway could reject the call. A permissive gateway interpreting the value as cents could charge 1% of the expected amount. The code alone cannot show what a real payment processor did.
 4. The empty-order test still passes because 0.0 equals 0 in Python. Add a test at the gateway boundary asserting that amount_cents is 200 and its type is int.
 
-The example was reviewed statically. The 25 smoke checks cover Git scopes, two-hop candidate discovery, renames, deletions, event searches across languages, fallback behavior and installation. They do not measure defect recall on production projects.
+The example was reviewed statically. The smoke checks cover Git scopes, two-hop candidate discovery, renames, deletions, event searches across languages, fallback behavior, installation, mixed-stack detection and security review prompts. They do not measure defect recall on production projects.
 
 ## Reading the JSON
+
+- Check the [component evidence](../references/evidence.md) in `project_context` before attributing a framework or data store to a service. The manifest pass has its own coverage counters.
+- For a non-empty change, use [security review prompts](../references/security.md) to verify relevant controls and existing reports. The checks are pending until the reviewer examines the evidence.
 
 - Check snapshot, old and changed first. Then inspect terms, other_file_hits, tests_or_docs and python_candidates_hop_1 and hop_2. A call candidate contains caller, callee, file and line. Prior commit IDs are starting points for research.
 - Use --focus to prioritize a subtree and repeat --term for event names, SQL columns, routes or configuration keys. --limit changes the display count, not the scan budget.
