@@ -38,6 +38,8 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 請將 origin/main 換成實際的合併目標。想看本機修改時，可以用 `review --staged` 或 `review --worktree`。
 
+審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再把每個問題各寫成一則短 comment 草稿，並標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。不會自動發出，可以自己貼上，或請 Agent 加成 pending review。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。寫法見 [PR comment 寫作指引](references/writing.md)。
+
 ## 審查流程
 
 ![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/review-flow.zh-TW.svg)
