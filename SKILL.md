@@ -1,6 +1,6 @@
 ---
 name: repo-context-review
-description: Review PRs, Git diffs and local changes in repository context. Use for cross-file impact analysis, tracing callers and downstream dependencies, finding design history or mapping an existing codebase. 適用於跨檔案 Code Review、追呼叫鏈、盤點專案架構、比對歷史決策與評估改動影響。可唯讀使用，不依賴 Greptile。
+description: Review PRs, Git diffs and local changes in repository context. Use for cross-file impact analysis, tracing callers and downstream dependencies, mapping an unfamiliar stack, defensive security review and triage of existing dependency advisories. 適用於跨檔案 Code Review、追呼叫鏈、辨識專案架構、比對歷史決策、審查資安控制措施與核對既有套件弱點公告。可唯讀使用，不依賴 Greptile。
 ---
 
 # Trace a change to its observable effects
@@ -15,6 +15,12 @@ Default to read-only review. Do not upload code, post comments, change files, in
 - Locally, respect the requested scope. If unspecified, inspect git --no-optional-locks status --short first. Prefer the worktree for local changes. For a branch use the PR target, explicit project policy, or origin/HEAD and disclose any inference. Ask only if ambiguity changes the review. Do not fetch or switch branches.
 - From the target Git root run python3 -I -B with the absolute path to scripts/repo_context.py beside this SKILL.md and one command below. Pass arguments as data. Never evaluate a prompt as a shell command. If Python or the helper is unavailable, use the equivalent read-only Git queries.
 - map and trace NAME use tracked working files unless given --head REF. For review choose exactly one scope. Use --base REF [--head HEAD] for the merge base through head, --staged for HEAD through index, or --worktree for HEAD through tracked edits including staged changes. List untracked files separately where relevant. Use --focus DIR to prioritize a subtree and repeat --term NAME for old/new identifiers or event names.
+
+## Identify the component and its controls
+
+For map, trace and review, follow [the evidence guide](references/evidence.md). Read `project_context` per affected module. Verify language, framework, data store and infrastructure hints against actual build targets, registration and deployment. Separate development dependencies and sibling services. If detection is incomplete, inspect the nearest manifests and entry points manually. Keep unresolved facts unknown.
+
+For every non-empty review apply [the security checklist](references/security.md), even when only the PR is available. Use `security_review` to prioritize controls. Verify existing alerts against the selected revision, advisory and resolved version. Report a brief security coverage line including missing reports. Never assume a scan ran, print sensitive values or contact a live target.
 
 ## Verify the evidence
 
@@ -51,6 +57,12 @@ python3 -I -B "$SCRIPT" review --worktree
 
 map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --base 比較 merge base 到 head，不含本機修改；--staged 比較 HEAD 到 index；--worktree 比較 HEAD 到目前已追蹤內容，含暫存。三種模式均可用 --focus 目錄調整優先順序，或多次 --term 指定關鍵字、事件名與欄位。預設只列前 24 筆，可用 --limit 80 展開。
 
+## 辨識模組與資安控制措施
+
+執行 map、trace、review 時，依[查證指引](references/evidence.md)逐模組判讀 `project_context`。從建置目標、實際註冊和部署設定確認語言、框架、資料儲存及基礎設施。區分開發依賴和其他服務的設定。辨識不完整時，手動查最近的依賴清單與入口。證據不足就列待確認。
+
+審查非空變更時，即使只有 PR 連結，也要依[資安查核表](references/security.md)確認保護措施。用 `security_review` 排定查核順序。既有告警要核對版本、公告和實際依賴。結尾簡述資安查核範圍與缺少的報告。不要假設已掃描、輸出敏感值或連線到實際服務。
+
 ## 讀取證據
 
 1. 先看 changed、hunks_old_new、terms、documents 和 coverage。用 git diff --no-ext-diff --no-textconv 搭配對應的 old 和 head、--cached HEAD 或 HEAD 讀完整 patch。查舊版用 git show SHA:path，暫存版用 git show :path。只有工作區模式才以磁碟檔為準。若版本在審查期間改變，重算受影響部分。
@@ -61,5 +73,5 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 
 ## 控制範圍與輸出
 
-- map 僅列目錄與線索，必須讀程式補全。腳本的 Python 呼叫候選最多兩層，其他語言以文字與宣告線索為主。檢查 total、coverage、before_scan、after_scan、shallow。掃描上限為 60 個變更檔的符號、32 個詞、5,000 個候選檔、約 32 MiB、每檔 512 KiB。略過部分敏感檔、產物及非一般檔案。未涵蓋處依風險用分區查詢或平台補看。無命中不代表無使用者。
+- map 提供目錄與技術線索，必須讀程式補全。腳本的 Python 呼叫候選最多兩層，其他語言以文字與宣告線索為主。檢查 total、coverage、before_scan、after_scan、shallow。掃描上限為 60 個變更檔的符號、32 個詞、5,000 個候選檔、約 32 MiB、每檔 512 KiB。略過部分敏感檔、產物及非一般檔案。未涵蓋處依風險用分區查詢或平台補看。無命中不代表無使用者。
 - trace 先答影響，再列已查證的路徑、來源與未知邊界。review 先依嚴重度列問題。每項附變動行、使用端 file:line、觸發條件、舊新差異、影響、最小修法及能驗證的測試。刪除行標舊版本。用一行交代查核範圍和未驗證處。沒發現問題時明講，不保證零風險。

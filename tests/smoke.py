@@ -120,7 +120,8 @@ def run_checks(tmp):
         for name in [".agents", ".claude"]:
             dest = base / name / "skills" / "repo-context-review"
             check(all((dest / f).read_bytes() == (SCRIPT.parents[1] / f).read_bytes()
-                      for f in ("SKILL.md", "references/evidence.md", "scripts/repo_context.py")),
+                      for f in ("SKILL.md", "references/evidence.md", "references/security.md",
+                                "scripts/repo_context.py")),
                   str(dest.relative_to(tmp)))
     check(call("install", "project", fail=True), "no overwrite")
     installed = repo / ".claude/skills/repo-context-review/scripts/repo_context.py"
@@ -134,6 +135,99 @@ def run_checks(tmp):
     guide = (dest / "SKILL.md").read_text(encoding="utf-8")
     check("Traditional Chinese" in guide and "繁體中文" in (SCRIPT.parents[1] / "SKILL.md").read_text(encoding="utf-8")
           and "先辨識需求" in guide, "bilingual instructions")
+    check("security_review" in guide and "project_context" in guide, "standalone review guidance")
+
+    def technologies(result):
+        return {row["name"] for row in result["project_context"]["signals"]["items"]}
+
+    repo = tmp / "polyglot"
+    init()
+    write("web/package.json", json.dumps({
+        "name": "express", "description": "Django Redis",
+        "dependencies": {"react": "1", "pg": "1"},
+        "devDependencies": {"vue": "2"},
+        "scripts": {"dev": "echo DO_NOT_EMIT"},
+    }))
+    write("web/main.tsx", "export const title = 'example'\n")
+    write("worker/go.mod", "module example.org/worker\nrequire github.com/gin-gonic/gin v1.0.0\n")
+    write("worker/job.go", "package worker\n")
+    write("infra/main.tf", "# infrastructure marker\n")
+    write("infra/service/Dockerfile", "FROM scratch\n")
+    write("docs/README.md", "FastAPI and MySQL are examples only\n")
+    write("secrets/package.json", '{"dependencies":{"mongoose":"1"}}')
+    write("api/requirements.txt", "# Django\nflask==1\npsycopg[binary]==2\n")
+    write("api/app.py", "value = 1\n")
+    write("db/Cargo.toml", '[dependencies]\nrusqlite = "1"\n')
+    write("db/lib.rs", "pub fn run() {}\n")
+    commit("Set up independent components")
+    git("switch", "-qc", "update")
+    result = call("map")
+    context = result["project_context"]
+    check({row["name"] for row in context["languages"]} == {"Python", "TypeScript", "Go", "Rust"},
+          "languages across modules")
+    check(technologies(result) == {"React", "Vue", "PostgreSQL", "Gin", "Terraform", "Container build",
+                                   "Flask", "SQLite"}, "framework, store and infra hints exclude prose and secrets")
+    check("DO_NOT_EMIT" not in json.dumps(context), "no raw manifest values")
+    signals = context["signals"]["items"]
+    check(any(s["name"] == "Vue" and s["path"] == "web/package.json"
+              and s["evidence"] == "devDependencies" for s in signals), "development dependency attribution")
+    check(any(s["name"] == "Flask" and s["line"] == 2 for s in signals), "manifest line evidence")
+    check(call("map", "--focus", "worker", "--limit", "1")["project_context"]["signals"]["items"][0]["name"]
+          == "Gin", "component focus and output limit")
+    check("security_review" not in result and "security_review" not in call("review", "--base", "HEAD"),
+          "no review claims on map or empty diff")
+    write("web/package.json", '{"dependencies":{"express":"1"}}')
+    write("api/requirements.txt", "Django==2\n")
+    write("web/yarn.lock", "example lock\n")
+    write(".github/workflows/check.yml", "name: check\n")
+    commit("Change dependency and automation metadata")
+    write("api/requirements.txt", "FastAPI==3\n")
+    git("add", "api/requirements.txt")
+    write("api/requirements.txt", "redis==4\n")
+    branch = call("review", "--base", "main")
+    staged = call("review", "--staged")
+    work = call("review", "--worktree")
+    check("Flask" in technologies(call("trace", "value", "--head", "main"))
+          and "Django" in technologies(branch) and "FastAPI" in technologies(staged)
+          and "Redis" in technologies(work) and "Redis" not in technologies(staged),
+          "historical, branch, staged and worktree manifests stay distinct")
+    review = branch["security_review"]
+    check(review["status"] == "review_required" and "findings" not in review,
+          "review prompts never assert vulnerabilities")
+    check("deployment_permissions" in review["checks"] and "dependency_advisories" in review["checks"]
+          and review["deployment_changes"]["items"] == [".github/workflows/check.yml"]
+          and "web/yarn.lock" in review["dependency_changes"]["items"], "CI and lockfile review prompts")
+    check("deployment_permissions" not in staged["security_review"]["checks"],
+          "unchanged CI does not appear as a deployment change")
+    write("web/yarn.lock", "another version\n")
+    git("add", "web/yarn.lock")
+    git("commit", "-qm", "Lockfile update", "--only", "--", "web/yarn.lock")
+    lock_change = call("review", "--base", "HEAD~1")
+    check(lock_change["changed"]["items"] == ["web/yarn.lock"]
+          and "dependency_advisories" in lock_change["security_review"]["checks"],
+          "lockfile-only change survives source exclusions")
+    write("web/package.json", "invalid json")
+    check(call("map")["project_context"]["coverage"]["invalid_json"] == 1, "invalid manifest surfaced")
+    (repo / "api/requirements.txt").unlink()
+    check("FastAPI" not in technologies(call("map")), "deleted manifest excluded from working files")
+    repo = tmp / "unknown"
+    init()
+    write("src/main.custom", "value\n")
+    commit("Unrecognized language")
+    write("src/main.custom", "new value\n")
+    unknown = call("review", "--worktree")
+    check(not technologies(unknown) and not unknown["project_context"]["languages"]
+          and unknown["security_review"]["checks"] == ["access_control", "data_handling", "input_and_output"],
+          "unknown stack keeps baseline controls without assuming a framework")
+    write("private/requirements.txt", "Django==1\n")
+    (repo / "package.json").symlink_to("private/requirements.txt")
+    git("add", "package.json")
+    check(not technologies(call("map")), "linked manifests and untracked targets ignored")
+    (repo / "private/requirements.txt").unlink()
+    for index in range(101):
+        write(f"m{index}/package.json", "{}")
+    git("add", ".")
+    check(call("map")["project_context"]["coverage"]["manifest_skips"] == 1, "manifest scan budget")
     print(count, "checks passed")
 
 

@@ -42,6 +42,20 @@ Use the actual target branch. For a local review, use `review --staged` or `revi
 
 ![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/review-flow.svg)
 
+## Project detection and security review
+
+Use the existing commands. No extra flags are required.
+
+```text
+/repo-context-review review --base origin/main Verify each component's stack, access changes and existing dependency advisories. Separate open questions from confirmed regressions.
+```
+
+- **Identify the affected component.** `map`, `trace` and non-empty `review` results include `project_context`. The CLI counts languages by extension and lists candidate frameworks, data stores and infrastructure with source paths from manifests and deployment filenames. The agent checks startup code and actual consumers. A React dependency in the frontend says nothing about a worker in the same repository. [Evidence guide](references/evidence.md)
+- **Report security coverage.** Every non-empty `review` includes `security_review` prompts for access control, data handling and input/output. Changes to recognized manifests, lockfiles or deployment files add prompts for advisory triage or deployment permissions. The agent separates supported regressions from open questions and redacts sensitive values in its response. [Security checklist and sources](references/security.md)
+- **Interpret results.** `review_required` means verification is pending. The CLI does not run a vulnerability scanner or query CVE feeds. Give the agent an approved report path if available. A package name or requested version range alone cannot establish exposure. Empty diffs return only revision and change metadata.
+
+Detection is heuristic. Common Python, JavaScript, Go, Rust, JVM and .NET projects have hints. The agent can verify other stacks manually. A separate pass reads up to 100 manifests, 512 KiB per file and roughly 32 MiB total. Use `--focus` to prioritize a directory. Check `project_context.coverage` and `signals.total` for omissions.
+
 ## CLI reference
 
 Run these commands inside the repository you want to inspect. The CLI returns JSON. Set `S` to the script installed by `install user`. For `install project`, use `S="$(git rev-parse --show-toplevel)/.agents/skills/repo-context-review/scripts/repo_context.py"` instead.

@@ -1,30 +1,50 @@
-# Verify each edge
+# Verify the architecture behind a change
 
-| Boundary | Trace | Look for counterevidence |
+Use the selected revision throughout. Start with the affected component, even in a monorepo. If the CLI is unavailable, use the same process with tracked files and the patch.
+
+## Establish the stack
+
+1. Read `project_context.languages`, `manifests`, `signals` and `coverage`. A filename suggests a tool. A dependency declaration suggests availability. Neither proves runtime use. Keep each claim tied to its path and revision.
+2. Find the nearest package or build boundary, then check workspace membership, shared configuration and the deployed entry point. Separate production, optional, test, examples, tooling and generated code. A root dependency may serve only one package. For moved or deleted code also inspect the base revision.
+3. Confirm a language with source plus a build target. Confirm a framework with registration or startup code. Confirm a store with its configured adapter and a real read or write. Confirm infrastructure with the deployment definition and its consumer. Record competing signals by component. If evidence is missing, say unknown. Avoid reading secret values or live infrastructure.
+4. Follow the contract that actually changed. Select relevant rows below. For an unfamiliar stack, use the declared interfaces, integration tests and runtime wiring even when no signature matched. Do not stop at a technology list.
+
+| Boundary | Trace | Evidence that could rule out a regression |
 |---|---|---|
-| FastAPI | Import aliases, dependencies, router registration and response models | Overrides, validators, serialization aliases |
-| JS, TS, Go or Java | Exports, type aliases, interface implementations and bindings | Adapters, type narrowing, versions actually deployed |
-| Streams or events | Producer keys, payload, subscriber group, handler, ack and retry | Schema versions, dual reads, deduplication and replay |
-| SQL or ETL | Migration, queries, ORM, views and transaction boundaries | Backfills and compatibility with older application versions |
-| Terraform or ECS | Module input, output, task definition, environment variable and reader | Overrides and deployment order. Avoid state files, secrets and plan execution. |
-| SSE | Router, generator, proxy timeout, event format and client parser | Heartbeat, disconnect cleanup and reconnection |
+| Library or module | Export, call sites, types, units, errors | Compatibility wrapper, alternate implementation, version constraints |
+| Request or UI | Entry point, handler, serialization, client | Adapter, validation, feature gate |
+| Job, event or stream | Producer, schema, transport, subscription, handler | Dual reads, version negotiation, deduplication, replay policy |
+| Storage or batch | Writers, transaction, migration, readers, reports | Backfill, rollback, compatibility during mixed deployments |
+| Build or deployment | Configuration source, environment overrides, published artifact, runtime consumer | Target selection, effective defaults, rollout order |
+| Long-lived connection | Lifecycle, buffering, timeout, client parser | Cancellation, reconnect and cleanup handling |
 
-For a renamed event field, confirm the producer can reach a consumer that still requires the old key. Check for transforms and dual reads. If the consumer is unavailable, note the missing version or contract. Use the Git examples below with verified values.
+For a renamed event field, verify that the new producer and the old consumer can coexist and exchange that event. If the consumer accepts both names, drop the claim. If it is unavailable, identify the missing version or contract. Check [security controls](security.md) separately on every review.
 
-# 哪些線索足以支持結論
+# 查證變更涉及的架構
 
-| 遇到的變更 | 先找 | 再找能推翻疑點的證據 |
+全程使用指定版本。先看受影響的模組，再查共用設定。沒有 CLI 時，依同一套流程讀取該版本的檔案與 diff。
+
+## 辨識技術與適用範圍
+
+1. 先看 `project_context` 裡的 `languages`、`manifests`、`signals` 和 `coverage`。檔名和依賴宣告只能提供線索。每項判斷都要附上來源路徑和版本。
+2. 從離變更最近的套件或建置設定找起，再查 workspace、共用設定與實際部署的入口。分清正式服務、選用依賴、測試、範例、工具及產生的程式碼。根目錄的依賴可能只供其中一個子專案使用。刪除或搬移檔案時也要查舊版。
+3. 用原始碼和建置目標確認語言，從啟動或註冊程式確認框架。資料庫要看到實際設定的驅動程式和讀寫路徑，基礎設施要核對部署定義與使用端。模組各自判斷，證據不足就寫待確認。不要讀取密鑰值或連線到實際環境。
+4. 依這次改動選擇下表的查證方式。遇到工具不認識的技術，仍可從介面、整合測試與執行時的綁定追查影響。
+
+| 邊界 | 先追查 | 哪些證據可能推翻疑點 |
 |---|---|---|
-| Python / FastAPI | import as、Depends、include_router、response_model、背景任務 | 依環境覆寫的 dependency、validator、序列化 alias |
-| JS / TS / Go / Java | re-export、path alias、interface 的實作與實際註冊 | 型別收窄、adapter、執行時使用的建置版本 |
-| Redis Streams / 事件 | producer 的 key 與 payload、consumer group、handler、ack 與重試 | schema 版本、相容讀取、去重與重播 |
-| PostgreSQL / ETL | migration、SQL、ORM、view、報表與交易邊界 | 舊版服務與新 schema 能否同時運作、回填順序 |
-| Terraform / ECS | module input → output → task definition → 環境變數 → 設定讀取處 | workspace、環境覆寫、資源建立條件、部署順序。不要執行 plan 或讀取 state 和 secrets |
-| SSE | route、generator、proxy timeout、事件格式、前端 parser | heartbeat、斷線清理、重連與終止處理 |
+| 套件或模組 | 公開介面、呼叫端、型別、單位、錯誤語意 | 相容層、替代實作、版本限制 |
+| 請求或介面 | 入口、處理程式、序列化、使用端 | 格式轉換、驗證、功能開關 |
+| 背景任務、事件或串流 | 發送端、格式、傳輸方式、訂閱與處理端 | 新舊格式雙讀、版本協商、去重、重播 |
+| 資料儲存或批次處理 | 寫入端、交易、遷移、讀取端、報表 | 回填、回復方式、新舊版本並存的相容性 |
+| 建置或部署 | 設定來源、環境覆寫、產物、實際讀取設定的位置 | 部署目標、預設值、上線順序 |
+| 長連線 | 生命週期、緩衝、逾時、前端解析 | 取消、重連和資源清理 |
 
-## 歷史與範圍
+例如，事件欄位改名時，先確認新發送端與舊消費端會同時上線，且有傳遞該事件。若消費端已能雙讀，就撤回疑點。若缺少另一端的程式碼，列出待確認的版本或契約。每次審查都要另外核對[資安控制措施](security.md)。
 
-在正確的舊版或新版執行，變數皆為已確認的資料。路徑從根目錄算起。避免在大範圍查詢輸出敏感內容。
+## History and scope / 歷史與範圍
+
+Use verified arguments and repository-relative paths. Confirm older decisions still apply. 路徑從 Git 根目錄算起，舊決策需查有沒有被後續修正取代。
 
 ```bash
 git grep -n -F -e "$term" "$rev" -- "$area"
@@ -34,7 +54,3 @@ git log --follow -5 --format='%h %cs %s' "$rev" -- "$path"
 git blame -L "$start,$end" "$rev" -- "$path"
 git show --no-ext-diff --no-textconv "$commit" -- "$path"
 ```
-
-- 路由或 topic 分散在字串時，先拆成固定前綴與動態成分。反查訂閱、註冊和實際部署環境。若另一個 repo 無法讀取，列出需要哪個契約或哪個 consumer 版本才能確認。
-- PR 若混有重新命名、格式化與功能變更，優先驗證功能差異。跨檔比較時記下完整 SHA。命中舊 ADR 要找 superseded 標記、替代文件和其後修正。
-- 例子：事件欄位從 orderId 改為 order_id。只有當新 producer 的資料確實送到仍強制讀 orderId 的 consumer，且不存在轉換層時，才能報錯。若雙讀已部署，撤回疑點。建議測試用新版 producer 輸出餵給仍在線的舊版 consumer。
