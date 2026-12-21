@@ -1,0 +1,81 @@
+name: CI
+
+# Each job runs one `make` target, so `make check` locally runs the same checks.
+# A draft PR runs nothing; marking it ready for review triggers a full run through ready_for_review.
+# No path filter: the whole suite takes under a minute.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # Keep in sync with RUFF_VERSION in the Makefile.
+  RUFF_VERSION: 0.17.8
+
+jobs:
+  test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+        os: [ubuntu-latest]
+        include:
+          # 3.9 is the minimum the README declares; keep it.
+          # setup-python has no 3.9 build for ubuntu-latest (26.04), only for 22.04 and 24.04.
+          - python: "3.9"
+            os: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: make test
+
+  lint:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install "ruff==${RUFF_VERSION}"
+      - run: make lint RUFF=ruff
+
+  # The only required status check. Add every new job to needs; its name stays stable.
+  # always(): a skipped required check counts as passing, so ci-ok must run even when a job fails.
+  # The draft guard is the only exception: a draft cannot be merged.
+  ci-ok:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "ci-ok: a required job did not succeed ($result)."
+              exit 1
+            fi
+          done
