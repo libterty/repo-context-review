@@ -1,6 +1,6 @@
 # Write PR comments people can act on
 
-The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. Write the comment only when the user asks for one. Show it as a draft unless the user says to post it.
+The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review ends with these drafts by default. Local reviews of staged or worktree changes get them only on request. Never post a draft unless the user says to.
 
 ## One finding, one comment
 
@@ -32,7 +32,7 @@ The review report and the PR comment have different readers. The report goes to 
 
 # 寫出讓人看得懂、能直接動手改的 PR comment
 
-審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。使用者要求時才寫 comment，沒說要發就先給草稿。
+審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面預設就附上 comment 草稿。審查本機的暫存或工作區修改時，使用者要求才寫。使用者沒說要發，就不要發出去。
 
 ## 一個問題一則 comment
 
