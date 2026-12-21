@@ -34,6 +34,8 @@ For every non-empty review apply [the security checklist](references/security.md
 
 For trace, lead with the impact and verified path. For review, order findings by severity. Include changed and consuming file:line locations, triggering input, before/after results, impact, minimal fix and regression test. Mark deleted lines with their old revision. If no issues are confirmed, state the scope and remaining gaps. Never claim unrun tests passed.
 
+When the user asks for PR comments, draft one short comment per finding for the author and keep the evidence in the report. Follow [comment writing](references/writing.md). Do not post unless asked.
+
 Check coverage, shallow history, before_scan, after_scan and total. Python AST candidates extend up to two hops. Other languages rely mainly on text. The helper selects up to 60 changed files, 32 terms and 5,000 candidate files, approximately 32 MiB total and 512 KiB per file. Default lists show 24 items. Expand with --limit or verify missing areas separately. No match does not prove absence.
 
 # 從變更追到受影響的行為
@@ -75,3 +77,4 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 
 - map 提供目錄與技術線索，必須讀程式補全。腳本的 Python 呼叫候選最多兩層，其他語言以文字與宣告線索為主。檢查 total、coverage、before_scan、after_scan、shallow。掃描上限為 60 個變更檔的符號、32 個詞、5,000 個候選檔、約 32 MiB、每檔 512 KiB。略過部分敏感檔、產物及非一般檔案。未涵蓋處依風險用分區查詢或平台補看。無命中不代表無使用者。
 - trace 先答影響，再列已查證的路徑、來源與未知邊界。review 先依嚴重度列問題。每項附變動行、使用端 file:line、觸發條件、舊新差異、影響、最小修法及能驗證的測試。刪除行標舊版本。用一行交代查核範圍和未驗證處。沒發現問題時明講，不保證零風險。
+- 使用者要 PR comment 時，每個問題寫一則給作者看的短 comment，證據留在報告。寫法依 [PR comment 寫作指引](references/writing.md)。沒被要求就不要發。

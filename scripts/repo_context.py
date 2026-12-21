@@ -46,11 +46,14 @@ def install(where):
     manifest = package / 'SKILL.md'
     security = package / 'references' / 'security.md'
     evidence = package / 'references' / 'evidence.md'
+    writing = package / 'references' / 'writing.md'
     if (src.parent.name == 'scripts' and manifest.is_file() and evidence.is_file() and security.is_file()
+            and writing.is_file()
             and manifest.read_text(encoding='utf-8').startswith('---\nname: repo-context-review\n')):
         bundle = {'SKILL.md': manifest.read_bytes(),
                   'references/evidence.md': evidence.read_bytes(),
                   'references/security.md': security.read_bytes(),
+                  'references/writing.md': writing.read_bytes(),
                   'scripts/repo_context.py': src.read_bytes()}
     else:
         bundle = {'SKILL.md': content.encode('utf-8'), 'repo_context.py': src.read_bytes()}

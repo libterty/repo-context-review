@@ -38,6 +38,8 @@ $repo-context-review review --base origin/main Check whether unchanged callers s
 
 Use the actual target branch. For a local review, use `review --staged` or `review --worktree`.
 
+To get PR comment drafts, add "write PR comments" to the request. The skill writes one short comment per finding for the author, keeps the evidence in its report and does not post anything. See [comment writing](references/writing.md).
+
 ## How the review works
 
 ![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/review-flow.svg)
