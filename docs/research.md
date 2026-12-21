@@ -1,0 +1,43 @@
+# From a one-line diff to a cross-file regression
+
+[繁體中文](research.zh-TW.md) · [Installation and commands](../README.md)
+
+Ask which consumers rely on the old behavior. Then determine whether they can actually receive the changed value. This project uses Git snapshots, syntax and repository documents to answer that question on demand.
+
+## What Greptile documents
+
+| Source | Publicly described technique | Local implementation |
+|---|---|---|
+| [Codebase graph](https://www.greptile.com/docs/how-greptile-works/graph-based-codebase-context) | A prebuilt graph connects definitions, references, imports and callers. | Start at diff hunks. Extract identifiers and Python AST call candidates. Check each link against imports and code. |
+| [Knowledge base](https://www.greptile.com/docs/how-greptile-works/knowledge-bases) | Maintained descriptions of architecture, flows and past reverts. | Look for ADRs, tests, runbooks and relevant history. Recheck documents against the reviewed revision. |
+| [Learning from feedback](https://www.greptile.com/docs/how-greptile-works/memory-and-learning) | Review discussions and reactions inform team preferences. | Use documented rules and visible discussion. No persistent learning or automatic preference tracking. |
+| [Review agent](https://www.greptile.com/blog/how-to-build-a-code-review-agent) | Agents gather context and validate potential defects. | Check guards and adapters. Default to read-only review. Run tests separately only when authorized. |
+
+The [public Greptile skills](https://github.com/greptileai/skills) invoke review tools and handle PR discussions. Their contents do not establish the private engine's parser or ranking strategy. This project has no persistent index and does not call Greptile.
+
+## The payment example
+
+A synthetic Git project contains an unrelated function with the same name, an import alias, staged notes and a local edit to the API. A branch review should exclude the local edits.
+
+```diff
+ def payable_cents(items):
+-    return sum(items)
++    return round(sum(items) / 100, 2)
+```
+
+1. The payment ADR states that both order lines and gateway amounts use integer cents.
+2. The API calls checkout, which imports payable_cents as due. The gateway receives the result directly as amount_cents. The analytics module defines its own function with the same name.
+3. For [125, 75], the value changes from integer 200 to float 2.0. A strict gateway could reject the call. A permissive gateway interpreting the value as cents could charge 1% of the expected amount. The code alone cannot show what a real payment processor did.
+4. The empty-order test still passes because 0.0 equals 0 in Python. Add a test at the gateway boundary asserting that amount_cents is 200 and its type is int.
+
+The example was reviewed statically. The 25 smoke checks cover Git scopes, two-hop candidate discovery, renames, deletions, event searches across languages, fallback behavior and installation. They do not measure defect recall on production projects.
+
+## Reading the JSON
+
+- Check snapshot, old and changed first. Then inspect terms, other_file_hits, tests_or_docs and python_candidates_hop_1 and hop_2. A call candidate contains caller, callee, file and line. Prior commit IDs are starting points for research.
+- Use --focus to prioritize a subtree and repeat --term for event names, SQL columns, routes or configuration keys. --limit changes the display count, not the scan budget.
+- The helper extracts symbols from up to 60 changed files and uses up to 32 terms. It scans up to 5,000 candidate files, roughly 32 MiB and 512 KiB per file. Some generated files, common secret filenames, symlinks and binary files are skipped. Inspect coverage and verify blind spots separately.
+
+## An example from a deployment configuration
+
+The [akupara environment template](https://github.com/greptileai/akupara/blob/main/deploy/docker-compose/.env.example) sets HEADLESS_REVIEW_ENABLED. The [Compose file](https://github.com/greptileai/akupara/blob/main/deploy/docker-compose/docker-compose.yaml) passes .env to greptile-api. The [CLI documentation](https://www.greptile.com/docs/self-hosting/cli-reviews) also identifies that setting on the API. Changing the template alone does not establish that existing deployments picked up the setting. Verify the deployed version and effective flag without revealing unrelated secrets.
