@@ -56,6 +56,8 @@ jobs:
       ZIG_VERSION: 0.17.1
       ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
       CARGO_ZIGBUILD_VERSION: 0.24.1
+      # Same minimum macOS as a native rustc build for aarch64-apple-darwin; zig would pick a newer one.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     # No cache on purpose: a release builds from a clean state.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,6 +140,26 @@ jobs:
             file "$binary"
             file "$binary" | grep -q 'Mach-O 64-bit arm64 executable' || { echo "Not a macOS arm64 executable."; exit 1; }
             grep -aq "$VERSION" "$binary" || { echo "Version $VERSION not found in the binary."; exit 1; }
+            # LC_BUILD_VERSION (0x32) holds the minimum macOS as xxxx.yy.zz in one 32-bit word.
+            minos=$(python3 - "$binary" <<'PY'
+          import struct, sys
+          data = open(sys.argv[1], "rb").read()
+          ncmds = struct.unpack_from("<I", data, 16)[0]
+          offset = 32
+          for _ in range(ncmds):
+              cmd, size = struct.unpack_from("<II", data, offset)
+              if cmd == 0x32:
+                  v = struct.unpack_from("<I", data, offset + 12)[0]
+                  print(f"{v >> 16}.{(v >> 8) & 0xff}")
+                  break
+              offset += size
+          PY
+            )
+            echo "Minimum macOS: $minos"
+            if [ "$minos" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+              echo "Expected minimum macOS $MACOSX_DEPLOYMENT_TARGET."
+              exit 1
+            fi
             exit 0
           fi
           actual=$("$binary" --version | tr -d '\r')
