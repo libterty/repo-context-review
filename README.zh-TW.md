@@ -10,10 +10,10 @@
 
 需要 Git 2.30 以上。無須安裝 Python、架設索引服務或申請 Greptile 帳號。
 
-**從 Release 安裝。** 從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔和 `SHA256SUMS`，驗證後解壓縮，再執行 `install user`。以下以 1.0.0 的 macOS arm64 為例，請換成你的檔名。
+**從 Release 安裝。** 從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔和 `SHA256SUMS`，驗證後解壓縮，再執行 `install user`。以下以 1.0.0 的 macOS arm64 為例，請換成你的檔名。Linux 請把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```bash
-sha256sum -c SHA256SUMS --ignore-missing
+shasum -a 256 -c SHA256SUMS --ignore-missing
 gh attestation verify repo-context-review-1.0.0-aarch64-apple-darwin.tar.gz \
   --repo libterty/repo-context-review \
   --signer-workflow libterty/repo-context-review/.github/workflows/release.yml

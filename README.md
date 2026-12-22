@@ -10,10 +10,10 @@ A one-line change can turn `200` cents into `2.0` while the checkout still sends
 
 Requires Git 2.30+. No Python, indexing service, or Greptile account required.
 
-**From a release.** Download the archive for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/libterty/repo-context-review/releases). Verify both, unpack the archive and run `install user`. This example uses the macOS arm64 archive of 1.0.0. Pick your own file name.
+**From a release.** Download the archive for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/libterty/repo-context-review/releases). Verify both, unpack the archive and run `install user`. This example uses the macOS arm64 archive of 1.0.0. Pick your own file name. On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```bash
-sha256sum -c SHA256SUMS --ignore-missing
+shasum -a 256 -c SHA256SUMS --ignore-missing
 gh attestation verify repo-context-review-1.0.0-aarch64-apple-darwin.tar.gz \
   --repo libterty/repo-context-review \
   --signer-workflow libterty/repo-context-review/.github/workflows/release.yml
