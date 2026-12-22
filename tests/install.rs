@@ -25,7 +25,12 @@ fn package_file(relative: &str) -> Vec<u8> {
 }
 
 fn targets(base: &Path) -> [PathBuf; 2] {
-    [".agents", ".claude"].map(|dir| base.join(dir).join(SKILL_DIR))
+    // Join segment by segment: a "/" inside one join stays "/" on Windows, unlike the binary's output.
+    [".agents", ".claude"].map(|dir| {
+        SKILL_DIR
+            .split('/')
+            .fold(base.join(dir), |path, part| path.join(part))
+    })
 }
 
 fn assert_docs(dest: &Path) {
