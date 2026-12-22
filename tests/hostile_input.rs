@@ -307,11 +307,11 @@ fn windows_device_names_are_never_opened() {
 // parse time are bounded, and a file that breaks a bound counts as a parse error instead of
 // stopping the run.
 
-/// Commits `source` as `hostile.py`, searches for a term nothing contains, and returns the
+/// Commits `source` as the file `name`, searches for a term nothing contains, and returns the
 /// output of the successful run together with how long it took.
-fn trace_hostile_python(source: &[u8]) -> (serde_json::Value, std::time::Duration) {
+fn trace_hostile(name: &str, source: &[u8]) -> (serde_json::Value, std::time::Duration) {
     let fx = Fixture::init("hostile");
-    std::fs::write(fx.repo.join("hostile.py"), source).expect("write");
+    std::fs::write(fx.repo.join(name), source).expect("write");
     fx.commit("Hostile source");
     let started = std::time::Instant::now();
     let out = fx.run(&["trace", "nothing_matches_this", "--head", "HEAD"]);
@@ -324,10 +324,14 @@ fn trace_hostile_python(source: &[u8]) -> (serde_json::Value, std::time::Duratio
 }
 
 fn assert_one_parse_error(source: &[u8]) {
-    let (value, elapsed) = trace_hostile_python(source);
+    assert_one_parse_error_in("hostile.py", "python", source);
+}
+
+fn assert_one_parse_error_in(name: &str, language: &str, source: &[u8]) {
+    let (value, elapsed) = trace_hostile(name, source);
     let coverage = &value["coverage"];
     assert_eq!(coverage["scanned"], 1, "the file must be read: {coverage}");
-    assert_eq!(coverage["parse_errors"]["python"], 1, "{coverage}");
+    assert_eq!(coverage["parse_errors"][language], 1, "{coverage}");
     // One file may use at most its 2 second parse limit; anything near a minute is a hang.
     assert!(elapsed < std::time::Duration::from_secs(30), "{elapsed:?}");
     for hop in ["call_candidates_hop_1", "call_candidates_hop_2"] {
@@ -408,4 +412,48 @@ fn a_bad_file_on_either_side_of_a_review_is_counted_on_that_side_only() {
     assert!(value["before_scan"].get("parse_errors").is_none());
     assert_eq!(value["after_scan"]["parse_errors"]["python"], 1);
     assert_eq!(value["coverage"]["parse_errors"]["python"], 1);
+}
+
+fn assert_one_go_parse_error(source: &str) {
+    assert!(source.len() < 512 * 1024, "{} bytes", source.len());
+    assert_one_parse_error_in("hostile.go", "go", source.as_bytes());
+}
+
+#[test]
+fn deeply_nested_go_function_literals_are_a_parse_error() {
+    let source = format!(
+        "package a\nfunc F() {{\n{}x(){}\n}}\n",
+        "func() {".repeat(5_000),
+        "}()".repeat(5_000)
+    );
+    assert_one_go_parse_error(&source);
+}
+
+#[test]
+fn deeply_nested_go_parentheses_are_a_parse_error() {
+    let source = format!(
+        "package a\nvar x = {}1{}\n",
+        "(".repeat(20_000),
+        ")".repeat(20_000)
+    );
+    assert_one_go_parse_error(&source);
+}
+
+#[test]
+fn a_file_of_512_kib_of_open_parentheses_is_a_go_parse_error() {
+    assert_one_go_parse_error(&format!("package a\nvar x = {}", "(".repeat(500 * 1024)));
+}
+
+#[test]
+fn a_bad_go_file_does_not_hide_the_calls_of_its_neighbours() {
+    let fx = Fixture::init("hostile");
+    std::fs::write(fx.repo.join("a_bad.go"), "(".repeat(10_000)).expect("write");
+    fx.write("z_good.go", "package z\n\nfunc run() {\n\ttarget()\n}\n");
+    fx.commit("One bad file, one good");
+    let value = fx.call(&["trace", "target", "--head", "HEAD"]);
+    assert_eq!(value["coverage"]["parse_errors"]["go"], 1);
+    assert_eq!(
+        value["call_candidates_hop_1"],
+        serde_json::json!({"total": 1, "items": [["run", "target", "z_good.go", 4]]})
+    );
 }
