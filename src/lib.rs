@@ -1,9 +1,13 @@
 #![forbid(unsafe_code)]
 
+pub mod blobs;
 pub mod callgraph;
 pub mod cli;
+pub mod context;
 pub mod git;
 pub mod output;
 pub mod paths;
+pub mod rules;
 pub mod run;
+pub mod security;
 pub mod tickets;

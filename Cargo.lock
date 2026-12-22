@@ -296,6 +296,7 @@ name = "repo-context-review"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

@@ -8,6 +8,7 @@ license = "MIT"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
+regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tree-sitter = "0.27.3"

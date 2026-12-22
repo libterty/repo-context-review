@@ -147,7 +147,19 @@ fn key_order_and_indentation_match_the_python_output() {
     assert_eq!(
         keys,
         [
-            "snapshot", "head", "shallow", "base_tip", "old", "changed", "tickets"
+            "snapshot",
+            "head",
+            "shallow",
+            "base_tip",
+            "old",
+            "changed",
+            "tickets",
+            "project_context",
+            "security_review",
+            "areas",
+            "entry_candidates",
+            "documents",
+            "coverage"
         ]
     );
     let keys: Vec<String> = fx
@@ -157,7 +169,20 @@ fn key_order_and_indentation_match_the_python_output() {
         .keys()
         .cloned()
         .collect();
-    assert_eq!(keys, ["snapshot", "head", "shallow", "untracked_count"]);
+    assert_eq!(
+        keys,
+        [
+            "snapshot",
+            "head",
+            "shallow",
+            "untracked_count",
+            "project_context",
+            "areas",
+            "entry_candidates",
+            "documents",
+            "coverage"
+        ]
+    );
 }
 
 #[test]
