@@ -67,6 +67,159 @@ python3 -I -B "$S" review --worktree --focus services/orders --term order_id --l
 - **限制。** 最多從 60 個變更檔擷取符號、32 個搜尋詞，掃描前 5,000 個候選檔案，總量約 32 MiB，每檔 512 KiB。排除部分常見機密檔名、二進位檔、產物和 symlink。大型專案先看 coverage、total 和 shallow，再分區補查。動態 import、DI、繼承、條件註冊和跨服務關係仍需人工或 Agent 確認。
 - **資料流。** 分析腳本無需 Greptile、模型金鑰或外部服務，不會主動傳送程式碼給模型。請在信任的 Git 工作副本執行。Git 本身可能依環境使用外部 filter 或取得缺少的物件。透過 Agent 操作時，讀取的內容仍會依 Agent 與模型的設定處理。客戶專案先核對允許的模型和資料範圍。
 
+## JSON 與 CLI 契約（1.0.0）
+
+本節適用於 repo-context-review 1.0.0 起的 Rust binary。Python 版（`scripts/repo_context.py`）的欄位名稱仍是舊的：`python_candidates_hop_1`、`python_candidates_hop_2` 和 `python_parse_errors`。切換到 binary 時會移除這三個欄位，由 `call_candidates_hop_1`、`call_candidates_hop_2` 取代前兩個，由巢狀的 `parse_errors` 取代第三個。不提供相容層。
+
+下列每個 key 不是**契約**就是**資訊性**。契約 key 受版本政策保護，資訊性 key 在任何版本都可能改變。沒有列出的 key，就不屬於輸出。
+
+### 頂層 key
+
+| Key | 型別 | 出現條件 | 分類 |
+|---|---|---|---|
+| `snapshot` | string | 一定出現。`WORKTREE`、`INDEX` 或 commit ID | 契約 |
+| `head` | string | 一定出現。`--head`（預設 HEAD）的 commit ID | 契約 |
+| `old` | string | 只有 `review`。`--base` 是 merge base，其他情況是 head 的 commit | 契約 |
+| `shallow` | boolean | 一定出現 | 契約 |
+| `untracked_count` | integer | snapshot 是 `WORKTREE`：沒帶 `--head` 的 `map` 與 `trace`，以及 `review --worktree` | 契約 |
+| `changed` | 路徑清單 | 只有 `review`。`--limit` 低於 50 時仍至少顯示 50 筆 | 契約 |
+| `tickets` | object | `review` 且帶 `--ticket` | 契約 |
+| `project_context` | object | 除了 diff 為空的 `review` 以外都會出現 | 契約 |
+| `security_review` | object | `review` 且至少有一個變更檔 | 契約 |
+| `documents` | 路徑清單 | 同 `project_context` | 契約 |
+| `entry_candidates` | 路徑清單 | 同 `project_context` | 契約 |
+| `coverage` | 計數器 | 同 `project_context` | 契約 |
+| `hunks_old_new` | object | `review` 且至少有一個變更檔 | 契約 |
+| `before_scan` | 計數器 | 同 `hunks_old_new` | 契約 |
+| `after_scan` | 計數器 | 同 `hunks_old_new` | 契約 |
+| `prior_commits_for_changed_paths` | 字串清單 | `review` 且至少讀取了一個變更檔。每筆是 `<短 ID> <日期>` | 契約 |
+| `terms` | 字串清單 | 同 `project_context`。可以是空清單，最多 32 個 | 契約 |
+| `other_file_hits` | hit 清單 | 至少有一個搜尋詞 | 契約 |
+| `tests_or_docs` | hit 清單 | 至少有一個搜尋詞 | 契約 |
+| `changed_file_hits` | hit 清單 | 至少有一個搜尋詞 | 契約 |
+| `call_candidates_hop_1` | edge 清單 | 至少有一個搜尋詞 | 契約 |
+| `call_candidates_hop_2` | edge 清單 | 至少有一個搜尋詞 | 契約 |
+| `areas` | `[名稱, 檔案數]` 清單 | 同 `project_context`。最多 20 筆，檔案多的在前 | 資訊性 |
+| `base_tip` | string | 只有 `review --base`。base ref 的 commit ID | 資訊性 |
+
+diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時再加上 `tickets`，不會有任何掃描相關的 key。
+
+`project_context` 包含 `languages`（`{name: string, files: integer, example: string}` 的清單）、`manifests`（路徑清單）、`signals`（物件清單，含字串 `kind`、`name`、`path`、`evidence`，以及選擇性的整數 `line`）和 `coverage`（計數器）。`security_review` 包含 `status`（string）、`checks`（字串清單）、`dependency_changes` 和 `deployment_changes`（路徑清單）。`tickets` 包含 `status`、`source`（string）、`checks`（字串清單）和 `items`（票證網址）。
+
+### 形狀
+
+| 形狀 | 格式 |
+|---|---|
+| 清單 | `{"total": integer, "items": [...]}`。`total` 是找到的總數，`items` 是前 `--limit` 筆 |
+| Hit | `[path: string, line: integer, match: string]`。行號從 1 開始 |
+| Edge | `[caller: string, callee: string, path: string, line: integer]`。行號從 1 開始 |
+| Hunks | `{path: [[[lo, hi], ...], [[lo, hi], ...]]}`。第一組是舊版的行範圍，第二組是新版的。只列出前 `--limit` 個檔案 |
+| 計數器 | 值都是整數的 object。巢狀的 `parse_errors` 物件，每個語言一個整數 |
+
+### 計數器
+
+計數器的 key 若不是一定出現，就是事件發生時才出現。key 不存在代表 0。
+
+| Key | 出現條件 |
+|---|---|
+| `coverage.regular_files` | 一定出現 |
+| `coverage.filtered` | 一定出現 |
+| `coverage.omitted_terms` | 一定出現。超過 32 個而被捨棄的搜尋詞 |
+| `coverage.changed_skipped` | `review` 且至少有一個變更檔。可以是 0 |
+| `coverage.file_budget_skips` | 至少有一個搜尋詞。超出 5,000 個檔案上限的候選檔案。可以是 0 |
+| `coverage.omitted_hits` | 至少有一個搜尋詞。超出保留的 3,000 筆之外的符合行。可以是 0 |
+| `coverage.match_lines` | 至少有一行符合搜尋詞 |
+| `coverage.bytes` | 搜尋詞掃描讀取了檔案 |
+| `coverage.scanned` | 搜尋詞掃描讀取了檔案 |
+| `coverage.missing_or_link` | 搜尋詞掃描遇到工作區中不存在的檔案或 symlink |
+| `coverage.oversize` | 搜尋詞掃描略過超過 512 KiB 的檔案 |
+| `coverage.binary` | 搜尋詞掃描略過含有 NUL 位元組的檔案 |
+| `coverage.budget_skips` | 搜尋詞掃描讀滿約 32 MiB 後略過其餘檔案 |
+| `coverage.non_utf8_paths` | 至少有一個路徑不是合法的 UTF-8。這類路徑會輸出為 U+FFFD |
+| `coverage.long_terms_skipped` | 有推斷出的搜尋詞超過 200 字元而被略過 |
+| `coverage.hunks_name_collisions` | `hunks_old_new` 中有兩個路徑顯示成相同名稱，只保留第一個 |
+| `coverage.parse_errors` | 搜尋詞掃描時有檔案無法解析 |
+| `project_context.coverage.manifest_count` | 一定出現 |
+| `project_context.coverage.manifest_skips` | 一定出現。超過前 100 個之外的 manifest |
+| `project_context.coverage.bytes` | 讀取了 manifest |
+| `project_context.coverage.scanned` | 讀取了 manifest |
+| `project_context.coverage.missing_or_link` | 工作區中有檔案不存在或是 symlink |
+| `project_context.coverage.oversize` | manifest 超過 512 KiB |
+| `project_context.coverage.binary` | manifest 含有 NUL 位元組 |
+| `project_context.coverage.budget_skips` | 讀滿約 32 MiB 後略過其餘 manifest |
+| `project_context.coverage.invalid_json` | `package.json` 不是合法的 JSON |
+| `before_scan.bytes` | 讀取了舊版的變更檔 |
+| `before_scan.scanned` | 讀取了舊版的變更檔 |
+| `before_scan.oversize` | 舊版的變更檔超過 512 KiB |
+| `before_scan.binary` | 舊版的變更檔含有 NUL 位元組 |
+| `before_scan.budget_skips` | 讀滿約 32 MiB 後略過其餘檔案 |
+| `before_scan.parse_errors` | 舊版的變更檔無法解析 |
+| `after_scan.bytes` | 讀取了新版的變更檔 |
+| `after_scan.scanned` | 讀取了新版的變更檔 |
+| `after_scan.missing_or_link` | 變更檔在工作區中不存在或是 symlink |
+| `after_scan.oversize` | 新版的變更檔超過 512 KiB |
+| `after_scan.binary` | 新版的變更檔含有 NUL 位元組 |
+| `after_scan.budget_skips` | 讀滿約 32 MiB 後略過其餘檔案 |
+| `after_scan.parse_errors` | 新版的變更檔無法解析 |
+
+`parse_errors` 是巢狀物件，只有在有檔案解析失敗後才會出現，內容只列出失敗的語言，每個計數至少為 1。語言如下：
+
+| Key | 檔案 |
+|---|---|
+| `parse_errors.python` | `.py` |
+| `parse_errors.typescript` | `.ts`、`.tsx`、`.mts`、`.cts` |
+| `parse_errors.javascript` | `.js`、`.jsx`、`.mjs`、`.cjs` |
+| `parse_errors.go` | `.go` |
+
+`coverage`、`before_scan`、`after_scan` 各自獨立計數。`project_context.coverage` 沒有 `parse_errors`。無法解析的檔案不會產生呼叫候選，也不會從語法樹取出符號。
+
+### CLI
+
+指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），以及 `install user` 或 `install project`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
+
+| Flag | 說明與規則 |
+|---|---|
+| `--base` | 只有 `review`。一個 ref，比較 merge base 與 head。不能與 `--staged`、`--worktree` 並用 |
+| `--staged` | 只有 `review`。暫存區對 HEAD。不能與 `--worktree`、`--head` 並用 |
+| `--worktree` | 只有 `review`。工作區中已追蹤的檔案對 HEAD。不能與 `--head` 並用 |
+| `--head` | 要檢查的 commit，預設 HEAD |
+| `--term` | 搜尋詞，可重複。每個最多 200 字元 |
+| `--ticket` | 只有 `review`。票證網址，可重複。最多 10 個不重複的網址，每個最多 2048 字元 |
+| `--focus` | 優先列出與掃描的目錄 |
+| `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
+
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install` 不能與任何檢查用的 flag 並用。
+
+| 上限 | 值 |
+|---|---|
+| 讀取符號與 hunks 的變更檔 | 60 |
+| 搜尋詞 | 32 |
+| 搜尋的候選檔案 | 5,000 |
+| 每次掃描讀取的位元組 | 約 32 MiB |
+| 每個檔案 | 512 KiB |
+| 讀取的 manifest | 100 |
+| 保留的 hit | 3,000 |
+| 使用者給的搜尋詞長度 | 200 字元 |
+| 票證網址（--ticket） | 10 個，每個最多 2048 字元 |
+| 每個清單的筆數（--limit） | 1 到 200，預設 24。`changed` 至少顯示 50 筆 |
+| `areas` 的目錄數 | 20 |
+
+| Exit code | 意義 |
+|---|---|
+| 0 | 成功，包含 `--help` 和 `--version` |
+| 1 | 執行失敗，例如不在 Git 專案內、ref 不存在或 Git 出錯 |
+| 2 | 參數錯誤。訊息輸出到 stderr，stdout 沒有內容 |
+
+使用者給的搜尋詞超過 200 字元時，以 exit 2 結束。推斷出的搜尋詞超過 200 字元時，會略過並計入 `coverage.long_terms_skipped`。
+
+### 版本政策
+
+- **Major。** 移除或改名 key；改變 hit 或 edge 的欄位順序，或任何型別；改變 exit code；移除 flag 或改變其語意；降低上限。
+- **Minor。** 新增 key、計數器、flag 或語言；提高上限。
+- **Patch。** 不改變以上任何一項的修正。
+
+不屬於契約的有：空白與縮排、key 的順序、非 ASCII 字元的跳脫方式，以及資訊性的 `areas` 和 `base_tip`。請以 JSON 解析輸出，依名稱讀取 key。
+
 ## 實測一行改動如何影響金流
 
 下列為合成的 Git 測試專案。刻意放入同名函式、別名匯入、未提交的 API 修改，以及無關的暫存檔，檢查 Agent 能否排除干擾。

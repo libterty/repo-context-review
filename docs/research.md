@@ -41,6 +41,159 @@ The example was reviewed statically. The smoke checks cover Git scopes, two-hop 
 - Use --focus to prioritize a subtree and repeat --term for event names, SQL columns, routes or configuration keys. --limit changes the display count, not the scan budget.
 - The helper extracts symbols from up to 60 changed files and uses up to 32 terms. It scans up to 5,000 candidate files, roughly 32 MiB and 512 KiB per file. Some generated files, common secret filenames, symlinks and binary files are skipped. Inspect coverage and verify blind spots separately.
 
+## JSON and CLI contract (1.0.0)
+
+This section applies to the Rust binary from repo-context-review 1.0.0 onward. The Python helper (`scripts/repo_context.py`) still uses the old names `python_candidates_hop_1`, `python_candidates_hop_2` and `python_parse_errors`. They go away when the skill switches to the binary: `call_candidates_hop_1` and `call_candidates_hop_2` replace the first two, and the nested `parse_errors` replaces the third. There is no compatibility layer.
+
+Every key below is either a **contract** key, which the version policy protects, or an **informational** key, which may change in any release. A key that is not listed is not part of the output.
+
+### Top-level keys
+
+| Key | Type | Appears | Class |
+|---|---|---|---|
+| `snapshot` | string | Always. `WORKTREE`, `INDEX` or a commit ID | Contract |
+| `head` | string | Always. The commit ID of `--head` (default HEAD) | Contract |
+| `old` | string | `review` only. The merge base for `--base`, otherwise the head commit | Contract |
+| `shallow` | boolean | Always | Contract |
+| `untracked_count` | integer | The snapshot is `WORKTREE`: `map` and `trace` without `--head`, and `review --worktree` | Contract |
+| `changed` | list of paths | `review` only. Shows at least 50 items even when `--limit` is lower | Contract |
+| `tickets` | object | `review` with `--ticket` | Contract |
+| `project_context` | object | Every run except a `review` with an empty diff | Contract |
+| `security_review` | object | `review` with at least one changed file | Contract |
+| `documents` | list of paths | Same as `project_context` | Contract |
+| `entry_candidates` | list of paths | Same as `project_context` | Contract |
+| `coverage` | counters | Same as `project_context` | Contract |
+| `hunks_old_new` | object | `review` with at least one changed file | Contract |
+| `before_scan` | counters | Same as `hunks_old_new` | Contract |
+| `after_scan` | counters | Same as `hunks_old_new` | Contract |
+| `prior_commits_for_changed_paths` | list of strings | `review` when at least one changed file was read. Each item is `<short id> <date>` | Contract |
+| `terms` | list of strings | Same as `project_context`. Can be empty. At most 32 | Contract |
+| `other_file_hits` | list of hits | At least one term | Contract |
+| `tests_or_docs` | list of hits | At least one term | Contract |
+| `changed_file_hits` | list of hits | At least one term | Contract |
+| `call_candidates_hop_1` | list of edges | At least one term | Contract |
+| `call_candidates_hop_2` | list of edges | At least one term | Contract |
+| `areas` | list of `[name, files]` | Same as `project_context`. At most 20, most files first | Informational |
+| `base_tip` | string | `review --base` only. The commit ID of the base ref | Informational |
+
+A `review` whose diff is empty stops after `changed`, with `tickets` if requested. It has none of the scan keys.
+
+`project_context` has `languages` (a list of `{name: string, files: integer, example: string}`), `manifests` (a list of paths), `signals` (a list of objects with the strings `kind`, `name`, `path` and `evidence`, plus an optional integer `line`) and `coverage` (counters). `security_review` has `status` (string), `checks` (a list of strings), `dependency_changes` and `deployment_changes` (lists of paths). `tickets` has `status` and `source` (strings), `checks` (a list of strings) and `items` (the ticket URLs).
+
+### Shapes
+
+| Shape | Form |
+|---|---|
+| List | `{"total": integer, "items": [...]}`. `total` counts everything found. `items` holds the first `--limit` of them |
+| Hit | `[path: string, line: integer, match: string]`. The line number is 1-based |
+| Edge | `[caller: string, callee: string, path: string, line: integer]`. The line number is 1-based |
+| Hunks | `{path: [[[lo, hi], ...], [[lo, hi], ...]]}`. The first list holds the old line ranges, the second the new ones. Only the first `--limit` files are listed |
+| Counters | An object of integers. A nested `parse_errors` object holds one integer per language |
+
+### Counters
+
+A counter key either always appears or appears only once the event happened. A missing key means zero.
+
+| Key | Appears |
+|---|---|
+| `coverage.regular_files` | Always |
+| `coverage.filtered` | Always |
+| `coverage.omitted_terms` | Always. Terms dropped beyond 32 |
+| `coverage.changed_skipped` | `review` with at least one changed file. Can be 0 |
+| `coverage.file_budget_skips` | At least one term. Candidate files beyond the 5,000-file budget. Can be 0 |
+| `coverage.omitted_hits` | At least one term. Matching lines beyond the 3,000 kept. Can be 0 |
+| `coverage.match_lines` | A term matched at least one line |
+| `coverage.bytes` | A file was read for the term search |
+| `coverage.scanned` | A file was read for the term search |
+| `coverage.missing_or_link` | The term search met a missing file or a symlink in the working tree |
+| `coverage.oversize` | The term search skipped a file over 512 KiB |
+| `coverage.binary` | The term search skipped a file with a NUL byte |
+| `coverage.budget_skips` | The term search skipped files after reading about 32 MiB |
+| `coverage.non_utf8_paths` | At least one path is not valid UTF-8. Such paths print as U+FFFD |
+| `coverage.long_terms_skipped` | An inferred term was longer than 200 characters and was dropped |
+| `coverage.hunks_name_collisions` | Two paths printed the same name in `hunks_old_new`. Only the first is kept |
+| `coverage.parse_errors` | A file failed to parse during the term search |
+| `project_context.coverage.manifest_count` | Always |
+| `project_context.coverage.manifest_skips` | Always. Manifests beyond the first 100 |
+| `project_context.coverage.bytes` | A manifest was read |
+| `project_context.coverage.scanned` | A manifest was read |
+| `project_context.coverage.missing_or_link` | A file is missing or a symlink in the working tree |
+| `project_context.coverage.oversize` | A manifest is over 512 KiB |
+| `project_context.coverage.binary` | A manifest contains a NUL byte |
+| `project_context.coverage.budget_skips` | Manifests were skipped after about 32 MiB |
+| `project_context.coverage.invalid_json` | A `package.json` is not valid JSON |
+| `before_scan.bytes` | A changed file was read on the old side |
+| `before_scan.scanned` | A changed file was read on the old side |
+| `before_scan.oversize` | A changed file on the old side is over 512 KiB |
+| `before_scan.binary` | A changed file on the old side contains a NUL byte |
+| `before_scan.budget_skips` | Files were skipped after about 32 MiB |
+| `before_scan.parse_errors` | A changed file on the old side failed to parse |
+| `after_scan.bytes` | A changed file was read on the new side |
+| `after_scan.scanned` | A changed file was read on the new side |
+| `after_scan.missing_or_link` | A changed file is missing or a symlink in the working tree |
+| `after_scan.oversize` | A changed file on the new side is over 512 KiB |
+| `after_scan.binary` | A changed file on the new side contains a NUL byte |
+| `after_scan.budget_skips` | Files were skipped after about 32 MiB |
+| `after_scan.parse_errors` | A changed file on the new side failed to parse |
+
+`parse_errors` is a nested object that exists only after a file failed. It lists only the languages that failed, each with a count of at least 1. The languages are:
+
+| Key | Files |
+|---|---|
+| `parse_errors.python` | `.py` |
+| `parse_errors.typescript` | `.ts`, `.tsx`, `.mts`, `.cts` |
+| `parse_errors.javascript` | `.js`, `.jsx`, `.mjs`, `.cjs` |
+| `parse_errors.go` | `.go` |
+
+`coverage`, `before_scan` and `after_scan` count on their own. `project_context.coverage` never has `parse_errors`. A file that fails to parse yields no call candidates and no symbols from its syntax tree.
+
+### CLI
+
+Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, and `install user` or `install project`. `--help` and `--version` print to stdout and exit 0.
+
+| Flag | Meaning and rules |
+|---|---|
+| `--base` | `review` only. A ref. Compares the merge base with the head. Cannot be combined with `--staged` or `--worktree` |
+| `--staged` | `review` only. The index against HEAD. Cannot be combined with `--worktree` or `--head` |
+| `--worktree` | `review` only. Tracked files in the working tree against HEAD. Cannot be combined with `--head` |
+| `--head` | A commit to inspect, default HEAD |
+| `--term` | A search term, repeatable. Each term is at most 200 characters |
+| `--ticket` | `review` only. A ticket URL, repeatable. At most 10 distinct URLs, each at most 2048 characters |
+| `--focus` | A directory to list and scan first |
+| `--limit` | Items per list, an integer from 1 to 200, default 24. It changes what is shown, not what is scanned |
+
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install` cannot be combined with any inspection flag.
+
+| Limit | Value |
+|---|---|
+| Changed files read for symbols and hunks | 60 |
+| Search terms | 32 |
+| Candidate files searched | 5,000 |
+| Bytes read per scan | about 32 MiB |
+| Bytes per file | 512 KiB |
+| Manifests read | 100 |
+| Hits kept | 3,000 |
+| Characters per term you give | 200 |
+| Ticket URLs (--ticket) | 10, each at most 2048 characters |
+| Items per list (--limit) | 1 to 200, default 24. `changed` shows at least 50 |
+| Directories in `areas` | 20 |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Success, including `--help` and `--version` |
+| 1 | The run failed, for example outside a Git repository, an unknown ref or a Git error |
+| 2 | Invalid arguments. A message goes to stderr and nothing to stdout |
+
+A term you give that is over 200 characters exits 2. An inferred term over 200 characters is dropped and counted in `coverage.long_terms_skipped`.
+
+### Version policy
+
+- **Major.** Remove or rename a key. Change the order or type of a hit or edge, or any other type. Change an exit code. Remove a flag or change what it means. Lower a limit.
+- **Minor.** Add a key, a counter, a flag or a language. Raise a limit.
+- **Patch.** Fixes that change none of the above.
+
+Not part of the contract: whitespace and indentation, key order, ASCII escaping of non-ASCII characters, and the informational keys `areas` and `base_tip`. Parse the output as JSON and read keys by name.
+
 ## An example from a deployment configuration
 
 The [akupara environment template](https://github.com/greptileai/akupara/blob/main/deploy/docker-compose/.env.example) sets HEADLESS_REVIEW_ENABLED. The [Compose file](https://github.com/greptileai/akupara/blob/main/deploy/docker-compose/docker-compose.yaml) passes .env to greptile-api. The [CLI documentation](https://www.greptile.com/docs/self-hosting/cli-reviews) also identifies that setting on the API. Changing the template alone does not establish that existing deployments picked up the setting. Verify the deployed version and effective flag without revealing unrelated secrets.
