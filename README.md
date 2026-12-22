@@ -40,6 +40,16 @@ Use the actual target branch. For a local review, use `review --staged` or `revi
 
 When you review a PR or a branch (a PR link or `--base`), you get the review report first, then one short draft comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. Nothing is posted. Copy the drafts yourself, or ask the agent to add them as a pending review. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. See [comment writing](references/writing.md).
 
+## Check a change against its tickets
+
+Pass the tickets the change must follow, such as Jira, GitHub Issues, Linear or internal tracker pages. Repeat `--ticket` for each URL.
+
+```text
+/repo-context-review review Review PR #57 --ticket https://tracker.example.com/browse/APP-17 --ticket https://tracker.example.com/browse/APP-18
+```
+
+The agent opens each ticket in a browser tool such as Claude in Chrome, using your signed-in session, and only reads it. The report adds a table with one row per requirement marked `implemented`, `partial`, `missing`, `conflicts` or `unverified`, with file:line evidence, then lists behavior no ticket asks for. A requirement the change claims to deliver but misses becomes a finding with a draft comment that quotes the ticket. If a ticket does not load, the agent asks you to paste it or marks it unverified. The CLI only validates the URLs and never fetches them. [Ticket review guide](references/tickets.md)
+
 ## How the review works
 
 ![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/review-flow.svg)
@@ -91,6 +101,7 @@ python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term 
 | `--focus PATH` | `map`, `trace`, `review` | Prioritize one file or directory relative to the Git root. Other paths remain eligible. |
 | `--term TEXT` | `map`, `trace`, `review` | Add a case-sensitive literal search term. Repeat for multiple terms. For example, `retarget` does not match `retarget_id` on its own. |
 | `--limit N` | `map`, `trace`, `review` | Show up to N items in most lists. Default 24, range 1–200. The changed-file list has a minimum cap of 50. This does not increase the scan budget. |
+| `--ticket URL` | `review` | Add a ticket the change must follow. Repeat for each URL, up to 10. Only `http` and `https` URLs without credentials are accepted. The agent reads it in a browser. The CLI does not fetch it. |
 | `--base REF` | `review` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. |
 | `--head REF` | `map`, `trace`, `review --base` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. |
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |
@@ -112,7 +123,7 @@ python3 -I -B "$S" review --worktree --focus services/orders --term order_id
 
 The Python AST pass follows up to two candidate hops. Other languages use text and declaration hints. Verify aliases, dynamic dispatch, event bindings and runtime configuration before reporting impact. Look at `coverage`, `shallow` and each result's `total` before drawing conclusions. [Research notes and scan limits](docs/research.md).
 
-The analyzer runs locally without a model API. Use a trusted Git checkout. Git filters or missing objects can involve external programs or network access. Your agent may send the context it reads to its configured model. Treat the filename exclusions as a convenience, not a secret scanner.
+The analyzer runs locally without a model API. Use a trusted Git checkout. Git filters or missing objects can involve external programs or network access. Your agent may send the context it reads, including ticket pages opened with `--ticket`, to its configured model. Do not pass ticket URLs that carry tokens in the query string. Treat the filename exclusions as a convenience, not a secret scanner.
 
 ## Test
 
