@@ -223,9 +223,17 @@ impl Fixture {
         let mut arg = spec;
         arg.push(repo_context_review::paths::os_from_bytes(path));
         let mut cmd = Command::new("git");
-        cmd.args(["update-index", "--add", "--cacheinfo"])
-            .arg(arg)
-            .current_dir(&self.repo);
+        // Git for Windows sets core.protectNTFS, which refuses these names in the index. The
+        // fixture needs them there, as a repository created on Linux would have them.
+        cmd.args([
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+        ])
+        .arg(arg)
+        .current_dir(&self.repo);
         self.configure(&mut cmd);
         let out = cmd.output().expect("spawn git");
         assert!(
@@ -238,9 +246,15 @@ impl Fixture {
     /// Drops an entry from the index, whatever its name.
     pub fn unstage_raw(&self, path: &[u8]) {
         let mut cmd = Command::new("git");
-        cmd.args(["update-index", "--force-remove", "--"])
-            .arg(repo_context_review::paths::os_from_bytes(path))
-            .current_dir(&self.repo);
+        cmd.args([
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--force-remove",
+            "--",
+        ])
+        .arg(repo_context_review::paths::os_from_bytes(path))
+        .current_dir(&self.repo);
         self.configure(&mut cmd);
         let out = cmd.output().expect("spawn git");
         assert!(
