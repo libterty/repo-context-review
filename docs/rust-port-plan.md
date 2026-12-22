@@ -54,7 +54,7 @@
 | D6 | TS/JS/Go 跟 Python 一樣，用 AST 函式範圍加上 DEF regex 產生 seeds | 6 |
 | D7 | JS 只支援 ESM 的具名、預設、namespace import。不支援 `require`，不追 re-export | 6 |
 | D8 | 只支援 `cargo install --git --tag --locked`，設 `publish = false` | 0、7、9 |
-| D9 | Rust 的 CI 全部用 GitHub-hosted runner，不跟著 `CI_SELF_HOSTED` 切換 | 0 |
+| D9 | Rust 的 CI 全部用 GitHub-hosted runner。改成 public 前，`lint` 與 `ci-ok` 也移回 GitHub-hosted，`CI_SELF_HOSTED` 切換與 `runner-selftest.yml` 一併移除 | 0 |
 | D10 | Linux arm64 用原生的 `ubuntu-24.04-arm` runner | 0、7 |
 | D11 | release 需要 tag ruleset，加上 `release` environment 的核准 | 7 |
 | D12 | 套件名稱 `repo-context-review`。開發期間版本是 0.0.0，第一個正式版是 1.0.0。Phase 8 凍結契約 | 0、8、9 |
