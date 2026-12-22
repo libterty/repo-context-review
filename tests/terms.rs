@@ -337,3 +337,39 @@ fn a_hit_in_a_path_that_is_not_utf8_shows_the_replacement_character() {
     );
     assert_eq!(report["coverage"]["non_utf8_paths"], 1);
 }
+
+// Windows file systems and Git for Windows cannot hold a name that is not UTF-8.
+#[cfg(unix)]
+#[test]
+fn two_changed_paths_that_display_alike_share_one_hunks_entry() {
+    let fx = Fixture::init("repo");
+    fx.write("keep.txt", "x\n");
+    for name in [&b"\xfe.py"[..], b"\xff.py"] {
+        fx.stage_raw("100644", name, b"one\ntwo\nthree\n");
+    }
+    fx.commit_index("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    // `\xfe.py` sorts first and changes line 1; `\xff.py` changes line 3.
+    fx.stage_raw("100644", b"\xfe.py", b"ONE\ntwo\nthree\n");
+    fx.stage_raw("100644", b"\xff.py", b"one\ntwo\nTHREE\n");
+    fx.commit_index("Change both");
+    let out = fx.run(&["review", "--base", "main"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).expect("utf8");
+    // serde_json would hide a repeated key, so count it in the text.
+    assert_eq!(text.matches("\"\\ufffd.py\": [").count(), 1, "{text}");
+    let report: Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(
+        report["hunks_old_new"],
+        json!({"\u{fffd}.py": [[[1, 1]], [[1, 1]]]})
+    );
+    assert_eq!(report["coverage"]["hunks_name_collisions"], 1);
+    // Both files were still read: the collision only affects the listing.
+    assert_eq!(report["after_scan"]["scanned"], 2);
+    // The counter appears only when something was dropped.
+    let plain = Fixture::minimal();
+    plain.write("README.md", "changed\n");
+    plain.commit("Change");
+    let report = plain.call(&["review", "--base", "HEAD~1"]);
+    assert!(report["coverage"].get("hunks_name_collisions").is_none());
+}

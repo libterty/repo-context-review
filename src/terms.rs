@@ -10,6 +10,7 @@ use regex::Regex;
 use crate::cli;
 use crate::git::Span;
 use crate::paths::{self, RepoPath};
+use crate::rules;
 
 /// At most this many terms are searched; the rest count as `omitted_terms`.
 pub const MAX_TERMS: usize = 32;
@@ -18,12 +19,6 @@ pub const MAX_TERMS: usize = 32;
 /// form feed, a lone `\r` or U+2028 never moves a line number. The last line needs no `\n`.
 pub fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split_terminator('\n')
-}
-
-/// A character that continues a word. Rust's own `\w` also counts marks and connector
-/// punctuation, which Python's does not, so the rule is spelled out here.
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
 }
 
 /// Finds the first term on a line. A term that starts with a letter or digit must not follow a
@@ -49,8 +44,8 @@ impl TermMatcher {
             .iter()
             .map(|term| {
                 (
-                    term.chars().next().is_some_and(char::is_alphanumeric),
-                    term.chars().next_back().is_some_and(char::is_alphanumeric),
+                    term.chars().next().is_some_and(rules::is_alnum),
+                    term.chars().next_back().is_some_and(rules::is_alnum),
                 )
             })
             .collect();
@@ -74,10 +69,16 @@ impl TermMatcher {
         for found in self.automaton.try_find_overlapping_iter(line).ok()? {
             let (start, end) = (found.start(), found.end());
             let (before, after) = *self.guarded.get(found.pattern().as_usize())?;
-            if before && line.get(..start)?.chars().next_back().is_some_and(is_word) {
+            if before
+                && line
+                    .get(..start)?
+                    .chars()
+                    .next_back()
+                    .is_some_and(rules::is_word)
+            {
                 continue;
             }
-            if after && line.get(end..)?.chars().next().is_some_and(is_word) {
+            if after && line.get(end..)?.chars().next().is_some_and(rules::is_word) {
                 continue;
             }
             let better = best
@@ -322,6 +323,24 @@ mod tests {
         assert_eq!(first(&["x"], "\u{663}x x"), hit(3, "x"));
         // A combining accent alone is not a word character.
         assert_eq!(first(&["a"], "a\u{301} a"), hit(0, "a"));
+    }
+
+    // Expected values from python3.13, whose `\w` is str.isalnum() or `_`: a combining vowel
+    // sign (category Mn or Mc, though Other_Alphabetic) and a circled letter (So) are not
+    // word characters, a roman numeral (Nl) is.
+    #[test]
+    fn marks_and_symbols_next_to_a_term_do_not_continue_the_word() {
+        assert_eq!(first(&["ก"], "ก\u{e31}"), hit(0, "ก"));
+        assert_eq!(first(&["ก"], "x ก\u{e31} ก"), hit(2, "ก"));
+        assert_eq!(first(&["क"], "क\u{93e}"), hit(0, "क"));
+        assert_eq!(first(&["x"], "\u{e31}x"), hit(1, "x"));
+        assert_eq!(first(&["x"], "\u{93e}x"), hit(1, "x"));
+        assert_eq!(first(&["x"], "\u{24b6}x"), hit(1, "x"));
+        assert_eq!(first(&["x"], "\u{2160}x"), None);
+        // A term that ends with a mark has no boundary on that side; one that is only a mark
+        // has none on either.
+        assert_eq!(first(&["ก\u{e31}"], "ก\u{e31}\u{e31}"), hit(0, "ก\u{e31}"));
+        assert_eq!(first(&["\u{e31}"], "ก\u{e31}"), hit(1, "\u{e31}"));
     }
 
     #[test]

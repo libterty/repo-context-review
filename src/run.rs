@@ -327,13 +327,16 @@ impl Reading<'_> {
         for path in &selected {
             edits.push((path, self.git.edits(self.diff, path)?));
         }
-        let hunks = Hunks(
+        let (hunks, collisions) = Hunks::unique(
             edits
                 .iter()
                 .take(self.limit)
                 .map(|(path, edits)| ((*path).clone(), edits.shown()))
                 .collect(),
         );
+        if collisions > 0 {
+            coverage.set("hunks_name_collisions", collisions);
+        }
         let base = Source::Objects(self.git);
         let before_scan = seeds_of_side(&base, self.before, &edits, |e| &e.old, terms)?;
         let after_scan = seeds_of_side(self.source, self.inventory, &edits, |e| &e.new, terms)?;

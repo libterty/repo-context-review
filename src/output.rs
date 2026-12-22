@@ -69,6 +69,21 @@ pub type Hit = (RepoPath, usize, String);
 #[derive(Debug)]
 pub struct Hunks(pub Vec<(RepoPath, [Vec<Span>; 2])>);
 
+impl Hunks {
+    /// Keeps the first entry of each displayed name and counts the ones dropped: two different
+    /// non-UTF-8 paths can both display as `\u{fffd}.py`, and a JSON object must not repeat a key.
+    pub fn unique(items: Vec<(RepoPath, [Vec<Span>; 2])>) -> (Hunks, usize) {
+        let mut seen = std::collections::HashSet::new();
+        let total = items.len();
+        let kept: Vec<_> = items
+            .into_iter()
+            .filter(|(path, _)| seen.insert(path.display().into_owned()))
+            .collect();
+        let dropped = total - kept.len();
+        (Hunks(kept), dropped)
+    }
+}
+
 impl Serialize for Hunks {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_map(self.0.iter().map(|(path, sides)| (path, sides)))
@@ -291,6 +306,27 @@ mod tests {
             json!({"a.py": [[[1, 2]], []], "b c.ts": [[], [[3, 3], [7, 9]]]})
         );
         assert_eq!(to_json(&Hunks(vec![])).expect("json"), "{}");
+    }
+
+    #[test]
+    fn names_that_display_the_same_keep_only_the_first_entry() {
+        let item = |name: &[u8], line| (RepoPath::from_bytes(name), [vec![(line, line)], vec![]]);
+        let (hunks, dropped) = Hunks::unique(vec![
+            item(b"a.py", 1),
+            item(b"\xfe.py", 2),
+            item(b"\xff.py", 3),
+            item("\u{fffd}.py".as_bytes(), 4),
+            item(b"b.py", 5),
+        ]);
+        assert_eq!(dropped, 2);
+        let text = to_json(&hunks).expect("json");
+        assert_eq!(text.matches("\\ufffd.py").count(), 1, "{text}");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("parse");
+        assert_eq!(
+            value,
+            json!({"a.py": [[[1, 1]], []], "\u{fffd}.py": [[[2, 2]], []], "b.py": [[[5, 5]], []]})
+        );
+        assert_eq!(Hunks::unique(vec![]).1, 0);
     }
 
     #[test]

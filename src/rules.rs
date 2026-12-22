@@ -52,6 +52,23 @@ static CONTAINER: LazyLock<Regex> =
 static COMPOSE: LazyLock<Regex> =
     LazyLock::new(|| rx(r"\A(?:docker-)?compose(?:\.[\p{L}\p{N}_-]+)?\.ya?ml\z"));
 
+static LETTER_OR_NUMBER: LazyLock<Regex> = LazyLock::new(|| rx(r"\A[\p{L}\p{N}]\z"));
+
+/// Python's `str.isalnum()` for one character: a letter or a number (General Category L or N).
+/// `char::is_alphanumeric` also counts combining vowel signs and circled letters, which Python
+/// does not, so the category is asked for directly, the same way the patterns above spell it.
+pub fn is_alnum(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric();
+    }
+    LETTER_OR_NUMBER.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
+/// Python's `\w` for one character: `[\p{L}\p{N}_]`.
+pub fn is_word(c: char) -> bool {
+    c == '_' || is_alnum(c)
+}
+
 /// Signals are candidates for review, never claims about deployed software.
 const LANGUAGES: [(&str, &str); 26] = [
     (".py", "Python"),
@@ -188,6 +205,22 @@ impl Focus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Expected values come from python3.13: str.isalnum() and re.match(r'\w', c).
+    #[test]
+    fn word_characters_are_letters_numbers_and_underscore_by_category() {
+        for c in [
+            'a', 'Z', '5', '_', 'é', '訂', '\u{663}', '\u{2160}', '\u{b2}',
+        ] {
+            assert!(is_word(c), "{c:?}");
+        }
+        for c in [
+            ' ', '.', '$', '-', '\u{301}', '\u{e31}', '\u{93e}', '\u{24b6}', '\u{200d}', '\u{203f}',
+        ] {
+            assert!(!is_word(c), "{c:?}");
+        }
+        assert!(is_alnum('9') && is_alnum('é') && !is_alnum('_') && !is_alnum('\u{e31}'));
+    }
 
     // Expected values come from python3.13 running scripts/repo_context.py's own regexes.
     fn table(rule: fn(&[u8]) -> bool, yes: &[&str], no: &[&str]) {
