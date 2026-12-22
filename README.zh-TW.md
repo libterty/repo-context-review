@@ -8,23 +8,38 @@
 
 ## 安裝
 
-需要 Python 3.9 以上、Git 2.30 以上。無須額外安裝 Python 套件、架設索引服務或申請 Greptile 帳號。
+需要 Git 2.30 以上。無須安裝 Python、架設索引服務或申請 Greptile 帳號。
+
+**從 Release 安裝。** 從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔和 `SHA256SUMS`，驗證後解壓縮，再執行 `install user`。以下以 1.0.0 的 macOS arm64 為例，請換成你的檔名。Linux 請把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```bash
-git clone https://github.com/libterty/repo-context-review.git
-cd repo-context-review
-python3 -I -B scripts/repo_context.py install user
+shasum -a 256 -c SHA256SUMS --ignore-missing
+gh attestation verify repo-context-review-1.0.0-aarch64-apple-darwin.tar.gz \
+  --repo libterty/repo-context-review \
+  --signer-workflow libterty/repo-context-review/.github/workflows/release.yml
+tar -xzf repo-context-review-1.0.0-aarch64-apple-darwin.tar.gz
+./repo-context-review-1.0.0-aarch64-apple-darwin/repo-context-review install user
 ```
 
-這會同時安裝到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，所有專案都能用。若只想裝到特定專案，請改用以下指令，將路徑換成目標專案的位置。
+`install user` 會同時安裝到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，所有專案都能用，並把 binary 複製到各 Skill 的 `bin/` 資料夾。Agent 會使用這份副本。
+
+**從原始碼安裝。** 需要 Rust toolchain 和 C compiler。`cargo install` 會把 binary 放在 `~/.cargo/bin`，請確認這個資料夾在 PATH 內。
 
 ```bash
-S="$PWD/scripts/repo_context.py"
+cargo install --git https://github.com/libterty/repo-context-review --tag v1.0.0 --locked
+repo-context-review install user
+```
+
+若只想裝到特定專案，請在目標專案內執行以下指令。
+
+```bash
 cd /path/to/your/project
-python3 -I -B "$S" install project
+repo-context-review install project
 ```
 
-專案安裝會在目標 Git 根目錄下建立相同的兩個相對路徑。只要其中一個目錄已存在，安裝就會停止。更新前先備份並移開這兩個目錄。要解除安裝，只需移除這兩個目錄。
+`install project` 只會在目標 Git 根目錄下寫入文件，不會複製 binary，所以 Agent 會執行 PATH 上的 `repo-context-review`。請保留這個 binary。
+
+只要其中一個目的地已存在，安裝就會停止。更新前先備份並移開已安裝的目錄。要解除安裝，只需移除這些目錄。
 
 ## 在既有專案裡使用
 
@@ -71,18 +86,17 @@ Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 sessi
 
 ## CLI 指令與參數
 
-在要分析的 Git 專案內執行，結果會以 JSON 顯示。以下的 `S` 指向 `install user` 安裝的腳本。若用 `install project`，請把第一行換成 `S="$(git rev-parse --show-toplevel)/.agents/skills/repo-context-review/scripts/repo_context.py"`。
+在要分析的 Git 專案內執行，結果會以 JSON 顯示。以下範例假設 `repo-context-review` 在 PATH 內。否則請改用 Skill `bin/` 資料夾裡那份的完整路徑，例如 `~/.agents/skills/repo-context-review/bin/repo-context-review`。
 
 ```bash
-S="$HOME/.agents/skills/repo-context-review/scripts/repo_context.py"
-python3 -I -B "$S" review --worktree --focus src/fim --term retarget
+repo-context-review review --worktree --focus src/fim --term retarget
 ```
 
 這行指令會比對 HEAD 和工作區已追蹤的變更，優先檢查 `src/fim`，並在從 diff 找到的搜尋詞之外，加查 `retarget`。其他目錄的呼叫端仍可能出現在結果中。若目前沒有變更，想直接查現有程式碼，請用 `trace`。
 
 ```bash
-python3 -I -B "$S" trace retarget --focus src/fim
-python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term retarget --term retarget_id --limit 60
+repo-context-review trace retarget --focus src/fim
+repo-context-review review --base origin/main --head HEAD --focus src/fim --term retarget --term retarget_id --limit 60
 ```
 
 ### 指令
@@ -90,7 +104,7 @@ python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term 
 | 指令 | 用途 |
 |---|---|
 | `map` | 列出主要目錄、可能的程式入口與文件。 |
-| `trace NAME` | 找出符號、事件或欄位的引用位置，以及可能的 Python 呼叫端。 |
+| `trace NAME` | 找出符號、事件或欄位的引用位置，以及 Python、TypeScript、JavaScript、Go 可能的呼叫端。 |
 | `review` | 比對變更。必須從 `--base REF`、`--staged`、`--worktree` 三者中選一個。 |
 | `install user` | 將 Skill 安裝到個人家目錄，供 Codex 和 Claude Code 在所有專案使用。 |
 | `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
@@ -108,27 +122,28 @@ python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term 
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
 | `-h`、`--help` | 所有指令 | 顯示用法後結束。 |
+| `-V`、`--version` | 所有指令 | 顯示版本後結束。 |
 
 `--head` 不能和 `--staged` 或 `--worktree` 一起用。工具不分析未追蹤檔案的內容，也不會自動更新遠端分支。每個搜尋詞最長 200 個字元。合併 `trace` 名稱、手動指定的詞和從 diff 擷取的詞後，會依序取前 32 個不重複的詞。
 
 ### 其他範例
 
 ```bash
-python3 -I -B "$S" map
-python3 -I -B "$S" trace "order.created" --head HEAD
-python3 -I -B "$S" review --staged
-python3 -I -B "$S" review --worktree --focus services/orders --term order_id
+repo-context-review map
+repo-context-review trace "order.created" --head HEAD
+repo-context-review review --staged
+repo-context-review review --worktree --focus services/orders --term order_id
 ```
 
 ## 限制與資料處理
 
-Python AST 最多追兩層候選呼叫。其他語言以文字和宣告位置為主。匯入別名、動態派發、事件綁定和實際環境設定都需要再確認。下結論前先看 `coverage`、`shallow` 與各項結果的 `total`。[研究筆記與掃描上限](docs/research.zh-TW.md)
+Python、TypeScript、JavaScript、Go 用 tree-sitter 找呼叫候選，最多追兩層（`call_candidates_hop_1`、`call_candidates_hop_2`）。其他語言以文字和宣告位置為主。無法解析的檔案會計入 `parse_errors`。匯入別名、動態派發、事件綁定和實際環境設定都需要再確認。下結論前先看 `coverage`、`shallow` 與各項結果的 `total`。[研究筆記與掃描上限](docs/research.zh-TW.md)。JSON 欄位和參數遵守有版本政策的[契約](docs/research.zh-TW.md#json-與-cli-契約100)。
 
 分析程式在本機執行，不呼叫模型 API。請在信任的 Git 專案執行，Git 可能因為 filter 或缺少物件而呼叫外部程式或連線。Agent 讀取的內容（包括用 `--ticket` 開啟的 ticket 頁面）仍可能送到設定的模型。不要傳 query string 帶有 token 的 ticket 網址。檔名排除規則無法保證濾掉所有機密資訊。
 
 ## 測試
 
-在本專案根目錄執行 `python3 -I -B tests/smoke.py`。測試會建立暫時的 Git 專案，並使用獨立的家目錄。
+在本專案根目錄執行 `make check`，會跑 `cargo test --locked`、`cargo fmt --check`、clippy 和 `cargo deny check`。測試會建立暫時的 Git 專案，並使用獨立的家目錄。
 
 ## 參與貢獻
 

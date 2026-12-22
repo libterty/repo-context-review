@@ -6,11 +6,10 @@ Thanks for helping improve repo-context-review. This page covers what you need t
 
 ## Requirements
 
-- Python 3.9 or newer
+- A Rust toolchain. `rust-toolchain.toml` pins the version, and rustup installs it on the first `cargo` run.
+- A C compiler, because the tree-sitter grammars are C code (Xcode command line tools, `gcc` or MSVC).
 - Git 2.30 or newer
-- `make`, and [ruff](https://docs.astral.sh/ruff/) for `make lint`. If [uv](https://docs.astral.sh/uv/) is installed, `make lint` runs the pinned ruff version through `uvx`.
-
-There are no Python package dependencies.
+- `make`, and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) for `make deny`: `cargo install --locked cargo-deny`.
 
 ## Run the checks
 
@@ -22,8 +21,9 @@ make check
 
 `make check` runs the same checks as CI:
 
-- `make test` runs `python3 -I -B tests/smoke.py` (43 checks). The tests create temporary Git repositories and use an isolated home directory.
-- `make lint` runs ruff with only `E9,F` (syntax errors, undefined and unused names).
+- `make test` runs `cargo test --locked`. The tests create temporary Git repositories and use an isolated home directory.
+- `make lint` runs `cargo fmt --check` and clippy with warnings denied.
+- `make deny` runs `cargo deny check` (advisories, licenses, bans and sources).
 
 Run `make help` to list the targets.
 
@@ -33,6 +33,10 @@ Run `make help` to list the targets.
 - One change per PR. PRs are squash-merged into `main`.
 - Fill in the PR template: what changed, how you verified it, and the checklist.
 - Do not put private code, real tokens or internal paths in issues, PRs, test data or command output you paste.
+
+## Changing the JSON or the CLI
+
+The keys, flags, limits and exit codes are a contract. Follow the version policy in [docs/research.md](docs/research.md#json-and-cli-contract-100). In the same PR, update the contract tables in both languages and `tests/json_contract.rs`.
 
 ## Documentation
 

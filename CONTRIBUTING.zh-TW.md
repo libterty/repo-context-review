@@ -6,11 +6,10 @@
 
 ## 環境需求
 
-- Python 3.9 以上
+- Rust toolchain。版本固定在 `rust-toolchain.toml`，第一次執行 `cargo` 時 rustup 會自動安裝。
+- C compiler，因為 tree-sitter 的 grammar 是 C 程式碼（Xcode command line tools、`gcc` 或 MSVC）。
 - Git 2.30 以上
-- `make`，以及 `make lint` 會用到的 [ruff](https://docs.astral.sh/ruff/)。有裝 [uv](https://docs.astral.sh/uv/) 的話，`make lint` 會透過 `uvx` 執行固定版本的 ruff。
-
-沒有其他 Python 套件相依。
+- `make`，以及 `make deny` 會用到的 [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)：`cargo install --locked cargo-deny`。
 
 ## 執行檢查
 
@@ -22,8 +21,9 @@ make check
 
 `make check` 跟 CI 跑的檢查一樣：
 
-- `make test` 執行 `python3 -I -B tests/smoke.py`（43 項）。測試會建立暫時的 Git 專案，並使用獨立的家目錄。
-- `make lint` 用 ruff 只檢查 `E9,F`（語法錯誤、未定義和沒用到的名稱）。
+- `make test` 執行 `cargo test --locked`。測試會建立暫時的 Git 專案，並使用獨立的家目錄。
+- `make lint` 執行 `cargo fmt --check`，以及把警告當錯誤的 clippy。
+- `make deny` 執行 `cargo deny check`（弱點公告、授權、禁用的 crate 和來源）。
 
 執行 `make help` 可以列出所有目標。
 
@@ -33,6 +33,10 @@ make check
 - 一個 PR 只做一件事，用 squash merge 合進 `main`。
 - 照 PR 範本填寫：改了什麼、怎麼驗證、勾選清單。
 - 不要把私有程式碼、真的 token 或內部路徑放進 issue、PR、測試資料，或你貼上的指令輸出。
+
+## 修改 JSON 或 CLI
+
+欄位、參數、上限和 exit code 都是契約。修改時遵守 [docs/research.zh-TW.md](docs/research.zh-TW.md#json-與-cli-契約100) 的版本政策，並在同一個 PR 更新中英文的契約表和 `tests/json_contract.rs`。
 
 ## 文件
 

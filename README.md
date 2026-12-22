@@ -8,23 +8,38 @@ A one-line change can turn `200` cents into `2.0` while the checkout still sends
 
 ## Install
 
-Requires Python 3.9+ and Git 2.30+. No extra Python packages, indexing service, or Greptile account required.
+Requires Git 2.30+. No Python, indexing service, or Greptile account required.
+
+**From a release.** Download the archive for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/libterty/repo-context-review/releases). Verify both, unpack the archive and run `install user`. This example uses the macOS arm64 archive of 1.0.0. Pick your own file name. On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```bash
-git clone https://github.com/libterty/repo-context-review.git
-cd repo-context-review
-python3 -I -B scripts/repo_context.py install user
+shasum -a 256 -c SHA256SUMS --ignore-missing
+gh attestation verify repo-context-review-1.0.0-aarch64-apple-darwin.tar.gz \
+  --repo libterty/repo-context-review \
+  --signer-workflow libterty/repo-context-review/.github/workflows/release.yml
+tar -xzf repo-context-review-1.0.0-aarch64-apple-darwin.tar.gz
+./repo-context-review-1.0.0-aarch64-apple-darwin/repo-context-review install user
 ```
 
-This installs the skill under both `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`. To install for one project instead, run the following from the cloned directory, replacing the target path.
+`install user` installs the skill under both `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`, and copies the binary into each skill's `bin/` folder. The agent uses that copy.
+
+**From source.** This needs a Rust toolchain and a C compiler. `cargo install` puts the binary in `~/.cargo/bin`. Make sure that folder is on your PATH.
 
 ```bash
-S="$PWD/scripts/repo_context.py"
+cargo install --git https://github.com/libterty/repo-context-review --tag v1.0.0 --locked
+repo-context-review install user
+```
+
+To install for one project instead, run the following inside the target project.
+
+```bash
 cd /path/to/your/project
-python3 -I -B "$S" install project
+repo-context-review install project
 ```
 
-Project installs use the same two paths under the target Git root. The installer stops if either destination exists. To update, back up and move the two installed directories first. To uninstall, remove only those two directories.
+`install project` writes only the documents under the target Git root. It does not copy the binary, so the agent runs the `repo-context-review` on your PATH. Keep that binary installed.
+
+The installer stops if a destination exists. To update, back up and move the installed directories first. To uninstall, remove only those directories.
 
 ## Try it in an existing project
 
@@ -71,18 +86,17 @@ Detection is heuristic. Common Python, JavaScript, Go, Rust, JVM and .NET projec
 
 ## CLI reference
 
-Run these commands inside the repository you want to inspect. The CLI returns JSON. Set `S` to the script installed by `install user`. For `install project`, use `S="$(git rev-parse --show-toplevel)/.agents/skills/repo-context-review/scripts/repo_context.py"` instead.
+Run these commands inside the repository you want to inspect. The CLI returns JSON. The examples assume `repo-context-review` is on your PATH. Otherwise use the full path of the copy in the skill's `bin/` folder, such as `~/.agents/skills/repo-context-review/bin/repo-context-review`.
 
 ```bash
-S="$HOME/.agents/skills/repo-context-review/scripts/repo_context.py"
-python3 -I -B "$S" review --worktree --focus src/fim --term retarget
+repo-context-review review --worktree --focus src/fim --term retarget
 ```
 
 This reviews tracked changes since HEAD, checks `src/fim` first, and adds `retarget` to the search terms inferred from the diff. Callers outside `src/fim` can still appear. If the diff is empty, use `trace` to search the current code directly.
 
 ```bash
-python3 -I -B "$S" trace retarget --focus src/fim
-python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term retarget --term retarget_id --limit 60
+repo-context-review trace retarget --focus src/fim
+repo-context-review review --base origin/main --head HEAD --focus src/fim --term retarget --term retarget_id --limit 60
 ```
 
 ### Commands
@@ -90,7 +104,7 @@ python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term 
 | Command | Purpose |
 |---|---|
 | `map` | List top-level areas, likely entry points and documents. |
-| `trace NAME` | Find references to a symbol, event or field and potential Python callers. |
+| `trace NAME` | Find references to a symbol, event or field and potential callers in Python, TypeScript, JavaScript and Go. |
 | `review` | Compare changes. Choose exactly one of `--base REF`, `--staged` or `--worktree`. |
 | `install user` | Install for both Codex and Claude Code under your home directory. |
 | `install project` | Install for both tools under the current Git root. |
@@ -108,27 +122,28 @@ python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term 
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |
 | `--worktree` | `review` | Compare HEAD to tracked files on disk, including staged and unstaged edits. |
 | `-h`, `--help` | All commands | Print usage and exit. |
+| `-V`, `--version` | All commands | Print the version and exit. |
 
 Do not combine `--head` with `--staged` or `--worktree`. The CLI excludes untracked content and does not fetch remote refs. Each search term can contain up to 200 characters. The first 32 distinct terms are used, including the trace name, explicit terms and terms inferred from the diff.
 
 ### More examples
 
 ```bash
-python3 -I -B "$S" map
-python3 -I -B "$S" trace "order.created" --head HEAD
-python3 -I -B "$S" review --staged
-python3 -I -B "$S" review --worktree --focus services/orders --term order_id
+repo-context-review map
+repo-context-review trace "order.created" --head HEAD
+repo-context-review review --staged
+repo-context-review review --worktree --focus services/orders --term order_id
 ```
 
 ## Limits and data handling
 
-The Python AST pass follows up to two candidate hops. Other languages use text and declaration hints. Verify aliases, dynamic dispatch, event bindings and runtime configuration before reporting impact. Look at `coverage`, `shallow` and each result's `total` before drawing conclusions. [Research notes and scan limits](docs/research.md).
+Python, TypeScript, JavaScript and Go use tree-sitter to find call candidates, up to two hops (`call_candidates_hop_1` and `call_candidates_hop_2`). Other languages use text and declaration hints. Files that fail to parse are counted in `parse_errors`. Verify aliases, dynamic dispatch, event bindings and runtime configuration before reporting impact. Look at `coverage`, `shallow` and each result's `total` before drawing conclusions. [Research notes and scan limits](docs/research.md). The JSON keys and flags follow the [versioned contract](docs/research.md#json-and-cli-contract-100).
 
 The analyzer runs locally without a model API. Use a trusted Git checkout. Git filters or missing objects can involve external programs or network access. Your agent may send the context it reads, including ticket pages opened with `--ticket`, to its configured model. Do not pass ticket URLs that carry tokens in the query string. Treat the filename exclusions as a convenience, not a secret scanner.
 
 ## Test
 
-From the cloned directory, run `python3 -I -B tests/smoke.py`. The checks create temporary Git repositories and use an isolated home directory.
+From the cloned directory, run `make check`. It runs `cargo test --locked`, `cargo fmt --check`, clippy and `cargo deny check`. The tests create temporary Git repositories and use an isolated home directory.
 
 ## Contributing
 

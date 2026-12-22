@@ -1,5 +1,5 @@
-//! The smoke.py contract for map and review output that Phase 2 owns: entry points, documents,
-//! project_context and security_review. Each test follows smoke.py's order, changing one
+//! The Python smoke-test contract for map and review output that Phase 2 owns: entry points, documents,
+//! project_context and security_review. Each test follows the Python smoke tests' order, changing one
 //! repository step by step.
 
 mod common;

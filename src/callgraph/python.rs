@@ -1,6 +1,6 @@
 //! Python: import aliases, scopes and call edges from a tree-sitter tree.
 //!
-//! The walk imitates `ast.NodeVisitor` of `scripts/repo_context.py`, including what looks like
+//! The walk imitates `ast.NodeVisitor` of `the Python helper`, including what looks like
 //! accidents, because the reports must agree with it: aliases accumulate over the whole file in
 //! visit order, and children are visited in `ast`'s field order, which differs from the source
 //! order for a function (arguments, body, decorators, return annotation), a call (positional
@@ -577,7 +577,7 @@ mod tests {
             .collect()
     }
 
-    // Expected values below come from running scripts/repo_context.py's `Calls` (python3.13).
+    // Expected values below come from running the Python helper's `Calls` (python3.13).
 
     #[test]
     fn relative_imports_resolve_against_the_module_path() {

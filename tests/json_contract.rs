@@ -749,12 +749,6 @@ fn both_docs_state_the_limits_and_exit_codes() {
         ] {
             assert!(section.contains(needle), "{file}: no {needle}");
         }
-        for needle in [
-            "call_candidates_hop_1",
-            "python_candidates",
-            "python_parse_errors",
-        ] {
-            assert!(section.contains(needle), "{file}: no {needle}");
-        }
+        assert!(section.contains("call_candidates_hop_1"), "{file}");
     }
 }

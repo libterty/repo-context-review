@@ -1,5 +1,5 @@
-//! The smoke.py checks of the payment fixture that the term search owns: "history and ADR" and
-//! "trace revision". The expected hits are what scripts/repo_context.py prints for the same
+//! The Python smoke checks of the payment fixture that the term search owns: "history and ADR" and
+//! "trace revision". The expected hits are what the Python helper prints for the same
 //! fixture (python3.13).
 
 mod common;

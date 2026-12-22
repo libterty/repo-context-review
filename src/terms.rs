@@ -263,7 +263,7 @@ mod tests {
     }
 
     // Expected values come from python3.13 compiling the same alternation that
-    // scripts/repo_context.py builds (longest term first, lookarounds only next to an
+    // the Python helper builds (longest term first, lookarounds only next to an
     // alphanumeric end) and calling .search(line).
     #[test]
     fn a_term_must_not_continue_into_a_longer_word() {

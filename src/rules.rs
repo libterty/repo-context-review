@@ -1,4 +1,4 @@
-//! Path rules ported from scripts/repo_context.py: which files are skipped, documents, entry
+//! Path rules ported from the Python helper: which files are skipped, documents, entry
 //! points, tests, manifests, lockfiles, languages and CI/infrastructure platforms.
 //!
 //! Rules match the lossy text of a path (invalid UTF-8 becomes U+FFFD, which `.` matches, as
@@ -222,7 +222,7 @@ mod tests {
         assert!(is_alnum('9') && is_alnum('é') && !is_alnum('_') && !is_alnum('\u{e31}'));
     }
 
-    // Expected values come from python3.13 running scripts/repo_context.py's own regexes.
+    // Expected values come from python3.13 running the Python helper's own regexes.
     fn table(rule: fn(&[u8]) -> bool, yes: &[&str], no: &[&str]) {
         for path in yes {
             assert!(rule(path.as_bytes()), "should match {path:?}");

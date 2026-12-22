@@ -16,7 +16,10 @@ fn version_prints_name_and_version() {
     let out = run(&["--version"]);
     assert_eq!(out.status.code(), Some(0));
     let stdout = String::from_utf8(out.stdout).expect("utf8");
-    assert_eq!(stdout.trim_end(), "repo-context-review 0.0.0");
+    assert_eq!(
+        stdout.trim_end(),
+        concat!("repo-context-review ", env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[test]
@@ -37,5 +40,8 @@ fn version_flag_wins_over_other_arguments() {
     let out = run(&["--version", "map"]);
     assert_eq!(out.status.code(), Some(0));
     let stdout = String::from_utf8(out.stdout).expect("utf8");
-    assert_eq!(stdout.trim_end(), "repo-context-review 0.0.0");
+    assert_eq!(
+        stdout.trim_end(),
+        concat!("repo-context-review ", env!("CARGO_PKG_VERSION"))
+    );
 }
