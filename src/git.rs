@@ -11,6 +11,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::LazyLock;
 
 use crate::paths::{RepoPath, os_from_bytes};
 
@@ -74,6 +75,41 @@ pub fn changed_args(diff: &[OsString]) -> Vec<OsString> {
         .map(OsString::from)
         .chain(diff.iter().cloned())
         .chain([OsString::from("--")])
+        .collect()
+}
+
+/// `git diff -U0` of one file for `diff` (revisions or `--cached`).
+pub fn edits_args(diff: &[OsString], path: &RepoPath) -> Vec<OsString> {
+    let fixed = [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--no-renames",
+        "-U0",
+    ];
+    fixed
+        .iter()
+        .map(OsString::from)
+        .chain(diff.iter().cloned())
+        .chain([OsString::from("--"), literal_pathspec(path.as_bytes())])
+        .collect()
+}
+
+/// `git log` of the newest six commits at or before `old` that touched any of `paths`.
+pub fn log_args(old: &str, paths: &[RepoPath]) -> Vec<OsString> {
+    let fixed = [
+        "log",
+        "-6",
+        "--format=%h %cs",
+        "--end-of-options",
+        old,
+        "--",
+    ];
+    fixed
+        .iter()
+        .map(OsString::from)
+        .chain(paths.iter().map(|path| literal_pathspec(path.as_bytes())))
         .collect()
 }
 
@@ -193,6 +229,20 @@ impl Git {
         Ok(split_nul(&self.run(&changed_args(diff))?))
     }
 
+    /// The changed line ranges of one file between the sides of `diff`.
+    pub fn edits(&self, diff: &[OsString], path: &RepoPath) -> Result<Edits, String> {
+        Ok(parse_hunks(&self.run(&edits_args(diff, path))?))
+    }
+
+    /// `<short id> <date>` of the newest commits at or before `old` that touched `paths`.
+    pub fn prior_commits(&self, old: &str, paths: &[RepoPath]) -> Result<Vec<String>, String> {
+        let out = self.run(&log_args(old, paths))?;
+        Ok(String::from_utf8_lossy(&out)
+            .split_terminator('\n')
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Regular files with blob ids: the index for `WORKTREE` and `INDEX`, a tree for a commit.
     pub fn inventory(&self, commit: Option<&str>) -> Result<Vec<(RepoPath, String)>, String> {
         match commit {
@@ -202,6 +252,70 @@ impl Git {
             }
         }
     }
+}
+
+/// One changed line range `(first, last)`, 1-based and inclusive.
+pub type Span = (u64, u64);
+
+/// The changed line ranges of one file: `old` on the base side, `new` on the head side.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Edits {
+    pub old: Vec<Span>,
+    pub new: Vec<Span>,
+}
+
+impl Edits {
+    /// At most this many ranges per side are listed in the report.
+    pub const SHOWN: usize = 10;
+
+    /// `[old, new]` as reported: the first `SHOWN` ranges of each side.
+    pub fn shown(&self) -> [Vec<Span>; 2] {
+        [&self.old, &self.new].map(|side| side.iter().take(Self::SHOWN).copied().collect())
+    }
+}
+
+#[allow(clippy::expect_used)] // A literal pattern; the hunk tests exercise it.
+static HUNK: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+    regex::bytes::Regex::new(
+        r"(?m)^@@ -((?-u:\d)+)(?:,((?-u:\d)+))? \+((?-u:\d)+)(?:,((?-u:\d)+))? @@",
+    )
+    .expect("literal pattern")
+});
+
+/// The digits of one header number; `missing` when the header leaves it out, `None` when it
+/// does not fit a `u32`.
+fn number(digits: Option<regex::bytes::Match<'_>>, missing: u32) -> Option<u32> {
+    let Some(digits) = digits else {
+        return Some(missing);
+    };
+    std::str::from_utf8(digits.as_bytes()).ok()?.parse().ok()
+}
+
+/// Ranges from the `@@` headers of a `-U0` patch. A header without a count means one line. A
+/// side with a count of 0 (pure insertion or deletion) has no lines and is left out; a hunk with
+/// a number beyond `u32` is skipped.
+pub fn parse_hunks(patch: &[u8]) -> Edits {
+    let mut edits = Edits::default();
+    for header in HUNK.captures_iter(patch) {
+        let (Some(old_start), Some(old_count), Some(new_start), Some(new_count)) = (
+            number(header.get(1), 0),
+            number(header.get(2), 1),
+            number(header.get(3), 0),
+            number(header.get(4), 1),
+        ) else {
+            continue;
+        };
+        for (side, start, count) in [
+            (&mut edits.old, old_start, old_count),
+            (&mut edits.new, new_start, new_count),
+        ] {
+            if count > 0 {
+                let (start, count) = (u64::from(start), u64::from(count));
+                side.push((start, start + count - 1));
+            }
+        }
+    }
+    edits
 }
 
 const MISSING_OBJECT: &str = "Missing Git object. Check snapshot availability.";
@@ -528,5 +642,105 @@ mod tests {
         let names: Vec<_> = got.iter().map(|p| p.display().into_owned()).collect();
         assert_eq!(names, ["a", "b c"]);
         assert!(split_nul(b"").is_empty());
+    }
+
+    fn spans(patch: &str) -> (Vec<Span>, Vec<Span>) {
+        let edits = parse_hunks(patch.as_bytes());
+        (edits.old, edits.new)
+    }
+
+    #[test]
+    fn a_header_without_counts_is_one_line_on_each_side() {
+        assert_eq!(spans("@@ -3 +3 @@\n-a\n+b\n"), (vec![(3, 3)], vec![(3, 3)]));
+    }
+
+    #[test]
+    fn a_zero_count_leaves_that_side_out() {
+        assert_eq!(spans("@@ -0,0 +1,3 @@\n"), (vec![], vec![(1, 3)]));
+        assert_eq!(spans("@@ -5,2 +4,0 @@\n"), (vec![(5, 6)], vec![]));
+    }
+
+    #[test]
+    fn several_hunks_keep_their_order() {
+        let patch = "@@ -1,2 +1,2 @@\n-a\n-b\n+c\n+d\n@@ -10 +9,4 @@ fn context\n";
+        assert_eq!(
+            spans(patch),
+            (vec![(1, 2), (10, 10)], vec![(1, 2), (9, 12)])
+        );
+    }
+
+    #[test]
+    fn headers_count_only_at_the_start_of_a_line() {
+        let patch = "+@@ -9 +9 @@\n x @@ -8 +8 @@\n@@@ -7 +7 @@\n@@ -6 +6 @@\n";
+        assert_eq!(spans(patch), (vec![(6, 6)], vec![(6, 6)]));
+        assert_eq!(spans(""), (vec![], vec![]));
+        assert_eq!(spans("@@ -1 +1\n@@ -2,x +2 @@\n"), (vec![], vec![]));
+    }
+
+    #[test]
+    fn numbers_beyond_u32_skip_the_hunk_without_panicking() {
+        let patch = "@@ -4294967296 +1 @@\n@@ -2 +2 @@\n@@ -3,4294967296 +3 @@\n\
+                     @@ -4 +99999999999999999999999 @@\n@@ -5 +5 @@\n";
+        assert_eq!(spans(patch), (vec![(2, 2), (5, 5)], vec![(2, 2), (5, 5)]));
+        // The largest u32 is still a number, and the end of its range does not wrap.
+        assert_eq!(
+            spans("@@ -4294967295,4294967295 +1 @@\n").0,
+            vec![(4_294_967_295, 8_589_934_589)]
+        );
+    }
+
+    #[test]
+    fn each_side_lists_at_most_ten_ranges_but_keeps_them_all() {
+        let patch: String = (1..=12).map(|n| format!("@@ -{n} +{n},2 @@\n")).collect();
+        let edits = parse_hunks(patch.as_bytes());
+        assert_eq!((edits.old.len(), edits.new.len()), (12, 12));
+        let [old, new] = edits.shown();
+        assert_eq!((old.len(), new.len()), (10, 10));
+        assert_eq!((old.first(), old.last()), (Some(&(1, 1)), Some(&(10, 10))));
+        assert_eq!(new.last(), Some(&(10, 11)));
+    }
+
+    #[test]
+    fn edits_ask_for_zero_context_of_one_literal_path() {
+        let got = edits_args(
+            &os(&["--cached", "abc"]),
+            &RepoPath::from_bytes(b"-x :(glob)*"),
+        );
+        assert_eq!(
+            got,
+            os(&[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--no-renames",
+                "-U0",
+                "--cached",
+                "abc",
+                "--",
+                ":(literal)-x :(glob)*",
+            ])
+        );
+    }
+
+    #[test]
+    fn history_is_limited_to_six_commits_and_literal_paths() {
+        let paths = [
+            RepoPath::from_bytes(b"a.py"),
+            RepoPath::from_bytes(b"--out=x"),
+        ];
+        assert_eq!(
+            log_args("0123abc", &paths),
+            os(&[
+                "log",
+                "-6",
+                "--format=%h %cs",
+                "--end-of-options",
+                "0123abc",
+                "--",
+                ":(literal)a.py",
+                ":(literal)--out=x",
+            ])
+        );
     }
 }

@@ -10,4 +10,5 @@ pub mod paths;
 pub mod rules;
 pub mod run;
 pub mod security;
+pub mod terms;
 pub mod tickets;
