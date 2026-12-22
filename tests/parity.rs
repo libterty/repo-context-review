@@ -168,6 +168,52 @@ fn assert_same_output(fx: &Fixture, args: &[&str]) {
     assert_eq!(compared(&py.stdout), compared(&rs.stdout), "{args:?}");
 }
 
+/// The keys that follow from a review's terms and from the call graph. Python has no syntax
+/// tree for TypeScript or JavaScript, so when such a file changes, the Rust binary adds the
+/// functions covering the change to the terms (D6) and finds calls (Phase 6); the terms, the
+/// hits they produce and the call candidates can differ by decision.
+const TERM_DEPENDENT: [&str; 6] = [
+    "terms",
+    "other_file_hits",
+    "tests_or_docs",
+    "changed_file_hits",
+    "python_candidates_hop_1",
+    "python_candidates_hop_2",
+];
+
+/// Like `compared`, without what depends on the terms: those keys and the hit counters.
+fn compared_without_terms(stdout: &str) -> Value {
+    let mut value = compared(stdout);
+    if let Some(object) = value.as_object_mut() {
+        object.retain(|key, _| !TERM_DEPENDENT.contains(&key.as_str()));
+        if let Some(Value::Object(coverage)) = object.get_mut("coverage") {
+            coverage.retain(|key, _| key != "match_lines" && key != "omitted_hits");
+        }
+    }
+    value
+}
+
+/// For a review in which a TypeScript or JavaScript file changes: everything but the
+/// term-dependent keys must agree, and Rust's terms must still hold all of Python's.
+fn assert_same_output_except_tree_terms(fx: &Fixture, args: &[&str]) {
+    let (py, rs) = (python(fx, args), rust(fx, args));
+    assert_eq!(py.code, Some(0), "python {args:?}: {}", py.stderr);
+    assert_eq!(rs.code, Some(0), "rust {args:?}: {}", rs.stderr);
+    assert_eq!(
+        compared_without_terms(&py.stdout),
+        compared_without_terms(&rs.stdout),
+        "{args:?}"
+    );
+    let terms = |out: &Outcome| -> Vec<Value> {
+        let value: Value = serde_json::from_str(&out.stdout).expect("json");
+        value["terms"].as_array().cloned().unwrap_or_default()
+    };
+    let rust_terms = terms(&rs);
+    for term in terms(&py) {
+        assert!(rust_terms.contains(&term), "{args:?}: lost {term}");
+    }
+}
+
 /// Same exit code; with `same_message`, the same text after `error: `.
 fn assert_same_failure(fx: &Fixture, args: &[&str], same_message: bool) {
     let (py, rs) = (python(fx, args), rust(fx, args));
@@ -230,7 +276,13 @@ fn event_fixture_matches_python() {
         vec!["review", "--base", "HEAD"],
         vec!["review", "--base", "main", "--term", "order.created"],
     ] {
-        assert_same_output(&fx, &args);
+        // `service.ts` changes between main and topic, so the terms and what follows from
+        // them have a tree in Rust only.
+        if args.contains(&"main") {
+            assert_same_output_except_tree_terms(&fx, &args);
+        } else {
+            assert_same_output(&fx, &args);
+        }
     }
 }
 
@@ -465,16 +517,22 @@ fn terms_hunks_and_hits_match_python_without_python_sources() {
         vec!["trace", "needle", "--head", "main"],
         vec!["map"],
     ] {
-        assert_same_output(&fx, &args);
+        // `web/service.ts` changes in every review, so the terms (and the hits and calls that
+        // follow from them) have a syntax tree in Rust only. A `trace` has no change.
+        if args.first() == Some(&"review") {
+            assert_same_output_except_tree_terms(&fx, &args);
+        } else {
+            assert_same_output(&fx, &args);
+        }
     }
     // The working tree: an edit, a deletion and an untracked file on top of the commits.
     fx.append("web/service.ts", "const more = 4\n");
     std::fs::remove_file(fx.repo.join("lib/other.go")).expect("remove");
     fx.write("untracked.ts", "const retarget_id = 9\n");
-    assert_same_output(&fx, &["review", "--worktree"]);
-    assert_same_output(&fx, &["review", "--worktree", "--term", "retarget_id"]);
+    assert_same_output_except_tree_terms(&fx, &["review", "--worktree"]);
+    assert_same_output_except_tree_terms(&fx, &["review", "--worktree", "--term", "retarget_id"]);
     fx.git(&["add", "web/service.ts"]);
-    assert_same_output(&fx, &["review", "--staged"]);
+    assert_same_output_except_tree_terms(&fx, &["review", "--staged"]);
 }
 
 /// A Python package with what the call graph has to get right: relative imports at several

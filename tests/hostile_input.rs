@@ -310,11 +310,20 @@ fn windows_device_names_are_never_opened() {
 /// Commits `source` as the file `name`, searches for a term nothing contains, and returns the
 /// output of the successful run together with how long it took.
 fn trace_hostile(name: &str, source: &[u8]) -> (serde_json::Value, std::time::Duration) {
+    trace_hostile_term(name, source, "nothing_matches_this")
+}
+
+/// Like `trace_hostile`, searching for `term`.
+fn trace_hostile_term(
+    name: &str,
+    source: &[u8],
+    term: &str,
+) -> (serde_json::Value, std::time::Duration) {
     let fx = Fixture::init("hostile");
     std::fs::write(fx.repo.join(name), source).expect("write");
     fx.commit("Hostile source");
     let started = std::time::Instant::now();
-    let out = fx.run(&["trace", "nothing_matches_this", "--head", "HEAD"]);
+    let out = fx.run(&["trace", term, "--head", "HEAD"]);
     let elapsed = started.elapsed();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stderr}");
@@ -455,5 +464,74 @@ fn a_bad_go_file_does_not_hide_the_calls_of_its_neighbours() {
     assert_eq!(
         value["call_candidates_hop_1"],
         serde_json::json!({"total": 1, "items": [["run", "target", "z_good.go", 4]]})
+    );
+}
+
+// Hostile JavaScript and TypeScript sources: the same bounds as for Python.
+
+fn nested_arrays(levels: usize) -> String {
+    format!("x = {}1{};\n", "[".repeat(levels), "]".repeat(levels))
+}
+
+#[test]
+fn a_hundred_thousand_nested_arrays_in_js_are_a_parse_error() {
+    // Two bytes a level: 200,000 bytes, within the 512 KiB file limit.
+    let source = nested_arrays(100_000);
+    assert!(source.len() < 512 * 1024, "{} bytes", source.len());
+    assert_one_parse_error_in("hostile.js", "javascript", source.as_bytes());
+}
+
+#[test]
+fn a_hundred_thousand_nested_arrays_in_ts_are_a_parse_error() {
+    assert_one_parse_error_in(
+        "hostile.ts",
+        "typescript",
+        nested_arrays(100_000).as_bytes(),
+    );
+}
+
+#[test]
+fn a_file_of_512_kib_of_open_brackets_in_js_is_a_parse_error() {
+    let source = "[".repeat(512 * 1024);
+    assert_one_parse_error_in("hostile.js", "javascript", source.as_bytes());
+}
+
+#[test]
+fn a_512_kib_minified_line_finishes_without_a_timeout() {
+    // `.min.js` files are skipped, so the name is plain. One line of about 500,000 bytes.
+    let mut source = String::new();
+    let mut n = 0;
+    while source.len() < 500_000 {
+        source.push_str(&format!("function f{n}(a){{return g{n}(a)+1}}"));
+        n += 1;
+    }
+    source.push_str("function run(){target()}\n");
+    assert!(source.len() < 512 * 1024, "{} bytes", source.len());
+    assert_eq!(source.lines().count(), 1);
+    let (value, elapsed) = trace_hostile_term("bundle.js", source.as_bytes(), "target");
+    let coverage = &value["coverage"];
+    assert_eq!(coverage["scanned"], 1, "{coverage}");
+    // Either the file parses and its call is found, or it counts as one parse error.
+    match coverage.get("parse_errors") {
+        None => assert_eq!(
+            value["call_candidates_hop_1"]["items"],
+            serde_json::json!([["bundle.run", "target", "bundle.js", 1]]),
+        ),
+        Some(errors) => assert_eq!(errors, &serde_json::json!({"javascript": 1})),
+    }
+    assert!(elapsed < std::time::Duration::from_secs(30), "{elapsed:?}");
+}
+
+#[test]
+fn a_hostile_js_file_does_not_hide_the_calls_of_its_neighbours() {
+    let fx = Fixture::init("hostile");
+    std::fs::write(fx.repo.join("a_bad.js"), "[".repeat(10_000)).expect("write");
+    fx.write("z_good.js", "function run() {\n  target();\n}\n");
+    fx.commit("One bad file, one good");
+    let value = fx.call(&["trace", "target", "--head", "HEAD"]);
+    assert_eq!(value["coverage"]["parse_errors"]["javascript"], 1);
+    assert_eq!(
+        value["call_candidates_hop_1"],
+        serde_json::json!({"total": 1, "items": [["z_good.run", "target", "z_good.js", 2]]})
     );
 }

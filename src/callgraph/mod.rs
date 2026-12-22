@@ -15,6 +15,7 @@ use serde::{Serialize, Serializer};
 use tree_sitter::{Language, ParseOptions, ParseState, Parser, Tree};
 
 mod go;
+mod js;
 mod python;
 
 /// Returns the tree-sitter grammar for a file extension (without the dot), or `None`.
@@ -34,17 +35,23 @@ pub fn language_for(ext: &str) -> Option<Language> {
 pub enum Lang {
     Python,
     Go,
+    JavaScript,
+    TypeScript,
+    /// TypeScript with JSX: a different grammar, the same report key.
+    Tsx,
 }
 
 impl Lang {
     /// The language of a file, by its extension.
     pub fn of_path(path: &[u8]) -> Option<Lang> {
-        if path.ends_with(b".py") {
-            Some(Lang::Python)
-        } else if path.ends_with(b".go") {
-            Some(Lang::Go)
-        } else {
-            None
+        let dot = path.iter().rposition(|b| *b == b'.')?;
+        match path.get(dot + 1..)? {
+            b"py" => Some(Lang::Python),
+            b"js" | b"jsx" | b"mjs" | b"cjs" => Some(Lang::JavaScript),
+            b"ts" | b"mts" | b"cts" => Some(Lang::TypeScript),
+            b"tsx" => Some(Lang::Tsx),
+            b"go" => Some(Lang::Go),
+            _ => None,
         }
     }
 
@@ -53,6 +60,8 @@ impl Lang {
         match self {
             Lang::Python => "python",
             Lang::Go => "go",
+            Lang::JavaScript => "javascript",
+            Lang::TypeScript | Lang::Tsx => "typescript",
         }
     }
 
@@ -60,6 +69,9 @@ impl Lang {
         match self {
             Lang::Python => tree_sitter_python::LANGUAGE.into(),
             Lang::Go => tree_sitter_go::LANGUAGE.into(),
+            Lang::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
+            Lang::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+            Lang::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
         }
     }
 }
@@ -143,6 +155,9 @@ pub fn extract_with(
     guarded(|| match lang {
         Lang::Python => python::analyze(path, source, limits).map(|found| found.extract),
         Lang::Go => go::analyze(path, source, limits).map(|found| found.extract),
+        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => {
+            js::analyze(lang, path, source, limits).map(|found| found.extract)
+        }
     })
 }
 
@@ -498,13 +513,26 @@ mod tests {
     }
 
     #[test]
-    fn python_and_go_files_have_a_language_so_far() {
-        assert_eq!(Lang::of_path(b"a/b.py"), Some(Lang::Python));
-        assert_eq!(Lang::of_path(b"a/b.go"), Some(Lang::Go));
-        assert_eq!(Lang::of_path(b"a/b.gox"), None);
-        assert_eq!(Lang::Go.name(), "go");
-        assert_eq!(Lang::of_path(b"a/b.pyc"), None);
-        assert_eq!(Lang::of_path(b"b.PY"), None);
-        assert_eq!(Lang::Python.name(), "python");
+    fn a_file_extension_picks_the_grammar_and_the_report_key() {
+        let rows = [
+            ("a/b.py", Lang::Python, "python"),
+            ("a/b.js", Lang::JavaScript, "javascript"),
+            ("a/b.jsx", Lang::JavaScript, "javascript"),
+            ("a/b.mjs", Lang::JavaScript, "javascript"),
+            ("a/b.cjs", Lang::JavaScript, "javascript"),
+            ("a/b.ts", Lang::TypeScript, "typescript"),
+            ("a/b.mts", Lang::TypeScript, "typescript"),
+            ("a/b.cts", Lang::TypeScript, "typescript"),
+            ("a/b.tsx", Lang::Tsx, "typescript"),
+            ("a/b.go", Lang::Go, "go"),
+        ];
+        for (path, lang, key) in rows {
+            let found = Lang::of_path(path.as_bytes());
+            assert_eq!(found, Some(lang), "{path}");
+            assert_eq!(lang.name(), key, "{path}");
+        }
+        for path in ["a/b.pyc", "b.PY", "b.json", "ts", "a.b/c", "a/b.gox", ""] {
+            assert_eq!(Lang::of_path(path.as_bytes()), None, "{path}");
+        }
     }
 }
