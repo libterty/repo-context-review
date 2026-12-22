@@ -342,11 +342,18 @@ def ticket_problem(url):
         return 'contains whitespace or control characters'
     if url.endswith(','):
         return 'pass each URL with its own --ticket'
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # e.g. an unclosed IPv6 bracket
+        return 'invalid host'
     if parts.scheme not in ('http', 'https'):
         return 'only http and https URLs are allowed'
     if '@' in parts.netloc:
         return 'remove credentials from the URL'
+    # urlsplit drops text after "]", so "[::1]x" would otherwise pass as host ::1.
+    bracket = parts.netloc.find(']')
+    if parts.netloc.startswith('[') and parts.netloc[bracket + 1:][:1] not in ('', ':'):
+        return 'invalid host'
     try:
         parts.port
     except ValueError:
