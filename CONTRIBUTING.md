@@ -45,6 +45,7 @@ English is the source. Update the Traditional Chinese text in the same PR.
 - `README.md`, `CONTRIBUTING.md` and `docs/research.md` have separate translations: `*.zh-TW.md`.
 - `SKILL.md` and `references/*.md` are single bilingual files, English first and Traditional Chinese after. Change both halves together.
 - Traditional Chinese follows Taiwan usage.
+- `references/projects/secrets/` is for local-only profiles of private repositories. Git ignores it, the binary never embeds it and tests skip it. Don't add it to `DOCS` in `src/install.rs`.
 
 ## Security issues
 

@@ -45,6 +45,7 @@ make check
 - `README.md`、`CONTRIBUTING.md` 和 `docs/research.md` 的翻譯是另一個檔案：`*.zh-TW.md`。
 - `SKILL.md` 和 `references/*.md` 是單檔雙語，英文在前、繁體中文在後，兩半要一起改。
 - 繁體中文用台灣的用語和寫法。
+- `references/projects/secrets/` 放私有 repo 的本機專用設定檔。git 會忽略它，binary 不會打包它，測試也會跳過它。不要把它加進 `src/install.rs` 的 `DOCS`。
 
 ## 安全問題
 

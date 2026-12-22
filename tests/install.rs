@@ -11,6 +11,8 @@ use std::process::Output;
 use common::{BIN, Fixture};
 
 const SKILL_DIR: &str = "skills/repo-context-review";
+/// Local-only profiles: ignored by git and never embedded in the public binary.
+const PRIVATE_PROFILES: &str = "references/projects/secrets";
 const DOCS: [&str; 6] = [
     "SKILL.md",
     "references/evidence.md",
@@ -227,6 +229,9 @@ fn every_reference_document_is_embedded() {
     fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("read_dir") {
             let path = entry.expect("entry").path();
+            if path == root.join(PRIVATE_PROFILES) {
+                continue;
+            }
             if path.is_dir() {
                 walk(&path, root, out);
             } else if path.extension().is_some_and(|e| e == "md") {
@@ -254,6 +259,27 @@ fn every_reference_document_is_embedded() {
             "{name} not installed"
         );
     }
+}
+
+/// Private profiles stay on the maintainer's machine: git ignores them and the binary never embeds them.
+#[test]
+fn private_profiles_are_ignored_and_never_embedded() {
+    let source = String::from_utf8(package_file("src/install.rs")).expect("utf8");
+    assert!(
+        !source.contains(PRIVATE_PROFILES),
+        "src/install.rs must not embed {PRIVATE_PROFILES}"
+    );
+    assert!(
+        DOCS.iter().all(|doc| !doc.starts_with(PRIVATE_PROFILES)),
+        "DOCS must not list {PRIVATE_PROFILES}"
+    );
+    let gitignore = String::from_utf8(package_file(".gitignore")).expect("utf8");
+    assert!(
+        gitignore
+            .lines()
+            .any(|line| line == format!("{PRIVATE_PROFILES}/")),
+        ".gitignore must ignore {PRIVATE_PROFILES}/"
+    );
 }
 
 #[test]
