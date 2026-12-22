@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::context::ProjectContext;
+use crate::git::Span;
 use crate::paths::RepoPath;
 use crate::security::SecurityReview;
 
@@ -61,6 +62,19 @@ impl Serialize for Counter {
     }
 }
 
+/// A line that holds a search term: `[path, line, term]`.
+pub type Hit = (RepoPath, usize, String);
+
+/// Changed line ranges per file as `{path: [old ranges, new ranges]}`.
+#[derive(Debug)]
+pub struct Hunks(pub Vec<(RepoPath, [Vec<Span>; 2])>);
+
+impl Serialize for Hunks {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(path, sides)| (path, sides)))
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct TicketsReport {
     pub status: &'static str,
@@ -69,7 +83,7 @@ pub struct TicketsReport {
     pub items: Vec<String>,
 }
 
-/// The report so far (phases 1 and 2). Key order is the field order; `None` fields are not written.
+/// The report so far (phases 1 to 3). Key order is the field order; `None` fields are not written.
 #[derive(Debug, Serialize)]
 pub struct Report {
     pub snapshot: String,
@@ -98,6 +112,55 @@ pub struct Report {
     pub documents: Option<Shown<RepoPath>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coverage: Option<Counter>,
+    /// Review only: the changed lines of the files that were read, on each side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hunks_old_new: Option<Hunks>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before_scan: Option<Counter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_scan: Option<Counter>,
+    /// `<short id> <date>`; present when a file was read, even if no commit touched it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prior_commits_for_changed_paths: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terms: Option<Vec<String>>,
+    /// Present when there is at least one term.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_file_hits: Option<Shown<Hit>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tests_or_docs: Option<Shown<Hit>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed_file_hits: Option<Shown<Hit>>,
+}
+
+impl Report {
+    /// A report with only the three keys every run has; the rest is filled in as it is found.
+    pub fn new(snapshot: String, head: String, shallow: bool) -> Report {
+        Report {
+            snapshot,
+            head,
+            shallow,
+            untracked_count: None,
+            base_tip: None,
+            old: None,
+            changed: None,
+            tickets: None,
+            project_context: None,
+            security_review: None,
+            areas: None,
+            entry_candidates: None,
+            documents: None,
+            coverage: None,
+            hunks_old_new: None,
+            before_scan: None,
+            after_scan: None,
+            prior_commits_for_changed_paths: None,
+            terms: None,
+            other_file_hits: None,
+            tests_or_docs: None,
+            changed_file_hits: None,
+        }
+    }
 }
 
 pub fn to_json<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
@@ -167,22 +230,7 @@ mod tests {
     }
 
     fn report() -> Report {
-        Report {
-            snapshot: "WORKTREE".into(),
-            head: "abc".into(),
-            shallow: false,
-            untracked_count: None,
-            base_tip: None,
-            old: None,
-            changed: None,
-            tickets: None,
-            project_context: None,
-            security_review: None,
-            areas: None,
-            entry_candidates: None,
-            documents: None,
-            coverage: None,
-        }
+        Report::new("WORKTREE".into(), "abc".into(), false)
     }
 
     #[test]
@@ -225,6 +273,33 @@ mod tests {
             ]
         );
         assert_eq!(value["changed"], json!({"total": 1, "items": ["測"]}));
+    }
+
+    #[test]
+    fn hunks_are_a_map_of_old_and_new_ranges() {
+        let hunks = Hunks(vec![
+            (RepoPath::from_bytes(b"a.py"), [vec![(1, 2)], vec![]]),
+            (
+                RepoPath::from_bytes(b"b c.ts"),
+                [vec![], vec![(3, 3), (7, 9)]],
+            ),
+        ]);
+        let value: serde_json::Value =
+            serde_json::from_str(&to_json(&hunks).expect("json")).expect("parse");
+        assert_eq!(
+            value,
+            json!({"a.py": [[[1, 2]], []], "b c.ts": [[], [[3, 3], [7, 9]]]})
+        );
+        assert_eq!(to_json(&Hunks(vec![])).expect("json"), "{}");
+    }
+
+    #[test]
+    fn a_hit_is_an_array_of_path_line_and_term() {
+        let hit: Hit = (RepoPath::from_bytes("測.py".as_bytes()), 4, "x".to_owned());
+        assert_eq!(
+            to_json(&hit).expect("json"),
+            "[\n \"\\u6e2c.py\",\n 4,\n \"x\"\n]"
+        );
     }
 
     #[test]

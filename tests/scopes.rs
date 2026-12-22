@@ -159,7 +159,15 @@ fn key_order_and_indentation_match_the_python_output() {
             "areas",
             "entry_candidates",
             "documents",
-            "coverage"
+            "coverage",
+            "hunks_old_new",
+            "before_scan",
+            "after_scan",
+            "prior_commits_for_changed_paths",
+            "terms",
+            "other_file_hits",
+            "tests_or_docs",
+            "changed_file_hits"
         ]
     );
     let keys: Vec<String> = fx
@@ -180,7 +188,8 @@ fn key_order_and_indentation_match_the_python_output() {
             "areas",
             "entry_candidates",
             "documents",
-            "coverage"
+            "coverage",
+            "terms"
         ]
     );
 }

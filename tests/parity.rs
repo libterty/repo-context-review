@@ -1,4 +1,7 @@
 //! Compares the Rust binary with scripts/repo_context.py on the keys implemented so far.
+//! Python reads a changed `.py` file's functions and classes from its syntax tree (a later
+//! phase ports that), so terms of a review that changes `.py` files can differ; such reviews are
+//! compared without the keys that depend on terms (`assert_same_output_without_ast_terms`).
 //! Run with `cargo test --locked -- --ignored` (needs python3 >= 3.13 and git; CI runs it on ubuntu).
 //! Python 3.9 accepts ports like `h:+1` and bracketed hosts that 3.13 rejects, so it will differ.
 //! Delete this file together with the Python script when the skill switches to the binary.
@@ -14,7 +17,7 @@ use std::sync::OnceLock;
 use common::Fixture;
 use serde_json::{Map, Value};
 
-const COMPARED_KEYS: [&str; 14] = [
+const COMPARED_KEYS: [&str; 22] = [
     "snapshot",
     "head",
     "shallow",
@@ -29,12 +32,42 @@ const COMPARED_KEYS: [&str; 14] = [
     "entry_candidates",
     "documents",
     "coverage",
+    "hunks_old_new",
+    "before_scan",
+    "after_scan",
+    "prior_commits_for_changed_paths",
+    "terms",
+    "other_file_hits",
+    "tests_or_docs",
+    "changed_file_hits",
 ];
 
-/// Top-level `coverage` counters implemented so far. Python's also holds the counters of the
-/// term search, which a later phase ports; Rust's adds `non_utf8_paths`, which Python has no
-/// equivalent for.
-const COVERAGE_KEYS: [&str; 2] = ["regular_files", "filtered"];
+/// Keys that hold terms or lines found through them.
+const TERM_KEYS: [&str; 4] = [
+    "terms",
+    "other_file_hits",
+    "tests_or_docs",
+    "changed_file_hits",
+];
+const TERM_COUNTERS: [&str; 2] = ["match_lines", "omitted_hits"];
+
+/// Top-level `coverage` counters implemented so far. Left out: `python_parse_errors` (a later
+/// phase), `non_utf8_paths` and `long_terms_skipped`, which Python has no equivalent for.
+const COVERAGE_KEYS: [&str; 13] = [
+    "regular_files",
+    "filtered",
+    "changed_skipped",
+    "omitted_terms",
+    "file_budget_skips",
+    "match_lines",
+    "omitted_hits",
+    "bytes",
+    "scanned",
+    "oversize",
+    "binary",
+    "budget_skips",
+    "missing_or_link",
+];
 
 struct Outcome {
     code: Option<i32>,
@@ -86,21 +119,31 @@ fn rust(fx: &Fixture, args: &[&str]) -> Outcome {
     }
 }
 
-fn compared(stdout: &str) -> Value {
+fn compared(stdout: &str, ignore_ast_terms: bool) -> Value {
     let value: Value = serde_json::from_str(stdout).expect("json");
     let object = value.as_object().expect("object");
     let kept: Map<String, Value> = object
         .iter()
         .filter(|(key, _)| COMPARED_KEYS.contains(&key.as_str()))
+        .filter(|(key, _)| !(ignore_ast_terms && TERM_KEYS.contains(&key.as_str())))
         .map(|(key, value)| {
-            if key != "coverage" {
+            let keep = |name: &str| match key.as_str() {
+                "coverage" => {
+                    COVERAGE_KEYS.contains(&name)
+                        && !(ignore_ast_terms && TERM_COUNTERS.contains(&name))
+                }
+                // Python counts its own syntax errors here; that comes with the call graph.
+                "before_scan" | "after_scan" => name != "python_parse_errors",
+                _ => true,
+            };
+            if !matches!(key.as_str(), "coverage" | "before_scan" | "after_scan") {
                 return (key.clone(), value.clone());
             }
             let counters: Map<String, Value> = value
                 .as_object()
-                .expect("coverage object")
+                .expect("counter object")
                 .iter()
-                .filter(|(name, _)| COVERAGE_KEYS.contains(&name.as_str()))
+                .filter(|(name, _)| keep(name))
                 .map(|(name, count)| (name.clone(), count.clone()))
                 .collect();
             (key.clone(), Value::Object(counters))
@@ -118,10 +161,23 @@ fn message(stderr: &str) -> &str {
 }
 
 fn assert_same_output(fx: &Fixture, args: &[&str]) {
+    assert_same(fx, args, false);
+}
+
+/// For a review that changes `.py` files: everything but the terms and what they find.
+fn assert_same_output_without_ast_terms(fx: &Fixture, args: &[&str]) {
+    assert_same(fx, args, true);
+}
+
+fn assert_same(fx: &Fixture, args: &[&str], ignore_ast_terms: bool) {
     let (py, rs) = (python(fx, args), rust(fx, args));
     assert_eq!(py.code, Some(0), "python {args:?}: {}", py.stderr);
     assert_eq!(rs.code, Some(0), "rust {args:?}: {}", rs.stderr);
-    assert_eq!(compared(&py.stdout), compared(&rs.stdout), "{args:?}");
+    assert_eq!(
+        compared(&py.stdout, ignore_ast_terms),
+        compared(&rs.stdout, ignore_ast_terms),
+        "{args:?}"
+    );
 }
 
 /// Same exit code; with `same_message`, the same text after `error: `.
@@ -169,7 +225,11 @@ fn scope_commands() -> Vec<Vec<&'static str>> {
 fn payment_fixture_matches_python() {
     let fx = Fixture::payment();
     for args in scope_commands() {
-        assert_same_output(&fx, &args);
+        if args.first() == Some(&"review") {
+            assert_same_output_without_ast_terms(&fx, &args);
+        } else {
+            assert_same_output(&fx, &args);
+        }
     }
     assert_same_output(&fx, &["map", "--head", "main"]);
 }
@@ -286,8 +346,258 @@ fn oversize_binary_and_link_manifests_match_python() {
         // Links are ignored by both. Only the signals are compared: a linked directory is
         // judged per path segment here and only by its last segment in Python.
         let (py, rs) = (python(&fx, &["map"]), rust(&fx, &["map"]));
-        let manifests = |out: &Outcome| compared(&out.stdout)["project_context"]["signals"].clone();
+        let manifests =
+            |out: &Outcome| compared(&out.stdout, false)["project_context"]["signals"].clone();
         assert_eq!(manifests(&py), manifests(&rs));
+    }
+}
+
+#[test]
+fn the_comparison_keeps_term_keys_and_drops_what_has_no_counterpart() {
+    let text = r#"{"terms": ["a"], "other_file_hits": {"total": 0, "items": []},
+        "before_scan": {"bytes": 1, "python_parse_errors": 1},
+        "coverage": {"match_lines": 2, "python_parse_errors": 1, "non_utf8_paths": 1,
+                     "long_terms_skipped": 1, "omitted_terms": 0}}"#;
+    let full = compared(text, false);
+    assert_eq!(full["terms"], serde_json::json!(["a"]));
+    assert!(full.get("other_file_hits").is_some());
+    assert_eq!(full["before_scan"], serde_json::json!({"bytes": 1}));
+    assert_eq!(
+        full["coverage"],
+        serde_json::json!({"match_lines": 2, "omitted_terms": 0})
+    );
+    let loose = compared(text, true);
+    assert!(loose.get("terms").is_none() && loose.get("other_file_hits").is_none());
+    assert_eq!(loose["coverage"], serde_json::json!({"omitted_terms": 0}));
+}
+
+/// A repository without `.py` changes, so Python's syntax-tree seeds do not apply: every
+/// term-derived key must agree.
+fn search_fixture() -> Fixture {
+    let fx = Fixture::init("search");
+    fx.write(
+        "web/service.ts",
+        "import { x } from './x'\n\nexport class Gateway {\n  charge() {\n    publish('order.created')\n  }\n}\n\
+         export function emitOrder() {\n  return 1\n}\nconst retarget_id = 1\n",
+    );
+    fx.write(
+        "web/legacy.ts",
+        "export function legacyHandler() {\n  work()\n}\n",
+    );
+    fx.write("web/crlf.ts", "function crlfOne() {\r\n  needle\r\n}\r\n");
+    fx.write(
+        "sql/schema.sql",
+        "CREATE TABLE IF NOT EXISTS public.orders (id int);\nALTER TABLE orders ADD x int;\n",
+    );
+    fx.write(
+        "infra/main.tf",
+        "resource \"aws_s3_bucket\" \"logs\" {\n  acl = \"private\"\n}\n",
+    );
+    fx.write(
+        "docs/adr/001.md",
+        "We emit order.created from Gateway and emitOrder.\n",
+    );
+    fx.write(
+        "tests/service.test.ts",
+        "test('emitOrder', () => { retarget_id; Gateway })\n",
+    );
+    fx.write(
+        "lib/unicode.ts",
+        "class Caf\u{e9} {}\nconst \u{8a02}\u{55ae} = 1\n",
+    );
+    fx.write("lib/other.go", "package lib\n\nfunc Handle() {}\n");
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write(
+        "web/service.ts",
+        "import { x } from './x'\n\nexport class Gateway {\n  charge() {\n    publish('order.created', 1)\n  }\n}\n\
+         export function emitOrder() {\n  return 2\n}\nconst retarget_id = 2\nlet fresh_name = 3\n",
+    );
+    std::fs::remove_file(fx.repo.join("web/legacy.ts")).expect("remove");
+    fx.write(
+        "web/crlf.ts",
+        "function crlfOne() {\r\n  needle2\r\n}\r\nneedle\r\n",
+    );
+    fx.write(
+        "sql/schema.sql",
+        "CREATE TABLE IF NOT EXISTS public.orders (id int, total int);\nALTER TABLE orders ADD x int;\nCREATE INDEX idx_orders ON orders (id);\n",
+    );
+    fx.write(
+        "infra/main.tf",
+        "resource \"aws_s3_bucket\" \"logs\" {\n  acl = \"public\"\n}\n",
+    );
+    fx.write(
+        "lib/unicode.ts",
+        "class Caf\u{e9} {}\nconst \u{8a02}\u{55ae} = 2\nclass Caf\u{e9}Two {}\n",
+    );
+    fx.write(
+        "lib/other.go",
+        "package lib\n\nfunc Handle() {}\nfunc Added() {}\n",
+    );
+    fx.commit("Change");
+    fx
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn terms_hunks_and_hits_match_python_without_python_sources() {
+    let fx = search_fixture();
+    for args in [
+        vec!["review", "--base", "main"],
+        vec![
+            "review",
+            "--base",
+            "main",
+            "--term",
+            "order.created",
+            "--term",
+            "Gateway",
+        ],
+        vec!["review", "--base", "main", "--focus", "lib", "--limit", "3"],
+        vec![
+            "review", "--base", "main", "--focus", "./sql/", "--limit", "200",
+        ],
+        vec![
+            "review", "--base", "HEAD~1", "--head", "HEAD", "--term", "needle",
+        ],
+        vec!["trace", "retarget"],
+        vec!["trace", "retarget_id"],
+        vec!["trace", "_id"],
+        vec!["trace", "\u{8a02}\u{55ae}"],
+        vec!["trace", "\u{e9}"],
+        vec!["trace", "Caf\u{e9}"],
+        vec![
+            "trace",
+            "emitOrder",
+            "--term",
+            "order",
+            "--term",
+            "order.created",
+        ],
+        vec!["trace", "needle", "--head", "main"],
+        vec!["map"],
+    ] {
+        assert_same_output(&fx, &args);
+    }
+    // The working tree: an edit, a deletion and an untracked file on top of the commits.
+    fx.append("web/service.ts", "const more = 4\n");
+    std::fs::remove_file(fx.repo.join("lib/other.go")).expect("remove");
+    fx.write("untracked.ts", "const retarget_id = 9\n");
+    assert_same_output(&fx, &["review", "--worktree"]);
+    assert_same_output(&fx, &["review", "--worktree", "--term", "retarget_id"]);
+    fx.git(&["add", "web/service.ts"]);
+    assert_same_output(&fx, &["review", "--staged"]);
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn many_hunks_many_terms_and_skipped_files_match_python() {
+    let fx = Fixture::init("many");
+    let body: String = (0..60)
+        .map(|n| format!("// filler {n}\nconst keep{n} = {n}\n"))
+        .collect();
+    fx.write("wide.ts", &body);
+    fx.write("Cargo.lock", "one\n");
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    // Twelve separate edits, so each side has more than the 10 ranges that are listed.
+    let edited: String = (0..60)
+        .map(|n| {
+            let value = if n % 5 == 0 { n + 100 } else { n };
+            format!("// filler {n}\nconst keep{n} = {value}\n")
+        })
+        .collect();
+    fx.write("wide.ts", &edited);
+    fx.write("Cargo.lock", "two\n");
+    let mut declared = String::new();
+    for n in 0..40 {
+        declared.push_str(&format!("function added{n}() {{}}\n"));
+    }
+    fx.write("names.ts", &declared);
+    fx.commit("Change");
+    for args in [
+        vec!["review", "--base", "main"],
+        vec!["review", "--base", "main", "--limit", "1"],
+        vec![
+            "review", "--base", "main", "--term", "keep1", "--term", "keep2",
+        ],
+    ] {
+        assert_same_output(&fx, &args);
+    }
+    // Only a skipped file changes: nothing to read, no terms.
+    fx.git(&["switch", "-qc", "locks", "main"]);
+    fx.write("Cargo.lock", "three\n");
+    fx.commit("Only the lock file");
+    assert_same_output(&fx, &["review", "--base", "main"]);
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn hit_cap_file_budget_and_scan_counters_match_python() {
+    let fx = Fixture::init("big");
+    fx.write("big.txt", &"needle needle\n".repeat(3500));
+    fx.write(
+        "oversize.txt",
+        &format!("needle\n{}", "x".repeat(512 * 1024)),
+    );
+    fx.write("binary.bin.txt", "needle\0\n");
+    fx.write("gone.txt", "needle\n");
+    fx.commit("Base");
+    assert_same_output(&fx, &["trace", "needle", "--limit", "200"]);
+    assert_same_output(&fx, &["trace", "needle", "--head", "main", "--limit", "5"]);
+    std::fs::remove_file(fx.repo.join("gone.txt")).expect("remove");
+    assert_same_output(&fx, &["trace", "needle"]);
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write(
+        "oversize.txt",
+        &format!("needle changed\n{}", "x".repeat(512 * 1024)),
+    );
+    fx.write("binary.bin.txt", "needle\0 changed\n");
+    fx.write("big.txt", "changed\n");
+    fx.git(&["commit", "-qam", "Change the odd ones"]);
+    assert_same_output(&fx, &["review", "--base", "main"]);
+    let names: Vec<String> = (0..5001).map(|n| format!("m{n:04}.txt")).collect();
+    fx.stage_many(&names, b"needle\n");
+    fx.commit_index("Many files");
+    assert_same_output(
+        &fx,
+        &["trace", "needle", "--head", "topic", "--limit", "200"],
+    );
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn scan_order_matches_python() {
+    let fx = Fixture::init("order");
+    for path in [
+        "src/changed.txt",
+        "src/sibling.txt",
+        "lib/a.txt",
+        "other/b.txt",
+        "tests/t.txt",
+        "docs/d.md",
+        "focus/z.txt",
+        "latest/x.txt",
+    ] {
+        fx.write(path, "needle\n");
+    }
+    fx.write("src/changed.txt", "before\n");
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write("src/changed.txt", "needle after\n");
+    fx.commit("Change");
+    for args in [
+        vec![
+            "review", "--base", "main", "--term", "needle", "--limit", "50",
+        ],
+        vec![
+            "review", "--base", "main", "--term", "needle", "--focus", "focus", "--limit", "50",
+        ],
+        vec![
+            "review", "--base", "main", "--term", "needle", "--focus", "lib", "--limit", "2",
+        ],
+    ] {
+        assert_same_output(&fx, &args);
     }
 }
 

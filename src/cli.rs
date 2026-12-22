@@ -82,6 +82,8 @@ pub struct Inspect {
     /// `--focus`: listed first; empty when not given.
     pub focus: String,
     pub limit: usize,
+    /// The `trace` name, if any, then every `--term`, as typed.
+    pub terms: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -201,6 +203,7 @@ impl Cli {
             tickets,
             focus: self.focus,
             limit: usize::from(self.limit),
+            terms: name.into_iter().chain(self.term).collect(),
         }))
     }
 }
@@ -237,6 +240,17 @@ mod tests {
         assert_eq!(got.mode, Mode::Map);
         assert_eq!(got.scope, Scope::Default);
         assert_eq!((got.head, got.tickets, got.limit), (None, None, 24));
+    }
+
+    #[test]
+    fn the_trace_name_comes_before_the_terms_and_everything_is_kept_as_typed() {
+        assert_eq!(
+            inspect(&["trace", "name", "--term", "b", "--term", "a", "--term", "b"]).terms,
+            ["name", "b", "a", "b"]
+        );
+        assert_eq!(inspect(&["review", "--staged", "--term", "x"]).terms, ["x"]);
+        assert_eq!(inspect(&["map", "--term", ""]).terms, [""]);
+        assert!(inspect(&["map"]).terms.is_empty());
     }
 
     #[test]

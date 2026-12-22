@@ -227,7 +227,15 @@ fn report_keys_keep_the_script_order() {
             "areas",
             "entry_candidates",
             "documents",
-            "coverage"
+            "coverage",
+            "hunks_old_new",
+            "before_scan",
+            "after_scan",
+            "prior_commits_for_changed_paths",
+            "terms",
+            "other_file_hits",
+            "tests_or_docs",
+            "changed_file_hits"
         ]
     );
 }

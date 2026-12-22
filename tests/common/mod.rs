@@ -243,6 +243,41 @@ impl Fixture {
         );
     }
 
+    /// Puts many entries with the same content into the index in one git call (`--index-info`
+    /// reads them from stdin), for tests that need thousands of files. Nothing is written to disk.
+    pub fn stage_many(&self, paths: &[String], data: &[u8]) {
+        use std::io::Write as _;
+        let id = self.blob(data);
+        let mut cmd = Command::new("git");
+        cmd.args([
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--index-info",
+        ])
+        .current_dir(&self.repo)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+        self.configure(&mut cmd);
+        let mut child = cmd.spawn().expect("spawn git");
+        let mut stdin = child.stdin.take().expect("stdin");
+        let input: String = paths
+            .iter()
+            .map(|path| format!("100644 {id} 0\t{path}\n"))
+            .collect();
+        // Writing happens on this thread: the entries are far smaller than a pipe buffer's
+        // worth of git output, which is discarded.
+        stdin.write_all(input.as_bytes()).expect("write index info");
+        drop(stdin);
+        let out = child.wait_with_output().expect("wait for git");
+        assert!(
+            out.status.success(),
+            "update-index failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     /// Drops an entry from the index, whatever its name.
     pub fn unstage_raw(&self, path: &[u8]) {
         let mut cmd = Command::new("git");
