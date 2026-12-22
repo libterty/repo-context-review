@@ -140,6 +140,7 @@ def run_checks(tmp):
             check(all((dest / f).read_bytes() == (SCRIPT.parents[1] / f).read_bytes()
                       for f in ("SKILL.md", "references/evidence.md", "references/security.md",
                                 "references/writing.md", "references/tickets.md",
+                                "references/projects/floci.md",
                                 "scripts/repo_context.py")),
                   str(dest.relative_to(tmp)))
     check(call("install", "project", fail=True), "no overwrite")
