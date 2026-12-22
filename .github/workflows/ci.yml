@@ -122,12 +122,30 @@ jobs:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
+  # Runs the ignored tests in tests/parity.rs: Rust against scripts/repo_context.py. Ubuntu only.
+  rust-parity:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: parity
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: make rust-parity
+
   # The only required status check. Add every new job to needs; its name stays stable.
   # always(): a skipped required check counts as passing, so ci-ok must run even when a job fails.
   # The draft guard is the only exception: a draft cannot be merged.
   ci-ok:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [test, lint, rust-test, rust-lint, rust-deny]
+    needs: [test, lint, rust-test, rust-lint, rust-deny, rust-parity]
     runs-on: >-
       ${{ vars.CI_SELF_HOSTED != 'true' && 'ubuntu-latest' ||
       (contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && 'repo-context-review-push' || 'repo-context-review-pr') }}

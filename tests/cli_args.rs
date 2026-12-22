@@ -1,0 +1,138 @@
+mod common;
+
+use common::Fixture;
+
+const NOT_COMBINABLE: &str = "Do not combine install with inspection arguments.";
+const INSTALL_USAGE: &str = "install user | install project";
+const NEEDS_NAME: &str = "trace needs a name. map and review take no name.";
+const MIXED_SNAPSHOT: &str = "Do not mix a mutable snapshot and --head.";
+const NEEDS_SCOPE: &str = "review requires exactly one of --base REF, --staged, --worktree.";
+const TICKET_REVIEW_ONLY: &str = "--ticket applies only to review.";
+const TERM_LENGTH: &str = "Search terms must be 200 characters or fewer.";
+
+/// Every row must exit 2 with the usage error format; a non-empty fragment must appear verbatim.
+#[test]
+fn invalid_arguments_exit_2() {
+    let long_ascii = "a".repeat(201);
+    let long_cjk = "測".repeat(201);
+    let table: Vec<(Vec<&str>, &str)> = vec![
+        (vec![], ""),
+        (vec!["install", "user", "--term", "x"], NOT_COMBINABLE),
+        (vec!["install", "user", "--head", "HEAD"], NOT_COMBINABLE),
+        (vec!["install", "user", "--focus", "a"], NOT_COMBINABLE),
+        (
+            vec!["install", "user", "--ticket", "https://a.b/1"],
+            NOT_COMBINABLE,
+        ),
+        (vec!["install", "user", "--staged"], NOT_COMBINABLE),
+        (vec!["install", "foo"], INSTALL_USAGE),
+        (vec!["install"], INSTALL_USAGE),
+        (vec!["trace"], NEEDS_NAME),
+        (vec!["trace", ""], NEEDS_NAME),
+        (vec!["map", "x"], NEEDS_NAME),
+        (vec!["review", "x", "--staged"], NEEDS_NAME),
+        (vec!["review", "--staged", "--head", "HEAD"], MIXED_SNAPSHOT),
+        (
+            vec!["review", "--worktree", "--head", "HEAD"],
+            MIXED_SNAPSHOT,
+        ),
+        (vec!["review"], NEEDS_SCOPE),
+        (vec!["map", "--base", "main"], NEEDS_SCOPE),
+        (vec!["review", "--base", "a", "--staged"], ""),
+        (vec!["review", "--staged", "--worktree"], ""),
+        (vec!["map", "--limit", "0"], ""),
+        (vec!["map", "--limit", "201"], ""),
+        (vec!["map", "--limit", "x"], ""),
+        (vec!["map", "--ticket", "https://a.b/1"], TICKET_REVIEW_ONLY),
+        (vec!["review", "--wor"], ""),
+        (vec!["review", "--ba", "main"], ""),
+        (vec!["trace", &long_ascii], TERM_LENGTH),
+        (vec!["trace", &long_cjk], TERM_LENGTH),
+        (vec!["trace", "ok", "--term", &long_ascii], TERM_LENGTH),
+        (vec!["map", "--term", &long_cjk], TERM_LENGTH),
+    ];
+    let fx = Fixture::minimal();
+    for (args, fragment) in table {
+        let out = fx.call_fail(&args);
+        assert_eq!(out.code, Some(2), "{args:.3?}: {}", out.stderr);
+        assert!(out.stdout.is_empty(), "{args:.3?}: stdout {}", out.stdout);
+        assert!(
+            out.stderr.contains("repo-context-review: error: "),
+            "{args:.3?}: {}",
+            out.stderr
+        );
+        assert!(
+            out.stderr.to_lowercase().contains("usage"),
+            "{args:.3?}: {}",
+            out.stderr
+        );
+        assert!(
+            out.stderr.contains(fragment),
+            "{args:.3?}: expected {fragment:?} in {}",
+            out.stderr
+        );
+    }
+}
+
+#[test]
+fn length_limit_counts_characters_not_bytes() {
+    let fx = Fixture::minimal();
+    let exactly_ascii = "a".repeat(200);
+    let exactly_cjk = "測".repeat(200);
+    for args in [
+        vec!["trace", exactly_ascii.as_str()],
+        vec!["trace", exactly_cjk.as_str()],
+        vec!["map", "--term", exactly_ascii.as_str()],
+        vec!["map", "--term", exactly_cjk.as_str()],
+        vec!["trace", "x", "--term", ""],
+        vec!["map", "--limit", "1"],
+        vec!["map", "--limit", "200"],
+        vec!["map", "--focus", ""],
+    ] {
+        let out = fx.call_fail(&args);
+        assert_eq!(out.code, Some(0), "{args:.3?}: {}", out.stderr);
+    }
+}
+
+#[test]
+fn validation_runs_before_any_git_call() {
+    // Outside a repository a usage error is still 2, not a Git failure.
+    let fx = Fixture::plain("plain");
+    let out = common::failure(fx.run(&["trace"]));
+    assert_eq!(out.code, Some(2), "{}", out.stderr);
+    assert!(out.stderr.contains(NEEDS_NAME));
+}
+
+#[test]
+fn install_is_not_implemented_yet() {
+    let fx = Fixture::minimal();
+    for target in ["user", "project"] {
+        let out = fx.call_fail(&["install", target]);
+        assert_eq!(out.code, Some(2));
+        assert!(out.stdout.is_empty());
+        assert!(
+            out.stderr.contains("not implemented in this build"),
+            "{}",
+            out.stderr
+        );
+    }
+    // Nothing is written anywhere.
+    assert!(!fx.home().join(".claude").exists());
+    assert!(!fx.repo.join(".claude").exists());
+}
+
+#[test]
+fn empty_values_follow_python_truthiness() {
+    let fx = Fixture::minimal();
+    // An empty --base is no scope, an empty --head means HEAD, an empty --focus is allowed on install.
+    assert_eq!(
+        fx.call_fail(&["review", "--base", ""]).code,
+        Some(2),
+        "empty --base is no scope"
+    );
+    assert_eq!(fx.call_fail(&["map", "--head", ""]).code, Some(0));
+    assert_eq!(
+        fx.call_fail(&["install", "bogus", "--focus", ""]).code,
+        Some(2)
+    );
+}

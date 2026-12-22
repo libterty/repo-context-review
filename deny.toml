@@ -5,7 +5,15 @@
 
 [licenses]
 # Exactly the licenses `cargo deny list` reports today. Add one only after reviewing it.
-allow = ["Apache-2.0", "MIT", "Unlicense"]
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unlicense",
+    # foldhash, the default hasher of hashbrown/indexmap (serde_json with preserve_order).
+    "Zlib",
+    # unicode-ident: "(MIT OR Apache-2.0) AND Unicode-3.0", pulled in by the serde and clap derive macros.
+    "Unicode-3.0",
+]
 
 [sources]
 unknown-registry = "deny"
