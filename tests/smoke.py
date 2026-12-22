@@ -95,11 +95,12 @@ def run_checks(tmp):
     check(call("review", "--base", "main", "--ticket", t17 + ",", fail=True), "comma-joined tickets rejected")
     for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://user:pw@tickets.example.org/1",
                 "https:///17", "https://tickets.example.org/a b", "https://tickets.example.org:99999/1",
-                "https://tickets.example.org/" + "a" * 2048]:
-        check(call("review", "--base", "main", "--ticket", bad, fail=True), "unsafe ticket rejected: " + bad[:40])
-    leak = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "review", "--base", "main", "--ticket",
-                           "https://user:pw@tickets.example.org/1"], cwd=repo, env=env, capture_output=True, text=True)
-    check("pw@" not in leak.stderr + leak.stdout, "rejected ticket URL not echoed")
+                "https://tickets.example.org/" + "a" * 2048, "https://[::1/17", "https://[::1]x/17"]:
+        proc = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "review", "--base", "main", "--ticket", bad],
+                              cwd=repo, env=env, capture_output=True, text=True)
+        # A crash also exits non-zero, so require the usage error and no traceback.
+        check(proc.returncode == 2 and "Invalid --ticket #1" in proc.stderr and "Traceback" not in proc.stderr
+              and "pw@" not in proc.stderr + proc.stdout, "unsafe ticket rejected: " + bad[:40])
     check(call("map", "--ticket", t17, fail=True), "tickets only apply to review")
     many = [arg for i in range(11) for arg in ("--ticket", f"https://tickets.example.org/{i}")]
     check(call("review", "--base", "main", *many, fail=True), "ticket count limit")
