@@ -47,9 +47,7 @@ jobs:
 
   lint:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: >-
-      ${{ vars.CI_SELF_HOSTED != 'true' && 'ubuntu-latest' ||
-      (contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && 'repo-context-review-push' || 'repo-context-review-pr') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -146,9 +144,7 @@ jobs:
   ci-ok:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     needs: [test, lint, rust-test, rust-lint, rust-deny, rust-parity]
-    runs-on: >-
-      ${{ vars.CI_SELF_HOSTED != 'true' && 'ubuntu-latest' ||
-      (contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && 'repo-context-review-push' || 'repo-context-review-pr') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every job to succeed
