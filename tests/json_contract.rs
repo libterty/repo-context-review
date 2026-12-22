@@ -538,8 +538,15 @@ fn the_other_counters_appear_when_they_happen() {
         &["invalid_json", "manifest_count"],
         "project_context.coverage",
     );
-    require(&counters, &["non_utf8_paths", "binary"], "coverage");
-    assert_eq!(report["coverage"]["non_utf8_paths"], 1);
+    require(&counters, &["binary"], "coverage");
+    // Windows passes command-line arguments as UTF-16, so the fixture's `\xff.py` reaches git as
+    // a valid U+FFFD name there and no path is counted. Only Unix can stage the raw byte.
+    if cfg!(unix) {
+        require(&counters, &["non_utf8_paths"], "coverage");
+        assert_eq!(report["coverage"]["non_utf8_paths"], 1);
+    } else {
+        assert!(report["coverage"].get("non_utf8_paths").is_none());
+    }
     assert!(report["coverage"].get("long_terms_skipped").is_none());
 }
 
