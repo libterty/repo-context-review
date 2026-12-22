@@ -418,7 +418,9 @@ fn search_fixture() -> Fixture {
     );
     fx.write(
         "lib/other.go",
-        "package lib\n\nfunc Handle() {}\nfunc Added() {}\n",
+        // Rust reads Go syntax trees, Python does not (D6): a change inside an existing function
+        // seeds the same term in both, and a new function would seed it in a different order.
+        "package lib\n\nfunc Handle() { _ = 1 }\n",
     );
     fx.commit("Change");
     fx

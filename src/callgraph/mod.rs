@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde::{Serialize, Serializer};
 use tree_sitter::{Language, ParseOptions, ParseState, Parser, Tree};
 
+mod go;
 mod python;
 
 /// Returns the tree-sitter grammar for a file extension (without the dot), or `None`.
@@ -32,24 +33,33 @@ pub fn language_for(ext: &str) -> Option<Language> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
     Python,
+    Go,
 }
 
 impl Lang {
     /// The language of a file, by its extension.
     pub fn of_path(path: &[u8]) -> Option<Lang> {
-        path.ends_with(b".py").then_some(Lang::Python)
+        if path.ends_with(b".py") {
+            Some(Lang::Python)
+        } else if path.ends_with(b".go") {
+            Some(Lang::Go)
+        } else {
+            None
+        }
     }
 
     /// The key under `parse_errors`.
     pub fn name(self) -> &'static str {
         match self {
             Lang::Python => "python",
+            Lang::Go => "go",
         }
     }
 
     fn grammar(self) -> Language {
         match self {
             Lang::Python => tree_sitter_python::LANGUAGE.into(),
+            Lang::Go => tree_sitter_go::LANGUAGE.into(),
         }
     }
 }
@@ -132,6 +142,7 @@ pub fn extract_with(
 ) -> Result<Extract, ParseFailure> {
     guarded(|| match lang {
         Lang::Python => python::analyze(path, source, limits).map(|found| found.extract),
+        Lang::Go => go::analyze(path, source, limits).map(|found| found.extract),
     })
 }
 
@@ -487,8 +498,11 @@ mod tests {
     }
 
     #[test]
-    fn only_python_files_have_a_language_so_far() {
+    fn python_and_go_files_have_a_language_so_far() {
         assert_eq!(Lang::of_path(b"a/b.py"), Some(Lang::Python));
+        assert_eq!(Lang::of_path(b"a/b.go"), Some(Lang::Go));
+        assert_eq!(Lang::of_path(b"a/b.gox"), None);
+        assert_eq!(Lang::Go.name(), "go");
         assert_eq!(Lang::of_path(b"a/b.pyc"), None);
         assert_eq!(Lang::of_path(b"b.PY"), None);
         assert_eq!(Lang::Python.name(), "python");
