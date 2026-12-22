@@ -1,0 +1,20 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+
+# This tool only reads. Writing files, spawning processes and opening sockets are banned
+# crate-wide; a test that must spawn the built binary opts out with a commented #![allow].
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "no child processes; tests that run the binary may allow this with a comment" },
+    { path = "std::fs::write", reason = "read-only tool" },
+    { path = "std::fs::File::create", reason = "read-only tool" },
+    { path = "std::fs::OpenOptions::open", reason = "read-only tool" },
+    { path = "std::fs::create_dir", reason = "read-only tool" },
+    { path = "std::fs::create_dir_all", reason = "read-only tool" },
+]
+disallowed-types = [
+    { path = "std::net::TcpStream", reason = "no network access" },
+    { path = "std::net::UdpSocket", reason = "no network access" },
+    { path = "std::net::TcpListener", reason = "no network access" },
+]
