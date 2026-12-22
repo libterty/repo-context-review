@@ -32,15 +32,18 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # Same platforms as rust-test in ci.yml: native runners, no cross-compiling.
+          # Same platforms as rust-test in ci.yml. Native runners, except macOS: GitHub's macOS arm64
+          # pool often never picks the job up (#58), so it is cross-compiled on Linux with cargo-zigbuild.
+          # A cross-compiled binary cannot run here: ci.yml runs the macOS tests instead.
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             musl: true
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             musl: true
-          - os: macos-latest
+          - os: ubuntu-latest
             target: aarch64-apple-darwin
+            zig: true
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     defaults:
@@ -50,6 +53,9 @@ jobs:
       TARGET: ${{ matrix.target }}
       CC_x86_64_unknown_linux_musl: musl-gcc
       CC_aarch64_unknown_linux_musl: musl-gcc
+      ZIG_VERSION: 0.17.1
+      ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+      CARGO_ZIGBUILD_VERSION: 0.24.1
     # No cache on purpose: a release builds from a clean state.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,6 +63,16 @@ jobs:
           persist-credentials: false
       - if: matrix.musl
         run: sudo apt-get install -y musl-tools
+      - name: Install zig and cargo-zigbuild
+        if: matrix.zig
+        run: |
+          archive="zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            -o "$RUNNER_TEMP/$archive" "https://ziglang.org/download/$ZIG_VERSION/$archive"
+          echo "$ZIG_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+          cargo install --locked "cargo-zigbuild@$CARGO_ZIGBUILD_VERSION"
       # The runner's rustup reads rust-toolchain.toml and installs the pinned version.
       - run: rustup target add "$TARGET"
       - name: Read the version from Cargo.toml
@@ -76,8 +92,12 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION."
             exit 1
           fi
-      - run: cargo test --release --locked --target "$TARGET"
-      - run: cargo build --release --locked --target "$TARGET"
+      - if: ${{ !matrix.zig }}
+        run: cargo test --release --locked --target "$TARGET"
+      - if: ${{ !matrix.zig }}
+        run: cargo build --release --locked --target "$TARGET"
+      - if: matrix.zig
+        run: cargo zigbuild --release --locked --target "$TARGET"
       - name: Package
         run: |
           exe=""
@@ -96,6 +116,8 @@ jobs:
           rm -rf "$name"
           echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
       - name: Check the packaged binary
+        env:
+          ZIG: ${{ matrix.zig || false }}
         run: |
           exe=""
           case "$TARGET" in *windows*) exe=".exe" ;; esac
@@ -110,7 +132,15 @@ jobs:
           for f in "repo-context-review$exe" LICENSE README.md README.zh-TW.md; do
             test -f "$check_dir/$name/$f" || { echo "Missing $f in $ARCHIVE."; exit 1; }
           done
-          actual=$("$check_dir/$name/repo-context-review$exe" --version | tr -d '\r')
+          binary="$check_dir/$name/repo-context-review$exe"
+          if [ "$ZIG" = true ]; then
+            # Cross-compiled: it cannot run here, so check the format and the embedded version.
+            file "$binary"
+            file "$binary" | grep -q 'Mach-O 64-bit arm64 executable' || { echo "Not a macOS arm64 executable."; exit 1; }
+            grep -aq "$VERSION" "$binary" || { echo "Version $VERSION not found in the binary."; exit 1; }
+            exit 0
+          fi
+          actual=$("$binary" --version | tr -d '\r')
           expected="repo-context-review $VERSION"
           if [ "$actual" != "$expected" ]; then
             echo "--version printed '$actual', expected '$expected'."
