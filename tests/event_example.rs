@@ -1,6 +1,6 @@
-//! The smoke.py checks of the event fixture that the term search owns: "rename and delete",
+//! The Python smoke checks of the event fixture that the term search owns: "rename and delete",
 //! "TypeScript declaration" and "cross-language event, .env and symlink skipped". Expected
-//! values are what scripts/repo_context.py prints for the same fixture (python3.13).
+//! values are what the Python helper prints for the same fixture (python3.13).
 
 mod common;
 

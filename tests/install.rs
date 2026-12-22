@@ -162,7 +162,7 @@ fn installed_binary_runs() {
     assert_eq!(map.status.code(), Some(0), "stderr: {}", stderr(&map));
     let json: serde_json::Value = serde_json::from_slice(&map.stdout).expect("json");
     assert!(json.get("project_context").is_some());
-    // smoke.py "local adapter": the installed copy finds the event outside the changed files.
+    // Python smoke check "local adapter": the installed copy finds the event outside the changed files.
     let trace = run_binary(&fx, &installed, &fx.repo, &["trace", "order.created"]);
     assert_eq!(trace.status.code(), Some(0), "stderr: {}", stderr(&trace));
     let json: serde_json::Value = serde_json::from_slice(&trace.stdout).expect("json");
@@ -199,6 +199,19 @@ fn installed_skill_is_bilingual_and_describes_review_output() {
     assert!(text.contains("# Trace a change to its observable effects"));
     assert!(text.contains("# 從變更追到受影響的行為"));
     assert!(text.contains("security_review") && text.contains("project_context"));
+}
+
+#[test]
+fn installed_skill_explains_the_binary_lookup_in_both_languages() {
+    let fx = Fixture::event();
+    assert_eq!(fx.run(&["install", "project"]).status.code(), Some(0));
+    let text = std::fs::read_to_string(targets(&fx.repo)[0].join("SKILL.md")).expect("skill");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both sections");
+    for half in [english, chinese] {
+        assert!(half.contains("bin/repo-context-review") && half.contains("PATH"));
+    }
 }
 
 #[test]

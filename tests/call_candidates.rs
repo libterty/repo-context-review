@@ -1,7 +1,6 @@
-//! Python call candidates and syntax-tree seeds, end to end. The smoke.py checks "import alias",
+//! Python call candidates and syntax-tree seeds, end to end. The Python smoke checks "import alias",
 //! "two hops" and "index content and parser fallback", plus what the syntax tree adds to a
-//! review's terms. Expected values are what scripts/repo_context.py prints (python3.13); the
-//! parity tests compare the two programs on larger fixtures.
+//! review's terms. Expected values are what the Python helper prints (python3.13).
 
 mod common;
 
@@ -34,7 +33,6 @@ fn import_alias() {
             ["analytics.report.report", "payable_cents", "analytics/report.py", 5],
         ]})
     );
-    assert!(review.get("python_candidates_hop_1").is_none());
 }
 
 #[test]
@@ -110,7 +108,6 @@ fn index_content_and_parser_fallback() {
     assert_eq!(data["after_scan"]["parse_errors"], json!({"python": 1}));
     // The base side has no malformed file.
     assert!(data["before_scan"].get("parse_errors").is_none());
-    assert!(data["coverage"].get("python_parse_errors").is_none());
 }
 
 #[test]

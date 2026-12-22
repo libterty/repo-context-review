@@ -1,6 +1,6 @@
 //! Validation of `--ticket` URLs. The CLI never fetches them: it only checks that a URL is safe
 //! to hand to a browser and echoes it. The rules follow `urlsplit` in Python 3.13 and 3.14 for the
-//! subset that matters here, so behavior matches `ticket_problem` in scripts/repo_context.py.
+//! subset that matters here, so behavior matches `ticket_problem` in the Python helper.
 //! Python 3.9 is more lenient about bracketed hosts and non-ASCII port digits; it is not the target.
 
 use std::net::Ipv6Addr;

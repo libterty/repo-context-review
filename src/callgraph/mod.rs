@@ -286,7 +286,7 @@ mod tests {
         })
     }
 
-    // Expected values come from the hop loop of scripts/repo_context.py (python3.13).
+    // Expected values come from the hop loop of the Python helper (python3.13).
 
     fn payment_edges() -> Vec<Edge> {
         let at = |caller: &str, callee: &str, path: &str, line: usize| Edge {

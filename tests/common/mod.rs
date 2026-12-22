@@ -80,7 +80,7 @@ impl Fixture {
         fx
     }
 
-    /// The first fixture of tests/smoke.py: main with orders and analytics, a `feature` branch
+    /// The first fixture of the Python smoke tests: main with orders and analytics, a `feature` branch
     /// that changes pricing.py, a staged notes.md and an unstaged edit to orders/api.py.
     pub fn payment() -> Fixture {
         let fx = Fixture::init("example");
@@ -126,7 +126,7 @@ impl Fixture {
         fx
     }
 
-    /// The second fixture of tests/smoke.py, up to the point where `local` is untracked.
+    /// The second fixture of the Python smoke tests, up to the point where `local` is untracked.
     pub fn event() -> Fixture {
         let fx = Fixture::init("event example");
         fx.write("old name.py", "def archived():\n    pass\n");
@@ -158,7 +158,7 @@ impl Fixture {
         fx
     }
 
-    /// The third fixture of tests/smoke.py, on a new branch `update` just before the first `map`:
+    /// The third fixture of the Python smoke tests, on a new branch `update` just before the first `map`:
     /// independent components (web, worker, infra, api, db) that each name different technologies.
     pub fn polyglot() -> Fixture {
         let fx = Fixture::init("polyglot");
@@ -197,7 +197,7 @@ impl Fixture {
         fx
     }
 
-    /// The fourth fixture of tests/smoke.py: one file in a language nobody recognises,
+    /// The fourth fixture of the Python smoke tests: one file in a language nobody recognises,
     /// committed, then edited in the working tree.
     pub fn unknown() -> Fixture {
         let fx = Fixture::init("unknown");

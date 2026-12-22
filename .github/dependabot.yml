@@ -1,4 +1,4 @@
-# github-actions and cargo. The Python side has no requirements.txt, pyproject.toml or lock file.
+# github-actions and cargo.
 # Once a month, minor and patch bumps grouped into one PR; a new release waits 7 days (cooldown).
 # The workflows pin actions by commit SHA; dependabot keeps the SHA pin when it bumps them.
 version: 2

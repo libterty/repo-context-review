@@ -1,5 +1,5 @@
 //! Argument parsing and cross-validation. The checks and their order follow `main()` in
-//! scripts/repo_context.py, and so do the messages, except for errors clap raises itself.
+//! the Python helper, and so do the messages, except for errors clap raises itself.
 
 use std::ffi::OsString;
 
@@ -347,7 +347,10 @@ mod tests {
                 code: 0,
                 stdout: true,
                 text,
-            }) => assert_eq!(text.trim_end(), "repo-context-review 0.0.0"),
+            }) => assert_eq!(
+                text.trim_end(),
+                concat!("repo-context-review ", env!("CARGO_PKG_VERSION"))
+            ),
             other => panic!("{other:?}"),
         }
         match parse_args(&["--help"]) {
