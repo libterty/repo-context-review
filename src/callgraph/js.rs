@@ -307,11 +307,11 @@ impl<'s, 't> Walker<'s, 't> {
             | "class_declaration"
             | "abstract_class_declaration"
             | "method_definition" => {
-                let name = node
-                    .child_by_field_name("name")
-                    .map_or("default", |name| self.member_name(name));
+                let named = node.child_by_field_name("name");
+                let name = named.map_or("default", |name| self.member_name(name));
                 let outer = enclosing_export(node);
-                self.definition(outer, node.id(), name, children(node, cursor))
+                let body = children(node, cursor);
+                self.definition(outer, node.id(), (name, named.is_some()), body)
             }
             "export_statement" => self.export(node, cursor),
             "variable_declarator" => self.variable(node, cursor),
@@ -353,7 +353,7 @@ impl<'s, 't> Walker<'s, 't> {
         if let Some(value) = target.filter(|value| is_definition_value(*value)) {
             let mut inside = decorators;
             inside.extend(children(value, cursor));
-            return self.definition(node, value.id(), "default", inside);
+            return self.definition(node, value.id(), ("default", false), inside);
         }
         match target {
             Some(declaration) if !decorators.is_empty() => {
@@ -385,7 +385,7 @@ impl<'s, 't> Walker<'s, 't> {
             outer = enclosing_export(statement);
         }
         let name = self.text(name);
-        self.definition(outer, value.id(), name, children(value, cursor))
+        self.definition(outer, value.id(), (name, true), children(value, cursor))
     }
 
     /// The members of a class body. A decorator that stands before a method is credited to the
@@ -410,12 +410,14 @@ impl<'s, 't> Walker<'s, 't> {
     }
 
     /// A function or class. `outer` is the node whose lines it covers, `key` the node the
-    /// decorators waiting for it are filed under.
+    /// decorators waiting for it are filed under. `name` is the caller name and whether it is a
+    /// real name: an anonymous default export is a scope called `default`, but searching for
+    /// the word would find nothing useful, so it is not a span.
     fn definition(
         &mut self,
         outer: Node<'t>,
         key: usize,
-        name: &str,
+        (name, named): (&str, bool),
         body: Vec<Node<'t>>,
     ) -> Next<'t> {
         let mut inside = self.pending.remove(&key).unwrap_or_default();
@@ -423,15 +425,17 @@ impl<'s, 't> Walker<'s, 't> {
             .iter()
             .map(|decorator| decorator.start_position().row)
             .fold(outer.start_position().row, usize::min);
-        self.defs.push((
-            self.scopes,
-            outer.start_byte(),
-            FunctionSpan {
-                name: name.to_owned(),
-                start: first + 1,
-                end: outer.end_position().row + 1,
-            },
-        ));
+        if named {
+            self.defs.push((
+                self.scopes,
+                outer.start_byte(),
+                FunctionSpan {
+                    name: name.to_owned(),
+                    start: first + 1,
+                    end: outer.end_position().row + 1,
+                },
+            ));
+        }
         let length = self.caller.len();
         self.caller.push('.');
         self.caller.push_str(name);
@@ -972,14 +976,20 @@ export default function () {}
 ";
         assert_eq!(
             spans("m.ts", source),
-            [
-                "C @1-5",
-                "f @6-6",
-                "submit @7-9",
-                "default @10-10",
-                "m @2-4"
-            ]
+            ["C @1-5", "f @6-6", "submit @7-9", "m @2-4"]
         );
+    }
+
+    #[test]
+    fn an_anonymous_default_export_is_a_scope_but_not_a_span() {
+        let source = "export default function () { f(); }\n";
+        assert_eq!(edges("m.ts", source), ["m.default -> f @1"]);
+        assert!(spans("m.ts", source).is_empty());
+        let source = "export default class { m() { f(); } }\n";
+        assert_eq!(edges("m.ts", source), ["m.default.m -> f @1"]);
+        assert_eq!(spans("m.ts", source), ["m @1-1"]);
+        let source = "export default function named() { f(); }\n";
+        assert_eq!(spans("m.ts", source), ["named @1-1"]);
     }
 
     #[test]

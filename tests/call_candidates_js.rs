@@ -142,7 +142,47 @@ fn a_changed_arrow_function_and_a_default_export_are_seeds() {
         "export default function () {\n  return 1;\n}\n",
         "export default function () {\n  return 2;\n}\n",
     );
-    assert_eq!(terms, ["default", "service"]);
+    // Nothing names the function, so there is nothing to search for but the file.
+    assert_eq!(terms, ["service"]);
+}
+
+#[test]
+fn anonymous_default_exports_are_not_terms_but_keep_their_caller_name() {
+    let anonymous = [
+        "export default function () {\n  helper(VALUE);\n}\n",
+        "export default () => {\n  helper(VALUE);\n};\n",
+        "export default class {\n  m() {\n    helper(VALUE);\n  }\n}\n",
+        "export default async function () {\n  helper(VALUE);\n}\n",
+    ];
+    for source in anonymous {
+        let fx = Fixture::init("default");
+        fx.write("service.ts", &source.replace("VALUE", "1"));
+        fx.commit("Base");
+        fx.git(&["switch", "-qc", "topic"]);
+        fx.write("service.ts", &source.replace("VALUE", "2"));
+        fx.commit("Change");
+        let review = fx.call(&["review", "--base", "main", "--term", "helper"]);
+        let terms = review["terms"].as_array().expect("terms");
+        assert!(!terms.contains(&json!("default")), "{source}: {terms:?}");
+        let callers: Vec<String> = items(&review, "call_candidates_hop_1")
+            .iter()
+            .map(|edge| edge[0].as_str().expect("caller").to_owned())
+            .collect();
+        assert!(
+            callers.iter().any(|c| c.starts_with("service.default")),
+            "{source}: {callers:?}"
+        );
+    }
+}
+
+#[test]
+fn a_named_default_export_is_seeded_by_its_name() {
+    let terms = terms_of_change(
+        "ts",
+        "export default function foo() {\n  return 1;\n}\n",
+        "export default function foo() {\n  return 2;\n}\n",
+    );
+    assert_eq!(terms, ["foo", "service"]);
 }
 
 #[test]
