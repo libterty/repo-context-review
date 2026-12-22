@@ -18,6 +18,7 @@ Apply this profile when the reviewed repository is floci-io/floci, or to self-ch
 - **T10** When a change touches several operations, new tests pin both what changed and what did not: InvokeModelWithResponseStream now sends `modelTimeoutException`, ConverseStream still sends `modelStreamErrorException`. ([#10948 review](https://github.com/floci-io/floci/pull/10948#pullrequestreview-6320046671))
 - **T11** To assert that an operation left state unchanged, copy the value before the operation. In-memory storage `get` returns the stored object itself, so comparing `created` with the object read afterwards compares it with itself. ([#11403 comment](https://github.com/floci-io/floci/pull/11403#discussion_r4964311928))
 - **T12** Stub a mock once, before background threads start. To change its answer later, let the answer read something like an `AtomicReference`; never call `when(...)` again while another thread uses the mock, because Mockito's `addAnswer` can attach the answer to another thread's call without throwing. A fix for such a flake also fixes neighbouring tests that the same race lets pass for the wrong reason. ([#11478](https://github.com/floci-io/floci/pull/11478))
+- **T13** Test strings do not spell `localhost:` or `127.0.0.1:` followed by a port. `ParallelLocksInventoryTest` reads source text only, treats such a string as a test that opens a connection, and fails CI until the class takes `@ResourceLock(ParallelLocks.PORTS)` (#11782's `http://localhost:8080: up`). When the URL is only text, use a host such as `example.com`; add the lock only when the test really connects. ([#11782](https://github.com/floci-io/floci/pull/11782))
 
 ## Code style
 
@@ -101,7 +102,7 @@ The maintainer closed three PRs over these rules (#11194, #11214, #11245).
 
 ## Implementing AWS behaviour
 
-Lessons from the guardrail series (#11574, #11710, #11576). Read this section before reviewing any change that claims to follow AWS behaviour.
+Lessons from the guardrail series (#11574, #11710, #11576, #11782, #11791). Read this section before reviewing any change that claims to follow AWS behaviour.
 
 - **G1** Before writing any error path or response field, grep the evaluation suite's `wire/<service>/*.json` (verbatim request and response records) as well as `behavioral/`, and match each record. #11574 took extra rounds because only `behavioral/` was read and the rest was guessed: path check order (identifier before version), the `INVALID_GUARDRAIL_ID` message, `No action.`, `output`, `blockedResponse`, free regex units. The maintainer corrected each one from `wire/`. ([#11574 review](https://github.com/floci-io/floci/pull/11574#pullrequestreview-6428003120), [#11574 review](https://github.com/floci-io/floci/pull/11574#pullrequestreview-6430259212))
 - **G2** Model constraints (union, pattern, length, enum) are not restated by hand, and no error message without a source, such as an invented "Member must have exactly one member set". If the generator lacks a feature, add an opt-in to it (`union=True` in `request_shapes.py`) and use the API Reference wording. ([#11574 comment](https://github.com/floci-io/floci/pull/11574#issuecomment-7868989650))
@@ -113,6 +114,8 @@ Lessons from the guardrail series (#11574, #11710, #11576). Read this section be
 - **G8** Resource existence and request shape are checked before calling the backend, whether or not the input has text: image-only input is rejected first too. Once a streaming HTTP 200 is sent, later errors become an event stream exception frame, never a cut stream. ([#11576](https://github.com/floci-io/floci/pull/11576))
 - **G9** When a stream fails before its checks complete, send only the exception, never unchecked content. Tests cover a restricted text delta followed by the exception, not only `messageStart` followed by the exception. ([#11576](https://github.com/floci-io/floci/pull/11576))
 - **G10** A new feature that meets a rejection rule from an earlier PR accounts for it. Once #11710 rejects OUTPUT without a grounding source, the Converse output check carries the input's `grounding_source`/`query`, and without them rejects before calling the model, not with a 400 after the model has run. ([#11576](https://github.com/floci-io/floci/pull/11576))
+- **G11** A fix must not make previously handled input worse. To stop URL credentials leaking, #11782 first allowed only listed characters after the host, and URLs followed by a backtick, a full-width period, a no-break space, a dash or a Markdown link stopped being masked. A reviewer called it a nit and the docs described it; the maintainer still asked to go back to refusing only `@` or a non-port `:`. A regression is fixed even when documented, and tests pin the inputs that used to work. ([#11782](https://github.com/floci-io/floci/pull/11782))
+- **G12** An AWS prerequisites list is enough evidence on its own. `bedrock:GetGuardrail` and `bedrock:RenderPrompt` appear only in the inference prerequisites, not in the Service Reference, and the maintainer still asked for both to be checked. Do not leave a documented permission to the maintainer because the Service Reference omits it. ([#11791](https://github.com/floci-io/floci/pull/11791))
 
 # Floci 審查慣例
 
@@ -132,6 +135,7 @@ Lessons from the guardrail series (#11574, #11710, #11576). Read this section be
 - **T10** 改動牽涉好幾個 operation 時，新測試要同時鎖住改了的和沒改的：InvokeModelWithResponseStream 改送 `modelTimeoutException`，ConverseStream 仍是 `modelStreamErrorException`。（[#10948 review](https://github.com/floci-io/floci/pull/10948#pullrequestreview-6320046671)）
 - **T11** 要驗證操作前後狀態沒變，先在操作前把值存起來。記憶體 storage 的 `get` 回傳的就是存著的那個物件，拿 `created` 跟操作後讀回的物件比，等於自己跟自己比。（[#11403 comment](https://github.com/floci-io/floci/pull/11403#discussion_r4964311928)）
 - **T12** mock 只在背景 thread 啟動前 stub 一次。之後要換回傳值，就讓 answer 去讀 `AtomicReference` 之類的東西，不要在別的 thread 還在用同一個 mock 時再 `when(...)`：Mockito 的 `addAnswer` 可能把 answer 掛到別的 thread 的呼叫上，而且不會丟例外。修這類 flake 時，被同一個 race 弄成「因為錯的原因通過」的相鄰測試也一起修。（[#11478](https://github.com/floci-io/floci/pull/11478)）
+- **T13** 測試字串不要寫成 `localhost:` 或 `127.0.0.1:` 後面接 port。`ParallelLocksInventoryTest` 只看原始碼文字，會把這種字串當成測試要開連線，要求 class 加 `@ResourceLock(ParallelLocks.PORTS)`，不加 CI 就失敗（#11782 的 `http://localhost:8080: up`）。URL 只是當文字用時，換成 `example.com` 之類的 host；真的會連線才加 lock。（[#11782](https://github.com/floci-io/floci/pull/11782)）
 
 ## 程式風格
 
@@ -215,7 +219,7 @@ maintainer 因為這幾條關掉了三個 PR（#11194、#11214、#11245）。
 
 ## 照 AWS 行為實作
 
-guardrail 系列（#11574、#11710、#11576）的教訓。審查任何「照 AWS 行為」的變更前先讀這一節。
+guardrail 系列（#11574、#11710、#11576、#11782、#11791）的教訓。審查任何「照 AWS 行為」的變更前先讀這一節。
 
 - **G1** 寫任何錯誤路徑或回應欄位之前，先把 evaluation suite 的 `wire/<service>/*.json`（逐字的 request/response 紀錄）和 `behavioral/` 都 grep 一遍，逐條對齊。#11574 多跑了好幾輪，就是因為只看 `behavioral/`，其他用猜的：路徑判斷順序（先 identifier 再 version）、`INVALID_GUARDRAIL_ID` 的訊息、`No action.`、`output`、`blockedResponse`、regex 的免費單位，maintainer 都是拿 `wire/` 的紀錄來指正。（[#11574 review](https://github.com/floci-io/floci/pull/11574#pullrequestreview-6428003120)、[#11574 review](https://github.com/floci-io/floci/pull/11574#pullrequestreview-6430259212)）
 - **G2** model 的限制（union、pattern、長度、enum）不手寫重述，也不寫沒有出處的錯誤訊息，例如自創的 "Member must have exactly one member set"。產生器缺功能就在產生器加 opt-in（`request_shapes.py` 的 `union=True`），訊息用 API Reference 的原文。（[#11574 comment](https://github.com/floci-io/floci/pull/11574#issuecomment-7868989650)）
@@ -227,3 +231,5 @@ guardrail 系列（#11574、#11710、#11576）的教訓。審查任何「照 AWS
 - **G8** 資源存不存在、請求形狀對不對，要在呼叫 backend 前檢查完，跟輸入有沒有文字無關，只有圖片也要先拒絕。串流的 HTTP 200 一旦送出，之後的錯誤要轉成 event stream 的 exception frame，不能讓 client 收到斷掉的串流。（[#11576](https://github.com/floci-io/floci/pull/11576)）
 - **G9** 串流在檢查完成前失敗時，只送 exception，不能把還沒檢查的內容送給 client。測試要涵蓋「受限文字 delta 之後接 exception」，不能只測 `messageStart` 接 exception。（[#11576](https://github.com/floci-io/floci/pull/11576)）
 - **G10** 新功能碰到前一個 PR 加的拒絕規則時要一起考慮。#11710 讓 OUTPUT 缺 grounding source 會被拒，Converse 的輸出檢查就要帶上輸入的 `grounding_source`／`query`，沒有就在呼叫模型前拒絕，不能等模型跑完才回 400。（[#11576](https://github.com/floci-io/floci/pull/11576)）
+- **G11** 修 bug 不能讓原本正常的輸入變差。#11782 為了擋 URL 帳密外露，先改成 host 後面只能接清單內的字元，結果 URL 後面接反引號、全形句號、不換行空格、破折號或 Markdown 連結時整段不再遮罩。reviewer 列成 nit、文件也寫了，maintainer 仍要求改回只拒絕 `@` 或非 port 的 `:`。行為退步就算有文件說明也要修，並用測試鎖住原本正常的輸入。（[#11782](https://github.com/floci-io/floci/pull/11782)）
+- **G12** AWS 文件的前提條件清單本身就是依據。`bedrock:GetGuardrail`、`bedrock:RenderPrompt` 只出現在 inference prerequisites，Service Reference 沒列，maintainer 仍要求兩個都檢查。不要因為 Service Reference 沒列，就把文件寫明的權限留給 maintainer 決定。（[#11791](https://github.com/floci-io/floci/pull/11791)）
