@@ -5,6 +5,7 @@ pub mod callgraph;
 pub mod cli;
 pub mod context;
 pub mod git;
+pub mod install;
 pub mod output;
 pub mod paths;
 pub mod rules;

@@ -28,18 +28,6 @@ fn help_prints_usage_and_exits_zero() {
 }
 
 #[test]
-fn install_is_not_implemented_in_this_build() {
-    let out = run(&["install", "user"]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty());
-    let stderr = String::from_utf8(out.stderr).expect("utf8");
-    assert!(
-        stderr.contains("not implemented in this build"),
-        "stderr: {stderr}"
-    );
-}
-
-#[test]
 fn no_arguments_exits_2() {
     assert_eq!(run(&[]).status.code(), Some(2));
 }

@@ -14,6 +14,7 @@ use crate::blobs::{self, Source};
 use crate::cli::{self, Command, Inspect, Mode, Scope};
 use crate::context::{self, Entry};
 use crate::git::{Edits, Git, Span};
+use crate::install;
 use crate::output::{self, Counter, Hit, Hunks, Report, Shown, TicketsReport};
 use crate::paths::{self, RepoPath};
 use crate::rules::{self, Focus};
@@ -84,10 +85,19 @@ where
         }
     };
     match command {
-        Command::Install(_) => {
-            eprintln!("not implemented in this build");
-            ExitCode::from(2)
-        }
+        Command::Install(target) => match install::run(target) {
+            Ok(paths) => {
+                let lines: String = paths
+                    .iter()
+                    .map(|path| format!("{}\n", path.display()))
+                    .collect();
+                write_stdout(&lines, 0)
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::from(1)
+            }
+        },
         Command::Inspect(inspect) => match inspect_repository(&inspect) {
             Ok(json) => write_stdout(&format!("{json}\n"), 0),
             Err(Failure::Usage(message)) => {
