@@ -167,7 +167,9 @@ fn key_order_and_indentation_match_the_python_output() {
             "terms",
             "other_file_hits",
             "tests_or_docs",
-            "changed_file_hits"
+            "changed_file_hits",
+            "call_candidates_hop_1",
+            "call_candidates_hop_2"
         ]
     );
     let keys: Vec<String> = fx

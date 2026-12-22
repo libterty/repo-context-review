@@ -1,4 +1,20 @@
-use tree_sitter::Language;
+//! Call candidates from syntax trees. Syntactic only: a name is matched to an import alias,
+//! never to a runtime binding.
+//!
+//! A source file is parsed under a time limit, walked without recursion under a depth limit,
+//! and the whole extraction runs inside `catch_unwind`. A file that fails any of these counts
+//! as a parse error and contributes nothing, so one hostile file cannot stop a review.
+
+use std::collections::HashSet;
+use std::ops::ControlFlow;
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde::{Serialize, Serializer};
+use tree_sitter::{Language, ParseOptions, ParseState, Parser, Tree};
+
+mod python;
 
 /// Returns the tree-sitter grammar for a file extension (without the dot), or `None`.
 pub fn language_for(ext: &str) -> Option<Language> {
@@ -9,5 +25,472 @@ pub fn language_for(ext: &str) -> Option<Language> {
         "tsx" => Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
         "go" => Some(tree_sitter_go::LANGUAGE.into()),
         _ => None,
+    }
+}
+
+/// A language with a call graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Python,
+}
+
+impl Lang {
+    /// The language of a file, by its extension.
+    pub fn of_path(path: &[u8]) -> Option<Lang> {
+        path.ends_with(b".py").then_some(Lang::Python)
+    }
+
+    /// The key under `parse_errors`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::Python => "python",
+        }
+    }
+
+    fn grammar(self) -> Language {
+        match self {
+            Lang::Python => tree_sitter_python::LANGUAGE.into(),
+        }
+    }
+}
+
+/// Why a file gave nothing. All of them count as one parse error of the file's language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParseFailure {
+    /// The grammar found a syntax error, or the file cannot be parsed as the language at all.
+    Syntax,
+    /// The tree nests deeper than `Limits::max_depth`.
+    TooDeep,
+    /// Parsing took longer than `Limits::parse_timeout`.
+    Timeout,
+    /// The extraction panicked.
+    Panic,
+}
+
+/// A call: `[caller, callee, path, line]` in the report.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Edge {
+    pub caller: String,
+    pub callee: String,
+    pub path: Arc<str>,
+    pub line: usize,
+}
+
+impl Serialize for Edge {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (&self.caller, &self.callee, &*self.path, self.line).serialize(serializer)
+    }
+}
+
+/// A function or class and the lines it covers (1-based, inclusive; decorators included).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FunctionSpan {
+    pub name: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// What one file yields.
+#[derive(Debug, Default)]
+pub struct Extract {
+    /// In the order the file's calls are met.
+    pub edges: Vec<Edge>,
+    /// Breadth first, like `ast.walk`: enclosing definitions before the ones they contain.
+    pub functions: Vec<FunctionSpan>,
+}
+
+/// Bounds on one file.
+pub struct Limits {
+    pub parse_timeout: Duration,
+    /// Deepest syntax tree that is walked.
+    pub max_depth: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            parse_timeout: PARSE_TIMEOUT,
+            max_depth: MAX_AST_DEPTH,
+        }
+    }
+}
+
+pub const PARSE_TIMEOUT: Duration = Duration::from_secs(2);
+pub const MAX_AST_DEPTH: usize = 512;
+/// A hop keeps this many edges when it picks the names that start the next hop.
+const HOP_CARRY: usize = 200;
+
+pub fn extract(lang: Lang, path: &str, source: &str) -> Result<Extract, ParseFailure> {
+    extract_with(lang, path, source, &Limits::default())
+}
+
+pub fn extract_with(
+    lang: Lang,
+    path: &str,
+    source: &str,
+    limits: &Limits,
+) -> Result<Extract, ParseFailure> {
+    guarded(|| match lang {
+        Lang::Python => python::analyze(path, source, limits).map(|found| found.extract),
+    })
+}
+
+/// Runs `work`; a panic becomes `ParseFailure::Panic`. The main defence is code that cannot
+/// panic (clippy denies unwrap, expect, indexing and panic!), this catches what remains.
+fn guarded<T>(work: impl FnOnce() -> Result<T, ParseFailure>) -> Result<T, ParseFailure> {
+    std::panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or(Err(ParseFailure::Panic))
+}
+
+/// Parses `source`, giving up after `limits.parse_timeout`. A tree with a syntax error is a
+/// failure: it has no reliable edges, and the language's own parser would have refused it.
+fn parse(lang: Lang, source: &str, limits: &Limits) -> Result<Tree, ParseFailure> {
+    // The parser reads offsets as u32.
+    if u32::try_from(source.len()).is_err() {
+        return Err(ParseFailure::Syntax);
+    }
+    let mut parser = Parser::new();
+    parser
+        .set_language(&lang.grammar())
+        .map_err(|_| ParseFailure::Syntax)?;
+    let bytes = source.as_bytes();
+    let started = Instant::now();
+    let mut progress = |_: &ParseState| {
+        if started.elapsed() > limits.parse_timeout {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let tree = parser
+        .parse_with_options(
+            &mut |offset, _| bytes.get(offset..).unwrap_or_default(),
+            None,
+            Some(ParseOptions::new().progress_callback(&mut progress)),
+        )
+        .ok_or(ParseFailure::Timeout)?;
+    if tree.root_node().has_error() {
+        return Err(ParseFailure::Syntax);
+    }
+    Ok(tree)
+}
+
+/// Names of the functions and classes that cover a changed line: `regions` are 1-based
+/// inclusive line ranges.
+pub fn enclosing(functions: &[FunctionSpan], regions: &[(u64, u64)]) -> Vec<String> {
+    let line = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    functions
+        .iter()
+        .filter(|f| {
+            regions
+                .iter()
+                .any(|&(lo, hi)| lo <= line(f.end) && hi >= line(f.start))
+        })
+        .map(|f| f.name.clone())
+        .collect()
+}
+
+/// Python's `str.isidentifier`: an XID start or `_`, then XID continues.
+fn is_identifier(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
+        && chars.all(unicode_ident::is_xid_continue)
+}
+
+/// The part after the last dot.
+fn last_segment(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// The edges that mention a term, then those that mention a name the first hop found.
+/// Hop 1 matches an edge whose callee or caller is a term or ends in one; hop 2 only the
+/// callee, against the names the first 200 edges of hop 1 hold that are not terms already. An
+/// edge is listed once.
+pub fn expand<'a>(edges: &'a [Edge], terms: &'a [String]) -> [Vec<&'a Edge>; 2] {
+    let mut active: HashSet<&str> = terms.iter().map(String::as_str).collect();
+    let mut seen: HashSet<&Edge> = HashSet::new();
+    let mut hops: [Vec<&Edge>; 2] = [Vec::new(), Vec::new()];
+    for (depth, hop) in hops.iter_mut().enumerate() {
+        let names = |name: &str| active.contains(name) || active.contains(last_segment(name));
+        for edge in edges {
+            let hit = names(&edge.callee) || (depth == 0 && names(&edge.caller));
+            if hit && seen.insert(edge) {
+                hop.push(edge);
+            }
+        }
+        let next: HashSet<&str> = hop
+            .iter()
+            .take(HOP_CARRY)
+            .flat_map(|edge| [edge.caller.as_str(), edge.callee.as_str()])
+            .filter(|name| name.contains('.') || is_identifier(name))
+            .map(last_segment)
+            .filter(|name| !active.contains(name))
+            .collect();
+        active = next;
+    }
+    hops
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edge(caller: &str, callee: &str, line: usize) -> Edge {
+        Edge {
+            caller: caller.to_owned(),
+            callee: callee.to_owned(),
+            path: Arc::from("m.py"),
+            line,
+        }
+    }
+
+    fn terms(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| (*w).to_owned()).collect()
+    }
+
+    /// `caller -> callee @line` of each edge in each hop.
+    fn hops(edges: &[Edge], words: &[&str]) -> [Vec<String>; 2] {
+        let words = terms(words);
+        let found = expand(edges, &words);
+        found.map(|hop| {
+            hop.iter()
+                .map(|e| format!("{} -> {} @{}", e.caller, e.callee, e.line))
+                .collect()
+        })
+    }
+
+    // Expected values come from the hop loop of scripts/repo_context.py (python3.13).
+
+    fn payment_edges() -> Vec<Edge> {
+        let at = |caller: &str, callee: &str, path: &str, line: usize| Edge {
+            path: Arc::from(path),
+            ..edge(caller, callee, line)
+        };
+        vec![
+            at(
+                "orders.checkout.checkout",
+                "orders.pricing.payable_cents",
+                "orders/checkout.py",
+                4,
+            ),
+            at(
+                "orders.checkout.checkout",
+                "gateway.charge",
+                "orders/checkout.py",
+                5,
+            ),
+            at(
+                "orders.api.submit",
+                "orders.checkout.checkout",
+                "orders/api.py",
+                4,
+            ),
+            at(
+                "analytics.report.report",
+                "payable_cents",
+                "analytics/report.py",
+                5,
+            ),
+            at(
+                "tests.test_order.test_empty",
+                "orders.pricing.payable_cents",
+                "tests/test_order.py",
+                4,
+            ),
+        ]
+    }
+
+    #[test]
+    fn hop_one_matches_the_last_segment_of_the_callee_and_hop_two_follows_the_callers() {
+        let edges = payment_edges();
+        let words = terms(&["payable_cents", "pricing"]);
+        let found = expand(&edges, &words);
+        let first: Vec<_> = found[0]
+            .iter()
+            .map(|e| (&*e.caller, &*e.callee, &*e.path, e.line))
+            .collect();
+        assert_eq!(
+            first,
+            [
+                (
+                    "orders.checkout.checkout",
+                    "orders.pricing.payable_cents",
+                    "orders/checkout.py",
+                    4
+                ),
+                (
+                    "analytics.report.report",
+                    "payable_cents",
+                    "analytics/report.py",
+                    5
+                ),
+                (
+                    "tests.test_order.test_empty",
+                    "orders.pricing.payable_cents",
+                    "tests/test_order.py",
+                    4
+                ),
+            ]
+        );
+        let second: Vec<_> = found[1].iter().map(|e| &*e.caller).collect();
+        assert_eq!(second, ["orders.api.submit"]);
+    }
+
+    #[test]
+    fn hop_one_also_matches_the_caller() {
+        let edges = [edge("m.report", "x.f", 1), edge("m.other", "y.g", 2)];
+        assert_eq!(
+            hops(&edges, &["report"]),
+            [vec!["m.report -> x.f @1"], vec![]]
+        );
+    }
+
+    #[test]
+    fn hop_two_matches_only_the_callee() {
+        // Hop 1 holds (m.a -> alpha); its names give `a`. (m.alpha2 -> m.b) and
+        // (m.b -> c) mention nothing new, (m.q -> m.a) ends in `a`.
+        let edges = [
+            edge("m.a", "alpha", 1),
+            edge("m.alpha2", "m.b", 2),
+            edge("m.q", "m.a", 3),
+            edge("m.b", "c", 4),
+        ];
+        assert_eq!(
+            hops(&edges, &["alpha"]),
+            [vec!["m.a -> alpha @1"], vec!["m.q -> m.a @3"]]
+        );
+        // A caller that is an active name does not count in hop 2.
+        let edges = [
+            edge("m.a", "x", 1),
+            edge("m.a", "y", 2),
+            edge("a.run", "z", 3),
+        ];
+        assert_eq!(hops(&edges, &["x"]), [vec!["m.a -> x @1"], vec![]]);
+    }
+
+    #[test]
+    fn the_next_hop_never_lists_an_edge_again() {
+        let edges = [
+            edge("m.a", "alpha", 1),
+            edge("m.a", "alpha", 1),
+            edge("m.a", "alpha", 2),
+        ];
+        assert_eq!(
+            hops(&edges, &["alpha"]),
+            [vec!["m.a -> alpha @1", "m.a -> alpha @2"], vec![]]
+        );
+    }
+
+    #[test]
+    fn only_the_first_200_edges_of_hop_one_name_the_next_hop() {
+        let mut edges: Vec<Edge> = (0..250)
+            .map(|i| edge(&format!("m.c{i}"), "a.target", i))
+            .collect();
+        edges.push(edge("m.zz", "m.c199", 1000));
+        edges.push(edge("m.zz", "m.c200", 1001));
+        edges.push(edge("m.zz", "m.c0", 1002));
+        let found = hops(&edges, &["target"]);
+        assert_eq!(found[0].len(), 250);
+        assert_eq!(found[1], ["m.zz -> m.c199 @1000", "m.zz -> m.c0 @1002"]);
+    }
+
+    #[test]
+    fn a_module_level_caller_makes_its_module_name_active() {
+        let edges = [
+            edge("orders.api", "x", 1),
+            edge("m.q", "api", 2),
+            edge("m.q", "api.foo", 3),
+        ];
+        assert_eq!(
+            hops(&edges, &["x"]),
+            [vec!["orders.api -> x @1"], vec!["m.q -> api @2"]]
+        );
+    }
+
+    #[test]
+    fn a_name_that_is_not_an_identifier_and_has_no_dot_stays_out() {
+        let edges = [
+            edge("old name", "x", 1),
+            edge("m.p", "old name", 2),
+            edge("m.p", "other", 3),
+        ];
+        assert_eq!(hops(&edges, &["x"]), [vec!["old name -> x @1"], vec![]]);
+    }
+
+    #[test]
+    fn a_term_equal_to_the_whole_callee_matches() {
+        let edges = [edge("m.a", "a.b.c", 1), edge("m.a", "z.b.c", 2)];
+        assert_eq!(
+            hops(&edges, &["a.b.c"]),
+            [vec!["m.a -> a.b.c @1"], vec!["m.a -> z.b.c @2"]]
+        );
+    }
+
+    #[test]
+    fn no_terms_or_no_edges_give_two_empty_hops() {
+        let none: [Vec<String>; 2] = [vec![], vec![]];
+        assert_eq!(hops(&[], &["x"]), none);
+        assert_eq!(hops(&[edge("m", "x", 1)], &[]), none);
+    }
+
+    #[test]
+    fn identifiers_follow_python_rules() {
+        for ok in ["a", "_", "_x1", "é", "名前", "A_b"] {
+            assert!(is_identifier(ok), "{ok}");
+        }
+        for bad in ["", "1a", "old name", "a-b", "a.b", "a b", "\u{1f600}"] {
+            assert!(!is_identifier(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_panic_while_extracting_is_a_parse_failure() {
+        let panicked: Result<(), ParseFailure> = guarded(|| panic!("boom"));
+        assert_eq!(panicked, Err(ParseFailure::Panic));
+        assert_eq!(guarded(|| Ok(1)), Ok(1));
+    }
+
+    #[test]
+    fn parsing_gives_up_after_the_time_limit() {
+        let line = "value = compute(1, 2, 3)\n";
+        let big = line.repeat(20_000);
+        let hurried = Limits {
+            parse_timeout: Duration::ZERO,
+            ..Limits::default()
+        };
+        assert_eq!(
+            extract_with(Lang::Python, "m.py", &big, &hurried).err(),
+            Some(ParseFailure::Timeout)
+        );
+        let patient = Limits {
+            parse_timeout: Duration::from_secs(60),
+            ..Limits::default()
+        };
+        let small = line.repeat(500);
+        let done = extract_with(Lang::Python, "m.py", &small, &patient).expect("parses");
+        assert_eq!(done.edges.len(), 500);
+    }
+
+    #[test]
+    fn spans_that_cover_a_changed_line_are_named_in_order() {
+        let span = |name: &str, start, end| FunctionSpan {
+            name: name.to_owned(),
+            start,
+            end,
+        };
+        let all = [span("C", 1, 10), span("m", 3, 5), span("n", 7, 10)];
+        assert_eq!(enclosing(&all, &[(4, 4)]), ["C", "m"]);
+        assert_eq!(enclosing(&all, &[(5, 7)]), ["C", "m", "n"]);
+        assert_eq!(enclosing(&all, &[(11, 20), (6, 6)]), ["C"]);
+        assert!(enclosing(&all, &[]).is_empty());
+    }
+
+    #[test]
+    fn only_python_files_have_a_language_so_far() {
+        assert_eq!(Lang::of_path(b"a/b.py"), Some(Lang::Python));
+        assert_eq!(Lang::of_path(b"a/b.pyc"), None);
+        assert_eq!(Lang::of_path(b"b.PY"), None);
+        assert_eq!(Lang::Python.name(), "python");
     }
 }
