@@ -8,3 +8,6 @@ __pycache__/
 # OS and editors
 .DS_Store
 .idea/
+
+# Rust
+target/

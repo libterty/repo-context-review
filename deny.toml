@@ -1,0 +1,26 @@
+# Checked by `make rust-deny` and the rust-deny CI job.
+
+[advisories]
+# Defaults: RustSec advisories for every crate in Cargo.lock fail the check.
+
+[licenses]
+# Exactly the licenses `cargo deny list` reports today. Add one only after reviewing it.
+allow = ["Apache-2.0", "MIT", "Unlicense"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[bans]
+multiple-versions = "warn"
+# A read-only local tool: no HTTP clients, no TLS stacks.
+deny = [
+    { crate = "reqwest" },
+    { crate = "hyper" },
+    { crate = "ureq" },
+    { crate = "openssl" },
+    { crate = "native-tls" },
+    { crate = "curl" },
+]
