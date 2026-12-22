@@ -1,0 +1,203 @@
+name: Release
+
+# A v* tag builds, attests and publishes a GitHub Release.
+# workflow_dispatch runs build and attest only: it never creates a Release, whatever dry_run says,
+# and it skips the tag/version check. Use it on main to check the pipeline before tagging.
+# Every ${{ }} value a run step needs goes through env: first; run steps never expand expressions.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and attest only. A manual run never publishes, whatever this says."
+        type: boolean
+        default: true
+
+# Queue runs per ref; never cancel a release halfway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Same platforms as rust-test in ci.yml: native runners, no cross-compiling.
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            musl: true
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            musl: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+    # No cache on purpose: a release builds from a clean state.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.musl
+        run: sudo apt-get install -y musl-tools
+      # The runner's rustup reads rust-toolchain.toml and installs the pinned version.
+      - run: rustup target add "$TARGET"
+      - name: Read the version from Cargo.toml
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "repo-context-review") | .version' \
+            | tr -d '\r')
+          if [ -z "$version" ]; then
+            echo "Could not read the package version from cargo metadata."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Check the tag matches Cargo.toml
+        if: github.event_name == 'push'
+        run: |
+          if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION."
+            exit 1
+          fi
+      - run: cargo test --release --locked --target "$TARGET"
+      - run: cargo build --release --locked --target "$TARGET"
+      - name: Package
+        run: |
+          exe=""
+          case "$TARGET" in *windows*) exe=".exe" ;; esac
+          name="repo-context-review-${VERSION}-${TARGET}"
+          mkdir -p "dist/$name"
+          cp "target/$TARGET/release/repo-context-review$exe" LICENSE README.md README.zh-TW.md "dist/$name/"
+          cd dist
+          if [ -n "$exe" ]; then
+            archive="$name.zip"
+            7z a -tzip "$archive" "$name"
+          else
+            archive="$name.tar.gz"
+            tar -czf "$archive" "$name"
+          fi
+          rm -rf "$name"
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - name: Check the packaged binary
+        run: |
+          exe=""
+          case "$TARGET" in *windows*) exe=".exe" ;; esac
+          check_dir=$(mktemp -d)
+          if [ -n "$exe" ]; then
+            7z x -o"$check_dir" "dist/$ARCHIVE"
+          else
+            tar -xzf "dist/$ARCHIVE" -C "$check_dir"
+          fi
+          name="${ARCHIVE%.zip}"
+          name="${name%.tar.gz}"
+          for f in "repo-context-review$exe" LICENSE README.md README.zh-TW.md; do
+            test -f "$check_dir/$name/$f" || { echo "Missing $f in $ARCHIVE."; exit 1; }
+          done
+          actual=$("$check_dir/$name/repo-context-review$exe" --version | tr -d '\r')
+          expected="repo-context-review $VERSION"
+          if [ "$actual" != "$expected" ]; then
+            echo "--version printed '$actual', expected '$expected'."
+            exit 1
+          fi
+          echo "$actual"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # OIDC token for the Sigstore signing certificate
+      attestations: write # store the attestations
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          count=$(find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.zip' \) | wc -l)
+          if [ "$count" -ne 4 ]; then
+            echo "Expected 4 archives, found $count."
+            ls -la
+            exit 1
+          fi
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Verify checksums and attestations
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          for f in *.tar.gz *.zip SHA256SUMS; do
+            gh attestation verify "$f" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "$GITHUB_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: attest
+    # event_name too: a manual run started from a tag ref must not publish either.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # create the release and upload its assets
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          notes="Verify a download:
+
+          sha256sum -c SHA256SUMS --ignore-missing
+          gh attestation verify <archive> --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml
+
+          Install from source: cargo install --git https://github.com/$GITHUB_REPOSITORY --tag $GITHUB_REF_NAME --locked"
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "$notes"
