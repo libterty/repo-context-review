@@ -104,24 +104,6 @@ fn validation_runs_before_any_git_call() {
 }
 
 #[test]
-fn install_is_not_implemented_yet() {
-    let fx = Fixture::minimal();
-    for target in ["user", "project"] {
-        let out = fx.call_fail(&["install", target]);
-        assert_eq!(out.code, Some(2));
-        assert!(out.stdout.is_empty());
-        assert!(
-            out.stderr.contains("not implemented in this build"),
-            "{}",
-            out.stderr
-        );
-    }
-    // Nothing is written anywhere.
-    assert!(!fx.home().join(".claude").exists());
-    assert!(!fx.repo.join(".claude").exists());
-}
-
-#[test]
 fn empty_values_follow_python_truthiness() {
     let fx = Fixture::minimal();
     // An empty --base is no scope, an empty --head means HEAD, an empty --focus is allowed on install.
