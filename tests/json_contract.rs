@@ -1,0 +1,760 @@
+//! The 1.0.0 JSON and CLI contract. The constants below are the frozen list: a key that is
+//! missing from a report in the situation the docs name, a key the report has that is not
+//! listed, or a table in either research doc that differs from the list, fails here. Adding a
+//! key is a minor change and means adding it to the list and to both docs in the same commit.
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use common::Fixture;
+use serde_json::{Map, Value};
+
+/// Top-level keys that are part of the contract.
+const CONTRACT_KEYS: [&str; 22] = [
+    "snapshot",
+    "head",
+    "old",
+    "shallow",
+    "untracked_count",
+    "changed",
+    "tickets",
+    "project_context",
+    "security_review",
+    "documents",
+    "entry_candidates",
+    "coverage",
+    "hunks_old_new",
+    "before_scan",
+    "after_scan",
+    "prior_commits_for_changed_paths",
+    "terms",
+    "other_file_hits",
+    "tests_or_docs",
+    "changed_file_hits",
+    "call_candidates_hop_1",
+    "call_candidates_hop_2",
+];
+
+/// Top-level keys that are informational: present, but not promised.
+const INFORMATIVE_KEYS: [&str; 2] = ["areas", "base_tip"];
+
+/// Counter keys, written `<counter>.<key>` as in the docs. `parse_errors` is the nested object.
+const COUNTER_KEYS: [&str; 39] = [
+    "coverage.regular_files",
+    "coverage.filtered",
+    "coverage.omitted_terms",
+    "coverage.changed_skipped",
+    "coverage.file_budget_skips",
+    "coverage.omitted_hits",
+    "coverage.match_lines",
+    "coverage.bytes",
+    "coverage.scanned",
+    "coverage.missing_or_link",
+    "coverage.oversize",
+    "coverage.binary",
+    "coverage.budget_skips",
+    "coverage.non_utf8_paths",
+    "coverage.long_terms_skipped",
+    "coverage.hunks_name_collisions",
+    "coverage.parse_errors",
+    "project_context.coverage.manifest_count",
+    "project_context.coverage.manifest_skips",
+    "project_context.coverage.bytes",
+    "project_context.coverage.scanned",
+    "project_context.coverage.missing_or_link",
+    "project_context.coverage.oversize",
+    "project_context.coverage.binary",
+    "project_context.coverage.budget_skips",
+    "before_scan.bytes",
+    "before_scan.scanned",
+    "before_scan.oversize",
+    "before_scan.binary",
+    "before_scan.budget_skips",
+    "before_scan.parse_errors",
+    "after_scan.bytes",
+    "after_scan.scanned",
+    "after_scan.missing_or_link",
+    "after_scan.oversize",
+    "after_scan.binary",
+    "after_scan.budget_skips",
+    "after_scan.parse_errors",
+    "project_context.coverage.invalid_json",
+];
+
+/// The languages `parse_errors` may name, written `parse_errors.<language>` in the docs.
+const PARSE_ERROR_LANGUAGES: [&str; 4] = ["python", "typescript", "javascript", "go"];
+
+const FLAGS: [&str; 8] = [
+    "--base",
+    "--staged",
+    "--worktree",
+    "--head",
+    "--term",
+    "--ticket",
+    "--focus",
+    "--limit",
+];
+
+fn set(items: &[&str]) -> BTreeSet<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+fn keys_of(object: &Map<String, Value>) -> BTreeSet<String> {
+    object.keys().cloned().collect()
+}
+
+// --- shapes --------------------------------------------------------------------------------
+
+fn array<'a>(value: &'a Value, what: &str) -> &'a Vec<Value> {
+    value
+        .as_array()
+        .unwrap_or_else(|| panic!("{what} is not an array: {value}"))
+}
+
+fn is_int(value: &Value) -> bool {
+    value.is_u64() || value.is_i64()
+}
+
+/// `{total: int, items: [...]}` with every item accepted by `item`; returns the items.
+fn shown<'a>(value: &'a Value, what: &str, item: fn(&Value, &str)) -> &'a Vec<Value> {
+    let object = value
+        .as_object()
+        .unwrap_or_else(|| panic!("{what} is not an object: {value}"));
+    assert_eq!(keys_of(object), set(&["total", "items"]), "{what}");
+    assert!(is_int(&object["total"]), "{what}.total: {value}");
+    let items = array(&object["items"], what);
+    assert!(
+        object["total"].as_u64() >= Some(items.len() as u64),
+        "{what}: total below the items shown"
+    );
+    for entry in items {
+        item(entry, what);
+    }
+    items
+}
+
+fn path(value: &Value, what: &str) {
+    assert!(value.is_string(), "{what}: path {value}");
+}
+
+/// `[path: str, line: int, match: str]`
+fn hit(value: &Value, what: &str) {
+    let parts = array(value, what);
+    assert_eq!(parts.len(), 3, "{what}: {value}");
+    assert!(parts[0].is_string(), "{what}: {value}");
+    assert!(
+        is_int(&parts[1]) && parts[1].as_u64() >= Some(1),
+        "{what}: {value}"
+    );
+    assert!(parts[2].is_string(), "{what}: {value}");
+}
+
+/// `[caller: str, callee: str, path: str, line: int]`
+fn edge(value: &Value, what: &str) {
+    let parts = array(value, what);
+    assert_eq!(parts.len(), 4, "{what}: {value}");
+    assert!(parts[..3].iter().all(Value::is_string), "{what}: {value}");
+    assert!(
+        is_int(&parts[3]) && parts[3].as_u64() >= Some(1),
+        "{what}: {value}"
+    );
+}
+
+/// `{path: [[[lo, hi], ...], [[lo, hi], ...]]}`: old ranges, then new ranges.
+fn hunks(value: &Value) {
+    let object = value.as_object().expect("hunks_old_new is an object");
+    for (name, sides) in object {
+        let sides = array(sides, name);
+        assert_eq!(sides.len(), 2, "{name}: {sides:?}");
+        for side in sides {
+            for range in array(side, name) {
+                let range = array(range, name);
+                assert_eq!(range.len(), 2, "{name}: {range:?}");
+                assert!(range.iter().all(is_int), "{name}: {range:?}");
+            }
+        }
+    }
+}
+
+/// A counter object: every key is listed for `scope`, every value an integer except the
+/// nested `parse_errors`, whose keys are the four languages.
+fn counter(value: &Value, scope: &str, listed: &BTreeSet<String>) -> BTreeSet<String> {
+    let object = value
+        .as_object()
+        .unwrap_or_else(|| panic!("{scope} is not an object: {value}"));
+    let mut seen = BTreeSet::new();
+    for (key, entry) in object {
+        let full = format!("{scope}.{key}");
+        assert!(listed.contains(&full), "unlisted counter {full}");
+        if key == "parse_errors" {
+            let nested = entry.as_object().expect("parse_errors is an object");
+            assert!(!nested.is_empty(), "{full} appears only with a failure");
+            for (language, count) in nested {
+                assert!(
+                    PARSE_ERROR_LANGUAGES.contains(&language.as_str()),
+                    "{full}.{language}"
+                );
+                assert!(
+                    is_int(count) && count.as_u64() >= Some(1),
+                    "{full}.{language}"
+                );
+            }
+        } else {
+            assert!(is_int(entry), "{full}: {entry}");
+        }
+        seen.insert(full);
+    }
+    seen
+}
+
+fn require(seen: &BTreeSet<String>, keys: &[&str], scope: &str) {
+    for key in keys {
+        assert!(
+            seen.contains(&format!("{scope}.{key}")),
+            "{scope}.{key} missing: {seen:?}"
+        );
+    }
+}
+
+/// Checks a whole report against the contract and returns the top-level keys and the counter
+/// keys it had. `review` reports skip the early-return rules in the caller.
+fn check(report: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
+    let object = report.as_object().expect("report is an object");
+    let contract = set(&CONTRACT_KEYS);
+    let informative = set(&INFORMATIVE_KEYS);
+    let listed_counters = set(&COUNTER_KEYS);
+    let top = keys_of(object);
+    for key in &top {
+        assert!(
+            contract.contains(key) || informative.contains(key),
+            "top-level key {key} is not in the contract"
+        );
+    }
+    assert!(object["snapshot"].is_string() && object["head"].is_string());
+    assert!(object["shallow"].is_boolean());
+    if let Some(old) = object.get("old") {
+        assert!(old.is_string());
+    }
+    if let Some(count) = object.get("untracked_count") {
+        assert!(is_int(count));
+    }
+    if let Some(tip) = object.get("base_tip") {
+        assert!(tip.is_string());
+    }
+    for key in ["changed", "documents", "entry_candidates"] {
+        if let Some(value) = object.get(key) {
+            shown(value, key, path);
+        }
+    }
+    if let Some(areas) = object.get("areas") {
+        for row in array(areas, "areas") {
+            let row = array(row, "areas");
+            assert!(
+                row.len() == 2 && row[0].is_string() && is_int(&row[1]),
+                "{row:?}"
+            );
+        }
+    }
+    if let Some(tickets) = object.get("tickets") {
+        let tickets = tickets.as_object().expect("tickets");
+        assert_eq!(
+            keys_of(tickets),
+            set(&["status", "source", "checks", "items"])
+        );
+        assert!(tickets["status"].is_string() && tickets["source"].is_string());
+        for list in ["checks", "items"] {
+            assert!(array(&tickets[list], list).iter().all(Value::is_string));
+        }
+    }
+    let mut counters = BTreeSet::new();
+    if let Some(context) = object.get("project_context") {
+        let context = context.as_object().expect("project_context");
+        assert_eq!(
+            keys_of(context),
+            set(&["languages", "manifests", "signals", "coverage"])
+        );
+        for language in array(&context["languages"], "languages") {
+            let language = language.as_object().expect("language");
+            assert_eq!(keys_of(language), set(&["name", "files", "example"]));
+            assert!(language["name"].is_string() && language["example"].is_string());
+            assert!(is_int(&language["files"]));
+        }
+        shown(&context["manifests"], "manifests", path);
+        shown(&context["signals"], "signals", |signal, _| {
+            let signal = signal.as_object().expect("signal");
+            let keys = keys_of(signal);
+            assert!(
+                keys == set(&["kind", "name", "path", "evidence"])
+                    || keys == set(&["kind", "name", "path", "evidence", "line"]),
+                "{keys:?}"
+            );
+            assert!(signal.values().take(4).all(|v| v.is_string() || is_int(v)));
+            assert!(signal.get("line").is_none_or(is_int));
+        });
+        let seen = counter(
+            &context["coverage"],
+            "project_context.coverage",
+            &listed_counters,
+        );
+        require(
+            &seen,
+            &["manifest_count", "manifest_skips"],
+            "project_context.coverage",
+        );
+        counters.extend(seen);
+    }
+    if let Some(review) = object.get("security_review") {
+        let review = review.as_object().expect("security_review");
+        assert_eq!(
+            keys_of(review),
+            set(&[
+                "status",
+                "checks",
+                "dependency_changes",
+                "deployment_changes"
+            ])
+        );
+        assert!(review["status"].is_string());
+        assert!(
+            array(&review["checks"], "checks")
+                .iter()
+                .all(Value::is_string)
+        );
+        shown(&review["dependency_changes"], "dependency_changes", path);
+        shown(&review["deployment_changes"], "deployment_changes", path);
+    }
+    if let Some(value) = object.get("hunks_old_new") {
+        hunks(value);
+    }
+    for scope in ["coverage", "before_scan", "after_scan"] {
+        if let Some(value) = object.get(scope) {
+            counters.extend(counter(value, scope, &listed_counters));
+        }
+    }
+    if let Some(commits) = object.get("prior_commits_for_changed_paths") {
+        assert!(array(commits, "prior_commits").iter().all(Value::is_string));
+    }
+    if let Some(terms) = object.get("terms") {
+        assert!(array(terms, "terms").iter().all(Value::is_string));
+    }
+    for key in ["other_file_hits", "tests_or_docs", "changed_file_hits"] {
+        if let Some(value) = object.get(key) {
+            shown(value, key, hit);
+        }
+    }
+    for key in ["call_candidates_hop_1", "call_candidates_hop_2"] {
+        if let Some(value) = object.get(key) {
+            shown(value, key, edge);
+        }
+    }
+    (top, counters)
+}
+
+fn has(report: &Value, keys: &[&str]) {
+    for key in keys {
+        assert!(report.get(key).is_some(), "{key} missing: {report}");
+    }
+}
+
+fn lacks(report: &Value, keys: &[&str]) {
+    for key in keys {
+        assert!(report.get(key).is_none(), "{key} present");
+    }
+}
+
+// --- reports -------------------------------------------------------------------------------
+
+#[test]
+fn map_and_trace_follow_the_contract() {
+    let fx = Fixture::payment();
+    let map = fx.call(&["map"]);
+    check(&map);
+    has(
+        &map,
+        &[
+            "snapshot",
+            "head",
+            "shallow",
+            "untracked_count",
+            "project_context",
+            "coverage",
+        ],
+    );
+    has(&map, &["terms", "areas", "entry_candidates", "documents"]);
+    lacks(
+        &map,
+        &[
+            "old",
+            "changed",
+            "tickets",
+            "security_review",
+            "hunks_old_new",
+        ],
+    );
+    lacks(
+        &map,
+        &[
+            "before_scan",
+            "after_scan",
+            "other_file_hits",
+            "call_candidates_hop_1",
+        ],
+    );
+    let seen = counter(&map["coverage"], "coverage", &set(&COUNTER_KEYS));
+    require(
+        &seen,
+        &["regular_files", "filtered", "omitted_terms"],
+        "coverage",
+    );
+
+    let pinned = fx.call(&["map", "--head", "main"]);
+    check(&pinned);
+    lacks(&pinned, &["untracked_count"]);
+
+    let trace = fx.call(&["trace", "payable_cents", "--head", "main"]);
+    let (_, counters) = check(&trace);
+    has(
+        &trace,
+        &[
+            "other_file_hits",
+            "tests_or_docs",
+            "changed_file_hits",
+            "call_candidates_hop_1",
+            "call_candidates_hop_2",
+        ],
+    );
+    require(
+        &counters,
+        &[
+            "file_budget_skips",
+            "omitted_hits",
+            "match_lines",
+            "bytes",
+            "scanned",
+        ],
+        "coverage",
+    );
+    assert!(
+        !trace["call_candidates_hop_1"]["items"]
+            .as_array()
+            .expect("items")
+            .is_empty()
+    );
+}
+
+#[test]
+fn review_base_follows_the_contract() {
+    let fx = Fixture::payment();
+    let report = fx.call(&["review", "--base", "main"]);
+    let (_, counters) = check(&report);
+    has(
+        &report,
+        &[
+            "old",
+            "changed",
+            "security_review",
+            "hunks_old_new",
+            "before_scan",
+            "after_scan",
+        ],
+    );
+    has(
+        &report,
+        &["prior_commits_for_changed_paths", "terms", "base_tip"],
+    );
+    lacks(&report, &["untracked_count", "tickets"]);
+    require(&counters, &["changed_skipped"], "coverage");
+    require(&counters, &["bytes", "scanned"], "before_scan");
+    require(&counters, &["bytes", "scanned"], "after_scan");
+}
+
+#[test]
+fn review_staged_and_worktree_follow_the_contract() {
+    let fx = Fixture::payment();
+    let staged = fx.call(&["review", "--staged", "--ticket", "https://example.com/1"]);
+    check(&staged);
+    assert_eq!(staged["snapshot"], "INDEX");
+    has(&staged, &["tickets", "changed", "hunks_old_new"]);
+    lacks(&staged, &["untracked_count", "base_tip"]);
+
+    let worktree = fx.call(&["review", "--worktree"]);
+    check(&worktree);
+    assert_eq!(worktree["snapshot"], "WORKTREE");
+    has(
+        &worktree,
+        &["untracked_count", "changed", "security_review"],
+    );
+}
+
+#[test]
+fn an_empty_review_stops_after_the_changed_list() {
+    let fx = Fixture::payment();
+    let empty = fx.call(&[
+        "review",
+        "--base",
+        "HEAD",
+        "--ticket",
+        "https://example.com/1",
+    ]);
+    let (top, counters) = check(&empty);
+    assert_eq!(
+        top,
+        set(&[
+            "snapshot", "head", "shallow", "old", "base_tip", "changed", "tickets"
+        ])
+    );
+    assert!(counters.is_empty());
+    assert_eq!(empty["changed"]["total"], 0);
+    let worktree = fx.call(&["review", "--worktree"]);
+    assert!(worktree.get("changed").is_some());
+}
+
+#[test]
+fn a_file_that_does_not_parse_is_counted_per_language() {
+    // The event fixture stages a malformed test.py.
+    let fx = Fixture::event();
+    let report = fx.call(&["review", "--staged"]);
+    let (_, counters) = check(&report);
+    assert!(counters.contains("after_scan.parse_errors"), "{counters:?}");
+    assert_eq!(report["after_scan"]["parse_errors"]["python"], 1);
+    assert!(report["before_scan"].get("parse_errors").is_none());
+    assert!(counters.contains("coverage.parse_errors"), "{counters:?}");
+}
+
+#[test]
+fn the_other_counters_appear_when_they_happen() {
+    let fx = Fixture::init("repo");
+    fx.write("package.json", "not json");
+    fx.write("main.py", "def run():\n    pass\n");
+    fx.write("data.txt", "a\u{0}b");
+    fx.commit("seed");
+    fx.write("main.py", "def run():\n    return 1\n");
+    fx.stage_raw("100644", b"\xff.py", b"def other():\n    pass\n");
+    let report = fx.call(&["review", "--worktree", "--term", "run"]);
+    let (_, counters) = check(&report);
+    require(
+        &counters,
+        &["invalid_json", "manifest_count"],
+        "project_context.coverage",
+    );
+    require(&counters, &["binary"], "coverage");
+    // Windows passes command-line arguments as UTF-16, so the fixture's `\xff.py` reaches git as
+    // a valid U+FFFD name there and no path is counted. Only Unix can stage the raw byte.
+    if cfg!(unix) {
+        require(&counters, &["non_utf8_paths"], "coverage");
+        assert_eq!(report["coverage"]["non_utf8_paths"], 1);
+    } else {
+        assert!(report["coverage"].get("non_utf8_paths").is_none());
+    }
+    assert!(report["coverage"].get("long_terms_skipped").is_none());
+}
+
+#[test]
+fn every_top_level_key_shows_up_in_some_report() {
+    let fx = Fixture::payment();
+    let mut seen = BTreeSet::new();
+    for args in [
+        &["map"][..],
+        &["review", "--base", "main"],
+        &["review", "--staged", "--ticket", "https://example.com/1"],
+    ] {
+        seen.extend(check(&fx.call(args)).0);
+    }
+    let mut all = set(&CONTRACT_KEYS);
+    all.extend(set(&INFORMATIVE_KEYS));
+    assert_eq!(seen, all);
+}
+
+// --- CLI -----------------------------------------------------------------------------------
+
+#[test]
+fn exit_codes_are_0_for_success_1_for_a_failed_run_and_2_for_bad_arguments() {
+    let fx = Fixture::minimal();
+    assert_eq!(fx.call_fail(&["map"]).code, Some(0));
+    assert_eq!(fx.call_fail(&["--version"]).code, Some(0));
+    assert_eq!(
+        fx.call_fail(&["map", "--head", "no-such-ref"]).code,
+        Some(1)
+    );
+    assert_eq!(
+        fx.call_fail(&["review", "--base", "no-such-ref"]).code,
+        Some(1)
+    );
+    let plain = Fixture::plain("plain");
+    assert_eq!(plain.call_fail(&["map"]).code, Some(1));
+    // Usage errors, from clap and from the cross-checks.
+    assert_eq!(fx.call_fail(&["review"]).code, Some(2));
+    assert_eq!(fx.call_fail(&["map", "--limit", "0"]).code, Some(2));
+    assert_eq!(fx.call_fail(&["map", "--limit", "201"]).code, Some(2));
+    assert_eq!(
+        fx.call_fail(&["review", "--staged", "--worktree"]).code,
+        Some(2)
+    );
+    assert_eq!(fx.call_fail(&["trace"]).code, Some(2));
+    assert_eq!(
+        fx.call_fail(&["map", "--ticket", "https://example.com/1"])
+            .code,
+        Some(2)
+    );
+    assert_eq!(fx.call_fail(&["bogus"]).code, Some(2));
+}
+
+#[test]
+fn limit_accepts_1_to_200_and_changed_lists_at_least_50() {
+    let fx = Fixture::init("repo");
+    let names: Vec<String> = (0..60).map(|i| format!("f{i:02}.txt")).collect();
+    for name in &names {
+        fx.write(name, "a\n");
+    }
+    fx.commit("base");
+    for name in &names {
+        fx.write(name, "b\n");
+    }
+    let small = fx.call(&["review", "--worktree", "--limit", "1"]);
+    assert_eq!(
+        small["changed"]["items"].as_array().expect("items").len(),
+        50
+    );
+    assert_eq!(small["changed"]["total"], 60);
+    assert_eq!(
+        small["documents"]["items"].as_array().expect("items").len(),
+        0
+    );
+    let large = fx.call(&["review", "--worktree", "--limit", "200"]);
+    assert_eq!(
+        large["changed"]["items"].as_array().expect("items").len(),
+        60
+    );
+    assert_eq!(fx.call_fail(&["map", "--limit", "1"]).code, Some(0));
+    assert_eq!(fx.call_fail(&["map", "--limit", "200"]).code, Some(0));
+    let default = fx.call(&["map"]);
+    assert_eq!(
+        default["entry_candidates"]["items"]
+            .as_array()
+            .expect("items")
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn the_documented_limits_match_the_code() {
+    use repo_context_review::{blobs, terms, tickets};
+    assert_eq!(blobs::LIMIT, 512 * 1024);
+    assert_eq!(blobs::BUDGET, 32 * 1024 * 1024);
+    assert_eq!(terms::MAX_TERMS, 32);
+    assert_eq!(tickets::LIMIT, 10);
+    assert_eq!(tickets::MAX_LENGTH, 2048);
+    assert_eq!(repo_context_review::cli::TERM_LENGTH, 200);
+}
+
+// --- the docs ------------------------------------------------------------------------------
+
+const DOCS: [(&str, &str); 2] = [
+    ("docs/research.md", "## JSON and CLI contract (1.0.0)"),
+    ("docs/research.zh-TW.md", "## JSON 與 CLI 契約（1.0.0）"),
+];
+
+/// The first-column keys of the contract section: rows that start with a back-quoted token.
+fn documented_keys(file: &str, heading: &str) -> Vec<String> {
+    let mut full = env!("CARGO_MANIFEST_DIR").to_owned();
+    for part in file.split('/') {
+        full.push(std::path::MAIN_SEPARATOR);
+        full.push_str(part);
+    }
+    // A Windows checkout may have CRLF line endings.
+    let text = std::fs::read_to_string(&full)
+        .unwrap_or_else(|err| panic!("{full}: {err}"))
+        .replace("\r\n", "\n");
+    let mut lines = text.lines().skip_while(|line| line.trim_end() != heading);
+    assert!(lines.next().is_some(), "{file} has no `{heading}` section");
+    lines
+        .take_while(|line| !line.starts_with("## "))
+        .filter_map(|line| {
+            let cell = line.strip_prefix("| `")?;
+            let (key, rest) = cell.split_once('`')?;
+            rest.trim_start().starts_with('|').then(|| key.to_owned())
+        })
+        .collect()
+}
+
+fn documented(file: &str, heading: &str) -> [BTreeSet<String>; 4] {
+    let keys = documented_keys(file, heading);
+    let unique: BTreeSet<String> = keys.iter().cloned().collect();
+    assert_eq!(unique.len(), keys.len(), "{file}: a key is listed twice");
+    let mut top = BTreeSet::new();
+    let mut counters = BTreeSet::new();
+    let mut languages = BTreeSet::new();
+    let mut flags = BTreeSet::new();
+    for key in keys {
+        if key.starts_with("--") {
+            flags.insert(key);
+        } else if let Some(language) = key.strip_prefix("parse_errors.") {
+            languages.insert(language.to_owned());
+        } else if key.contains('.') {
+            counters.insert(key);
+        } else {
+            top.insert(key);
+        }
+    }
+    [top, counters, languages, flags]
+}
+
+#[test]
+fn both_docs_list_the_frozen_top_level_keys() {
+    let mut expected = set(&CONTRACT_KEYS);
+    expected.extend(set(&INFORMATIVE_KEYS));
+    for (file, heading) in DOCS {
+        assert_eq!(documented(file, heading)[0], expected, "{file}");
+    }
+}
+
+#[test]
+fn both_docs_list_the_frozen_counters() {
+    for (file, heading) in DOCS {
+        let [_, counters, languages, _] = documented(file, heading);
+        assert_eq!(counters, set(&COUNTER_KEYS), "{file}");
+        assert_eq!(languages, set(&PARSE_ERROR_LANGUAGES), "{file}");
+    }
+}
+
+#[test]
+fn both_docs_list_the_flags() {
+    for (file, heading) in DOCS {
+        assert_eq!(documented(file, heading)[3], set(&FLAGS), "{file}");
+    }
+}
+
+#[test]
+fn both_docs_state_the_limits_and_exit_codes() {
+    for (file, heading) in DOCS {
+        let mut full = env!("CARGO_MANIFEST_DIR").to_owned();
+        for part in file.split('/') {
+            full.push(std::path::MAIN_SEPARATOR);
+            full.push_str(part);
+        }
+        let text = std::fs::read_to_string(full)
+            .expect("doc")
+            .replace("\r\n", "\n");
+        let section: String = text
+            .lines()
+            .skip_while(|line| line.trim_end() != heading)
+            .skip(1)
+            .take_while(|line| !line.starts_with("## "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for needle in [
+            "60", "32", "5,000", "512 KiB", "32 MiB", "100", "3,000", "200", "2048", "50",
+        ] {
+            assert!(section.contains(needle), "{file}: no {needle}");
+        }
+        for needle in [
+            "call_candidates_hop_1",
+            "python_candidates",
+            "python_parse_errors",
+        ] {
+            assert!(section.contains(needle), "{file}: no {needle}");
+        }
+    }
+}
