@@ -40,6 +40,16 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再把每個問題各寫成一則短 comment 草稿，並標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。不會自動發出，可以自己貼上，或請 Agent 加成 pending review。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。寫法見 [PR comment 寫作指引](references/writing.md)。
 
+## 對照 ticket 審查
+
+把這次變更要符合的 ticket 一起給，例如 Jira、GitHub Issues、Linear 或內部系統的頁面。每個網址各加一次 `--ticket`。
+
+```text
+/repo-context-review review 請幫我 review PR #57 --ticket https://tracker.example.com/browse/APP-17 --ticket https://tracker.example.com/browse/APP-18
+```
+
+Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 session 開啟每張 ticket，只讀不改。報告會多一張需求對照表，每條需求標成 `implemented`、`partial`、`missing`、`conflicts` 或 `unverified` 並附 file:line，再列出沒有任何 ticket 要求的變更。變更聲稱要交付卻沒做到的需求會列為 finding，comment 草稿會照原文引用 ticket。ticket 開不了時，Agent 會請你貼上內容，或標成未驗證。CLI 只驗證網址格式，不會去讀取。[Ticket 審查指引](references/tickets.md)
+
 ## 審查流程
 
 ![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/review-flow.zh-TW.svg)
@@ -92,6 +102,7 @@ python3 -I -B "$S" review --base origin/main --head HEAD --focus src/fim --term 
 | `--focus PATH` | `map`、`trace`、`review` | 優先檢查一個檔案或目錄。路徑從 Git 根目錄算起，其他路徑仍會納入搜尋。 |
 | `--term TEXT` | `map`、`trace`、`review` | 加入區分大小寫的搜尋詞，按字面比對。可重複指定。只搜 `retarget` 不會命中 `retarget_id`，想查兩者就各加一次。 |
 | `--limit N` | `map`、`trace`、`review` | 多數清單最多顯示 N 筆，預設 24，可填 1–200。變更檔案清單的顯示上限最低為 50 筆。調高此值不會擴大掃描範圍。 |
+| `--ticket URL` | `review` | 加入這次變更要符合的 ticket。每個網址各加一次，最多 10 個。只接受不含帳密的 `http`、`https` 網址。由 Agent 用瀏覽器讀取，CLI 不會去抓。 |
 | `--base REF` | `review` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。 |
 | `--head REF` | `map`、`trace`、`review --base` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。 |
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
@@ -113,7 +124,7 @@ python3 -I -B "$S" review --worktree --focus services/orders --term order_id
 
 Python AST 最多追兩層候選呼叫。其他語言以文字和宣告位置為主。匯入別名、動態派發、事件綁定和實際環境設定都需要再確認。下結論前先看 `coverage`、`shallow` 與各項結果的 `total`。[研究筆記與掃描上限](docs/research.zh-TW.md)
 
-分析程式在本機執行，不呼叫模型 API。請在信任的 Git 專案執行，Git 可能因為 filter 或缺少物件而呼叫外部程式或連線。Agent 讀取的內容仍可能送到設定的模型。檔名排除規則無法保證濾掉所有機密資訊。
+分析程式在本機執行，不呼叫模型 API。請在信任的 Git 專案執行，Git 可能因為 filter 或缺少物件而呼叫外部程式或連線。Agent 讀取的內容（包括用 `--ticket` 開啟的 ticket 頁面）仍可能送到設定的模型。不要傳 query string 帶有 token 的 ticket 網址。檔名排除規則無法保證濾掉所有機密資訊。
 
 ## 測試
 

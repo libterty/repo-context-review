@@ -85,6 +85,24 @@ def run_checks(tmp):
     check(call("trace", "payable_cents", "--head", "main")["other_file_hits"]["total"] > 0, "trace revision")
     check(call("review", "--base", "NOT_A_REF", fail=True), "missing ref")
     check(call("review", "--staged", "--worktree", fail=True), "incompatible scopes")
+    t17, t18 = "https://tickets.example.org/browse/#17", "https://tickets.example.org/browse/#18"
+    tickets = call("review", "--base", "main", "--ticket", t17, "--ticket", t18, "--ticket", t17)["tickets"]
+    check(tickets["items"] == [t17, t18] and tickets["status"] == "review_required"
+          and "acceptance_criteria" in tickets["checks"], "tickets keep fragments, order and dedupe")
+    check(call("review", "--base", "HEAD", "--ticket", t17)["tickets"]["items"] == [t17],
+          "tickets reported on empty diff")
+    check("tickets" not in call("review", "--base", "main"), "no ticket block without --ticket")
+    check(call("review", "--base", "main", "--ticket", t17 + ",", fail=True), "comma-joined tickets rejected")
+    for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://user:pw@tickets.example.org/1",
+                "https:///17", "https://tickets.example.org/a b", "https://tickets.example.org:99999/1",
+                "https://tickets.example.org/" + "a" * 2048]:
+        check(call("review", "--base", "main", "--ticket", bad, fail=True), "unsafe ticket rejected: " + bad[:40])
+    leak = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "review", "--base", "main", "--ticket",
+                           "https://user:pw@tickets.example.org/1"], cwd=repo, env=env, capture_output=True, text=True)
+    check("pw@" not in leak.stderr + leak.stdout, "rejected ticket URL not echoed")
+    check(call("map", "--ticket", t17, fail=True), "tickets only apply to review")
+    many = [arg for i in range(11) for arg in ("--ticket", f"https://tickets.example.org/{i}")]
+    check(call("review", "--base", "main", *many, fail=True), "ticket count limit")
     check(git("status", "--porcelain") == before, "worktree status preserved")
 
     repo = tmp / "event example"
@@ -121,7 +139,8 @@ def run_checks(tmp):
             dest = base / name / "skills" / "repo-context-review"
             check(all((dest / f).read_bytes() == (SCRIPT.parents[1] / f).read_bytes()
                       for f in ("SKILL.md", "references/evidence.md", "references/security.md",
-                                "references/writing.md", "references/projects/floci.md",
+                                "references/writing.md", "references/tickets.md",
+                                "references/projects/floci.md",
                                 "scripts/repo_context.py")),
                   str(dest.relative_to(tmp)))
     check(call("install", "project", fail=True), "no overwrite")
