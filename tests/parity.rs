@@ -1,4 +1,4 @@
-//! Compares the Rust binary with scripts/repo_context.py on the keys Phase 1 implements.
+//! Compares the Rust binary with scripts/repo_context.py on the keys implemented so far.
 //! Run with `cargo test --locked -- --ignored` (needs python3 >= 3.13 and git; CI runs it on ubuntu).
 //! Python 3.9 accepts ports like `h:+1` and bracketed hosts that 3.13 rejects, so it will differ.
 //! Delete this file together with the Python script when the skill switches to the binary.
@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use common::Fixture;
 use serde_json::{Map, Value};
 
-const PHASE1_KEYS: [&str; 8] = [
+const COMPARED_KEYS: [&str; 14] = [
     "snapshot",
     "head",
     "shallow",
@@ -23,7 +23,18 @@ const PHASE1_KEYS: [&str; 8] = [
     "old",
     "changed",
     "tickets",
+    "project_context",
+    "security_review",
+    "areas",
+    "entry_candidates",
+    "documents",
+    "coverage",
 ];
+
+/// Top-level `coverage` counters implemented so far. Python's also holds the counters of the
+/// term search, which a later phase ports; Rust's adds `non_utf8_paths`, which Python has no
+/// equivalent for.
+const COVERAGE_KEYS: [&str; 2] = ["regular_files", "filtered"];
 
 struct Outcome {
     code: Option<i32>,
@@ -75,13 +86,25 @@ fn rust(fx: &Fixture, args: &[&str]) -> Outcome {
     }
 }
 
-fn phase1(stdout: &str) -> Value {
+fn compared(stdout: &str) -> Value {
     let value: Value = serde_json::from_str(stdout).expect("json");
     let object = value.as_object().expect("object");
     let kept: Map<String, Value> = object
         .iter()
-        .filter(|(key, _)| PHASE1_KEYS.contains(&key.as_str()))
-        .map(|(key, value)| (key.clone(), value.clone()))
+        .filter(|(key, _)| COMPARED_KEYS.contains(&key.as_str()))
+        .map(|(key, value)| {
+            if key != "coverage" {
+                return (key.clone(), value.clone());
+            }
+            let counters: Map<String, Value> = value
+                .as_object()
+                .expect("coverage object")
+                .iter()
+                .filter(|(name, _)| COVERAGE_KEYS.contains(&name.as_str()))
+                .map(|(name, count)| (name.clone(), count.clone()))
+                .collect();
+            (key.clone(), Value::Object(counters))
+        })
         .collect();
     Value::Object(kept)
 }
@@ -98,7 +121,7 @@ fn assert_same_output(fx: &Fixture, args: &[&str]) {
     let (py, rs) = (python(fx, args), rust(fx, args));
     assert_eq!(py.code, Some(0), "python {args:?}: {}", py.stderr);
     assert_eq!(rs.code, Some(0), "rust {args:?}: {}", rs.stderr);
-    assert_eq!(phase1(&py.stdout), phase1(&rs.stdout), "{args:?}");
+    assert_eq!(compared(&py.stdout), compared(&rs.stdout), "{args:?}");
 }
 
 /// Same exit code; with `same_message`, the same text after `error: `.
@@ -164,6 +187,107 @@ fn event_fixture_matches_python() {
         vec!["review", "--base", "main", "--term", "order.created"],
     ] {
         assert_same_output(&fx, &args);
+    }
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn polyglot_fixture_matches_python_at_every_step() {
+    let fx = Fixture::polyglot();
+    for args in [
+        vec!["map"],
+        vec!["map", "--focus", "worker", "--limit", "1"],
+        vec!["map", "--focus", "./api/", "--limit", "3"],
+        vec!["map", "--head", "main"],
+        vec!["review", "--base", "HEAD"],
+    ] {
+        assert_same_output(&fx, &args);
+    }
+    fx.write("web/package.json", r#"{"dependencies":{"express":"1"}}"#);
+    fx.write("api/requirements.txt", "Django==2\n");
+    fx.write("web/yarn.lock", "example lock\n");
+    fx.write(".github/workflows/check.yml", "name: check\n");
+    fx.commit("Change dependency and automation metadata");
+    fx.write("api/requirements.txt", "FastAPI==3\n");
+    fx.git(&["add", "api/requirements.txt"]);
+    fx.write("api/requirements.txt", "redis==4\n");
+    for args in [
+        vec!["review", "--base", "main"],
+        vec!["review", "--base", "main", "--limit", "1"],
+        vec!["review", "--staged"],
+        vec!["review", "--worktree"],
+        vec!["trace", "value", "--head", "main"],
+        vec!["map"],
+    ] {
+        assert_same_output(&fx, &args);
+    }
+    fx.write("web/yarn.lock", "another version\n");
+    fx.git(&["add", "web/yarn.lock"]);
+    fx.git(&[
+        "commit",
+        "-qm",
+        "Lockfile update",
+        "--only",
+        "--",
+        "web/yarn.lock",
+    ]);
+    assert_same_output(&fx, &["review", "--base", "HEAD~1"]);
+    fx.write("web/package.json", "invalid json");
+    assert_same_output(&fx, &["map"]);
+    std::fs::remove_file(fx.repo.join("api/requirements.txt")).expect("remove");
+    assert_same_output(&fx, &["map"]);
+    assert_same_output(&fx, &["review", "--worktree"]);
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn unknown_fixture_and_manifest_budget_match_python() {
+    let fx = Fixture::unknown();
+    assert_same_output(&fx, &["review", "--worktree"]);
+    fx.write("private/requirements.txt", "Django==1\n");
+    fx.stage_raw("120000", b"package.json", b"private/requirements.txt");
+    assert_same_output(&fx, &["map"]);
+    std::fs::remove_file(fx.repo.join("private/requirements.txt")).expect("remove");
+    for index in 0..101 {
+        fx.write(&format!("m{index}/package.json"), "{}");
+    }
+    fx.git(&["add", "."]);
+    assert_same_output(&fx, &["map"]);
+    assert_same_output(&fx, &["map", "--focus", "m100", "--limit", "2"]);
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn oversize_binary_and_link_manifests_match_python() {
+    let fx = Fixture::init("repo");
+    fx.write("a/requirements.txt", "flask==1\n");
+    fx.write(
+        "b/requirements.txt",
+        &format!("{}\nredis\n", "x".repeat(512 * 1024)),
+    );
+    fx.write("c/requirements.txt", "django\0\n");
+    fx.write(
+        "d/requirements.txt",
+        &format!("{}redis", "x".repeat(512 * 1024 - 5)),
+    );
+    fx.write("e/package.json", r#"{"dependencies":{"pg":"1"}}"#);
+    fx.commit("manifests");
+    assert_same_output(&fx, &["map", "--head", "HEAD"]);
+    assert_same_output(&fx, &["map"]);
+    std::fs::remove_file(fx.repo.join("a/requirements.txt")).expect("remove");
+    std::fs::create_dir(fx.repo.join("target-dir")).expect("dir");
+    assert_same_output(&fx, &["map"]);
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(fx.repo.join("e/package.json")).expect("remove");
+        std::os::unix::fs::symlink("../a", fx.repo.join("e/package.json")).expect("link");
+        std::fs::remove_dir_all(fx.repo.join("c")).expect("remove dir");
+        std::os::unix::fs::symlink("d", fx.repo.join("c")).expect("link dir");
+        // Links are ignored by both. Only the signals are compared: a linked directory is
+        // judged per path segment here and only by its last segment in Python.
+        let (py, rs) = (python(&fx, &["map"]), rust(&fx, &["map"]));
+        let manifests = |out: &Outcome| compared(&out.stdout)["project_context"]["signals"].clone();
+        assert_eq!(manifests(&py), manifests(&rs));
     }
 }
 

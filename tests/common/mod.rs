@@ -158,6 +158,117 @@ impl Fixture {
         fx
     }
 
+    /// The third fixture of tests/smoke.py, on a new branch `update` just before the first `map`:
+    /// independent components (web, worker, infra, api, db) that each name different technologies.
+    pub fn polyglot() -> Fixture {
+        let fx = Fixture::init("polyglot");
+        fx.write(
+            "web/package.json",
+            &serde_json::json!({
+                "name": "express", "description": "Django Redis",
+                "dependencies": {"react": "1", "pg": "1"},
+                "devDependencies": {"vue": "2"},
+                "scripts": {"dev": "echo DO_NOT_EMIT"},
+            })
+            .to_string(),
+        );
+        fx.write("web/main.tsx", "export const title = 'example'\n");
+        fx.write(
+            "worker/go.mod",
+            "module example.org/worker\nrequire github.com/gin-gonic/gin v1.0.0\n",
+        );
+        fx.write("worker/job.go", "package worker\n");
+        fx.write("infra/main.tf", "# infrastructure marker\n");
+        fx.write("infra/service/Dockerfile", "FROM scratch\n");
+        fx.write("docs/README.md", "FastAPI and MySQL are examples only\n");
+        fx.write(
+            "secrets/package.json",
+            r#"{"dependencies":{"mongoose":"1"}}"#,
+        );
+        fx.write(
+            "api/requirements.txt",
+            "# Django\nflask==1\npsycopg[binary]==2\n",
+        );
+        fx.write("api/app.py", "value = 1\n");
+        fx.write("db/Cargo.toml", "[dependencies]\nrusqlite = \"1\"\n");
+        fx.write("db/lib.rs", "pub fn run() {}\n");
+        fx.commit("Set up independent components");
+        fx.git(&["switch", "-qc", "update"]);
+        fx
+    }
+
+    /// The fourth fixture of tests/smoke.py: one file in a language nobody recognises,
+    /// committed, then edited in the working tree.
+    pub fn unknown() -> Fixture {
+        let fx = Fixture::init("unknown");
+        fx.write("src/main.custom", "value\n");
+        fx.commit("Unrecognized language");
+        fx.write("src/main.custom", "new value\n");
+        fx
+    }
+
+    /// Writes `data` into the object database and returns its id.
+    pub fn blob(&self, data: &[u8]) -> String {
+        let scratch = self.root().join("blob.tmp");
+        std::fs::write(&scratch, data).expect("write blob");
+        let id = self.git(&["hash-object", "-w", scratch.to_str().expect("utf8 path")]);
+        std::fs::remove_file(&scratch).expect("remove");
+        id.trim().to_owned()
+    }
+
+    /// Puts an entry into the index without a file on disk: names that no file system accepts
+    /// (invalid UTF-8, newlines, `*`) and links that need no symlink privilege.
+    pub fn stage_raw(&self, mode: &str, path: &[u8], data: &[u8]) {
+        let spec = std::ffi::OsString::from(format!("{mode},{},", self.blob(data)));
+        let mut arg = spec;
+        arg.push(repo_context_review::paths::os_from_bytes(path));
+        let mut cmd = Command::new("git");
+        // Git for Windows sets core.protectNTFS, which refuses these names in the index. The
+        // fixture needs them there, as a repository created on Linux would have them.
+        cmd.args([
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+        ])
+        .arg(arg)
+        .current_dir(&self.repo);
+        self.configure(&mut cmd);
+        let out = cmd.output().expect("spawn git");
+        assert!(
+            out.status.success(),
+            "update-index failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// Drops an entry from the index, whatever its name.
+    pub fn unstage_raw(&self, path: &[u8]) {
+        let mut cmd = Command::new("git");
+        cmd.args([
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--force-remove",
+            "--",
+        ])
+        .arg(repo_context_review::paths::os_from_bytes(path))
+        .current_dir(&self.repo);
+        self.configure(&mut cmd);
+        let out = cmd.output().expect("spawn git");
+        assert!(
+            out.status.success(),
+            "update-index failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// Commits the index as it is: `commit()` would run `add -A` and drop raw entries that have no file.
+    pub fn commit_index(&self, message: &str) {
+        self.git(&["commit", "-qm", message]);
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }

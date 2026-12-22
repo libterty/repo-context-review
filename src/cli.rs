@@ -79,6 +79,8 @@ pub struct Inspect {
     pub head: Option<OsString>,
     /// Validated, deduplicated ticket URLs; `None` when `--ticket` was not given.
     pub tickets: Option<Vec<String>>,
+    /// `--focus`: listed first; empty when not given.
+    pub focus: String,
     pub limit: usize,
 }
 
@@ -197,6 +199,7 @@ impl Cli {
             scope,
             head,
             tickets,
+            focus: self.focus,
             limit: usize::from(self.limit),
         }))
     }

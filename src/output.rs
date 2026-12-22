@@ -3,7 +3,9 @@
 
 use serde::Serialize;
 
+use crate::context::ProjectContext;
 use crate::paths::RepoPath;
+use crate::security::SecurityReview;
 
 #[derive(Debug, Serialize)]
 pub struct Shown<T> {
@@ -20,6 +22,45 @@ impl<T> Shown<T> {
     }
 }
 
+/// Named counters like Python's `collections.Counter` as the script uses them: a key exists
+/// only once `add` or `set` ran for it, so "never happened" stays out of the JSON, and keys
+/// keep the order they were first written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Counter(Vec<(&'static str, usize)>);
+
+impl Counter {
+    pub fn new() -> Self {
+        Counter::default()
+    }
+
+    /// Reading never inserts, like `Counter.__missing__`.
+    pub fn get(&self, key: &str) -> usize {
+        self.0
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map_or(0, |(_, value)| *value)
+    }
+
+    /// `counter[key] += amount`, creating the key even when `amount` is 0.
+    pub fn add(&mut self, key: &'static str, amount: usize) {
+        self.set(key, self.get(key).saturating_add(amount));
+    }
+
+    /// `counter[key] = value`.
+    pub fn set(&mut self, key: &'static str, value: usize) {
+        match self.0.iter_mut().find(|(name, _)| *name == key) {
+            Some(entry) => entry.1 = value,
+            None => self.0.push((key, value)),
+        }
+    }
+}
+
+impl Serialize for Counter {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(key, value)| (key, value)))
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct TicketsReport {
     pub status: &'static str,
@@ -28,7 +69,7 @@ pub struct TicketsReport {
     pub items: Vec<String>,
 }
 
-/// Phase 1 subset of the report. Key order is the field order; `None` fields are not written.
+/// The report so far (phases 1 and 2). Key order is the field order; `None` fields are not written.
 #[derive(Debug, Serialize)]
 pub struct Report {
     pub snapshot: String,
@@ -44,6 +85,19 @@ pub struct Report {
     pub changed: Option<Shown<RepoPath>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tickets: Option<TicketsReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_context: Option<ProjectContext>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub security_review: Option<SecurityReview>,
+    /// Top-level directories by file count, at most 20: `[name, files]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub areas: Option<Vec<(RepoPath, usize)>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry_candidates: Option<Shown<RepoPath>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub documents: Option<Shown<RepoPath>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<Counter>,
 }
 
 pub fn to_json<T: Serialize>(value: &T) -> Result<String, serde_json::Error> {
@@ -122,6 +176,12 @@ mod tests {
             old: None,
             changed: None,
             tickets: None,
+            project_context: None,
+            security_review: None,
+            areas: None,
+            entry_candidates: None,
+            documents: None,
+            coverage: None,
         }
     }
 
@@ -165,6 +225,24 @@ mod tests {
             ]
         );
         assert_eq!(value["changed"], json!({"total": 1, "items": ["測"]}));
+    }
+
+    #[test]
+    fn counter_creates_keys_only_when_written() {
+        let mut counter = Counter::new();
+        assert_eq!(counter.get("oversize"), 0);
+        assert_eq!(to_json(&counter).expect("json"), "{}");
+        counter.add("bytes", 0);
+        counter.add("scanned", 2);
+        counter.add("scanned", 3);
+        counter.set("regular_files", 7);
+        counter.set("regular_files", 9);
+        assert_eq!((counter.get("bytes"), counter.get("scanned")), (0, 5));
+        assert_eq!(counter.get("oversize"), 0);
+        assert_eq!(
+            to_json(&counter).expect("json"),
+            "{\n \"bytes\": 0,\n \"scanned\": 5,\n \"regular_files\": 9\n}"
+        );
     }
 
     #[test]

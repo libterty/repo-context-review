@@ -1,14 +1,25 @@
-//! Orchestration: parse, validate, choose the snapshot, report. Phase 1 reports the snapshot,
-//! head, shallow flag, untracked count, base tip, old commit, changed paths and tickets.
+//! Orchestration: parse, validate, choose the snapshot, report. So far the report has the
+//! snapshot, head, shallow flag, untracked count, base tip, old commit, changed paths, tickets,
+//! project context, security review, areas, entry points, documents and coverage.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::process::ExitCode;
 
+use std::collections::{HashMap, HashSet};
+
+use crate::blobs::Source;
 use crate::cli::{self, Command, Inspect, Mode, Scope};
+use crate::context::{self, Entry};
 use crate::git::Git;
-use crate::output::{self, Report, Shown, TicketsReport};
+use crate::output::{self, Counter, Report, Shown, TicketsReport};
+use crate::paths::RepoPath;
+use crate::rules::{self, Focus};
+use crate::security;
 use crate::tickets;
+
+/// Directories listed under `areas`.
+const AREAS: usize = 20;
 
 /// A failed run. `Usage` is exit 2 (argparse's `p.error`), `Runtime` is exit 1.
 #[derive(Debug, PartialEq, Eq)]
@@ -121,12 +132,18 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
         old: None,
         changed: None,
         tickets: None,
+        project_context: None,
+        security_review: None,
+        areas: None,
+        entry_candidates: None,
+        documents: None,
+        coverage: None,
     };
     if snapshot == Snapshot::Worktree {
         report.untracked_count = Some(git.untracked_count()?);
     }
     let mut old = head.clone();
-    let mut has_changes = false;
+    let mut changed: Vec<RepoPath> = Vec::new();
     if review {
         let diff: Vec<OsString> = match &inspect.scope {
             Scope::Base(base) => {
@@ -144,25 +161,97 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
             Scope::Staged => vec!["--cached".into(), head.clone().into()],
             _ => vec![head.clone().into()],
         };
-        let changed = git.changed(&diff)?;
-        has_changes = !changed.is_empty();
+        changed = git.changed(&diff)?;
         report.old = Some(old.clone());
-        report.changed = Some(Shown::new(changed, inspect.limit.max(50)));
+        report.changed = Some(Shown::new(changed.clone(), inspect.limit.max(50)));
         report.tickets = inspect.tickets.as_ref().map(|items| TicketsReport {
             status: "review_required",
             source: "browser",
             checks: tickets::CHECKS,
             items: items.clone(),
         });
-        if !has_changes {
+        if changed.is_empty() {
             return Ok(report);
         }
     }
-    // Phase 2 reads blobs from these listings. For now they only reject an unmerged index,
-    // which scripts/repo_context.py reports at the same point.
-    git.inventory(snapshot.commit())?;
-    if has_changes {
+    let inventory = git.inventory(snapshot.commit())?;
+    if !changed.is_empty() {
+        // Read for the hunks of a later phase; until then it only rejects an unmerged index.
         git.inventory(Some(&old))?;
     }
+    let focus = Focus::parse(&inspect.focus);
+    let mut allowed: Vec<&Entry> = inventory
+        .iter()
+        .filter(|(path, _)| !rules::is_skipped(path.as_bytes()))
+        .collect();
+    // Files under the focus first, then by path bytes (which orders valid UTF-8 like Python's str).
+    allowed.sort_by(|(a, _), (b, _)| {
+        let key = |path: &RepoPath| (!focus.contains(path.as_bytes()), path.as_bytes().to_vec());
+        key(a).cmp(&key(b))
+    });
+    let mut coverage = Counter::new();
+    coverage.set("regular_files", inventory.len());
+    coverage.set("filtered", inventory.len() - allowed.len());
+    let non_utf8: HashSet<&[u8]> = inventory
+        .iter()
+        .map(|(path, _)| path)
+        .chain(&changed)
+        .filter(|path| !path.is_utf8())
+        .map(RepoPath::as_bytes)
+        .collect();
+    if !non_utf8.is_empty() {
+        coverage.set("non_utf8_paths", non_utf8.len());
+    }
+    let source = match snapshot {
+        Snapshot::Worktree => Source::Worktree(git.dir()),
+        _ => Source::Objects(git),
+    };
+    report.project_context = Some(context::project_context(
+        &source,
+        &allowed,
+        &changed,
+        &focus,
+        inspect.limit,
+    )?);
+    if !changed.is_empty() {
+        report.security_review = Some(security::security_review(&changed, inspect.limit));
+    }
+    report.areas = Some(areas(&allowed));
+    report.entry_candidates = Some(listed(&allowed, rules::is_entry, inspect.limit));
+    report.documents = Some(listed(&allowed, rules::is_doc, inspect.limit));
+    report.coverage = Some(coverage);
     Ok(report)
+}
+
+fn listed(allowed: &[&Entry], rule: fn(&[u8]) -> bool, limit: usize) -> Shown<RepoPath> {
+    let paths = allowed
+        .iter()
+        .filter(|(path, _)| rule(path.as_bytes()))
+        .map(|(path, _)| path.clone())
+        .collect();
+    Shown::new(paths, limit)
+}
+
+/// Top-level directory per file (`.` for files in the root), most files first.
+fn areas(allowed: &[&Entry]) -> Vec<(RepoPath, usize)> {
+    let mut order: Vec<(RepoPath, usize)> = Vec::new();
+    let mut position: HashMap<&[u8], usize> = HashMap::new();
+    for (path, _) in allowed {
+        let bytes = path.as_bytes();
+        let area = match bytes.iter().position(|b| *b == b'/') {
+            Some(slash) => bytes.get(..slash).unwrap_or_default(),
+            None => b".",
+        };
+        match position.get(area).and_then(|at| order.get_mut(*at)) {
+            Some((_, count)) => *count += 1,
+            None => {
+                position.insert(area, order.len());
+                order.push((RepoPath::from_bytes(area), 1));
+            }
+        }
+    }
+    // Stable, so equal counts keep the order in which the directories first appeared.
+    order.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    order.truncate(AREAS);
+    order
 }
