@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use crate::callgraph::Edge;
 use crate::context::ProjectContext;
 use crate::git::Span;
 use crate::paths::RepoPath;
@@ -25,9 +26,14 @@ impl<T> Shown<T> {
 
 /// Named counters like Python's `collections.Counter` as the script uses them: a key exists
 /// only once `add` or `set` ran for it, so "never happened" stays out of the JSON, and keys
-/// keep the order they were first written.
+/// keep the order they were first written. Files that failed to parse are counted per
+/// language and written as one nested `parse_errors` object, which exists only once a file
+/// failed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Counter(Vec<(&'static str, usize)>);
+pub struct Counter {
+    counts: Vec<(&'static str, usize)>,
+    parse_errors: Vec<(&'static str, usize)>,
+}
 
 impl Counter {
     pub fn new() -> Self {
@@ -36,7 +42,7 @@ impl Counter {
 
     /// Reading never inserts, like `Counter.__missing__`.
     pub fn get(&self, key: &str) -> usize {
-        self.0
+        self.counts
             .iter()
             .find(|(name, _)| *name == key)
             .map_or(0, |(_, value)| *value)
@@ -49,16 +55,53 @@ impl Counter {
 
     /// `counter[key] = value`.
     pub fn set(&mut self, key: &'static str, value: usize) {
-        match self.0.iter_mut().find(|(name, _)| *name == key) {
+        match self.counts.iter_mut().find(|(name, _)| *name == key) {
             Some(entry) => entry.1 = value,
-            None => self.0.push((key, value)),
+            None => self.counts.push((key, value)),
         }
+    }
+
+    /// One more file of `language` that could not be parsed.
+    pub fn parse_error(&mut self, language: &'static str) {
+        match self
+            .parse_errors
+            .iter_mut()
+            .find(|(name, _)| *name == language)
+        {
+            Some(entry) => entry.1 = entry.1.saturating_add(1),
+            None => self.parse_errors.push((language, 1)),
+        }
+    }
+
+    /// Files of `language` that could not be parsed.
+    pub fn parse_errors(&self, language: &str) -> usize {
+        self.parse_errors
+            .iter()
+            .find(|(name, _)| *name == language)
+            .map_or(0, |(_, count)| *count)
     }
 }
 
 impl Serialize for Counter {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.0.iter().map(|(key, value)| (key, value)))
+        use serde::ser::SerializeMap;
+        let nested = usize::from(!self.parse_errors.is_empty());
+        let mut map = serializer.serialize_map(Some(self.counts.len() + nested))?;
+        for (key, value) in &self.counts {
+            map.serialize_entry(key, value)?;
+        }
+        if nested == 1 {
+            map.serialize_entry("parse_errors", &ParseErrors(&self.parse_errors))?;
+        }
+        map.end()
+    }
+}
+
+struct ParseErrors<'a>(&'a [(&'static str, usize)]);
+
+impl Serialize for ParseErrors<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(language, count)| (language, count)))
     }
 }
 
@@ -98,7 +141,7 @@ pub struct TicketsReport {
     pub items: Vec<String>,
 }
 
-/// The report so far (phases 1 to 3). Key order is the field order; `None` fields are not written.
+/// The report so far (phases 1 to 4). Key order is the field order; `None` fields are not written.
 #[derive(Debug, Serialize)]
 pub struct Report {
     pub snapshot: String,
@@ -146,6 +189,12 @@ pub struct Report {
     pub tests_or_docs: Option<Shown<Hit>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changed_file_hits: Option<Shown<Hit>>,
+    /// Calls that mention a term (or the caller of one), then those that mention what hop 1
+    /// found: `[caller, callee, path, line]`. Present when there is at least one term.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_candidates_hop_1: Option<Shown<Edge>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_candidates_hop_2: Option<Shown<Edge>>,
 }
 
 impl Report {
@@ -174,6 +223,8 @@ impl Report {
             other_file_hits: None,
             tests_or_docs: None,
             changed_file_hits: None,
+            call_candidates_hop_1: None,
+            call_candidates_hop_2: None,
         }
     }
 }
@@ -364,5 +415,42 @@ mod tests {
         assert_eq!((shown.total, shown.items), (1, vec![1]));
         let shown = Shown::<i32>::new(vec![], 3);
         assert_eq!((shown.total, shown.items.len()), (0, 0));
+    }
+
+    #[test]
+    fn parse_errors_are_one_nested_object_that_appears_with_the_first_failure() {
+        let mut counter = Counter::new();
+        counter.set("bytes", 3);
+        assert_eq!(counter.parse_errors("python"), 0);
+        assert_eq!(to_json(&counter).expect("json"), "{\n \"bytes\": 3\n}");
+        counter.parse_error("python");
+        counter.parse_error("python");
+        counter.parse_error("go");
+        assert_eq!(
+            (counter.parse_errors("python"), counter.parse_errors("go")),
+            (2, 1)
+        );
+        assert_eq!(counter.parse_errors("javascript"), 0);
+        let value: serde_json::Value =
+            serde_json::from_str(&to_json(&counter).expect("json")).expect("parse");
+        assert_eq!(
+            value,
+            json!({"bytes": 3, "parse_errors": {"python": 2, "go": 1}})
+        );
+        // Only the counter that saw a failure has the key.
+        assert_eq!(to_json(&Counter::new()).expect("json"), "{}");
+    }
+
+    #[test]
+    fn an_edge_is_an_array_of_caller_callee_path_and_an_integer_line() {
+        let edge = Edge {
+            caller: "m.f".to_owned(),
+            callee: "g".to_owned(),
+            path: std::sync::Arc::from("m.py"),
+            line: 7,
+        };
+        let value: serde_json::Value =
+            serde_json::from_str(&to_json(&edge).expect("json")).expect("parse");
+        assert_eq!(value, json!(["m.f", "g", "m.py", 7]));
     }
 }

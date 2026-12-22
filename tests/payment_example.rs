@@ -1,7 +1,6 @@
 //! The smoke.py checks of the payment fixture that the term search owns: "history and ADR" and
 //! "trace revision". The expected hits are what scripts/repo_context.py prints for the same
-//! fixture (python3.13), apart from the terms that Python takes from the syntax tree of a changed
-//! `.py` file (`payable_cents` for the review below), which a later phase ports.
+//! fixture (python3.13).
 
 mod common;
 
@@ -41,28 +40,35 @@ fn history_and_adr() {
 fn review_hits_follow_the_scan_order_and_the_file_name_stem() {
     let fx = Fixture::payment();
     let review = fx.call(&["review", "--base", "main"]);
-    assert_eq!(review["terms"], json!(["pricing"]));
+    // `payable_cents` is the function the change is in, found through the syntax tree.
+    assert_eq!(review["terms"], json!(["payable_cents", "pricing"]));
     // checkout.py shares a directory with the changed file, so it is scanned before tests/.
     assert_eq!(
         review["other_file_hits"],
-        json!({"total": 2, "items": [
+        json!({"total": 5, "items": [
             ["orders/checkout.py", 1, "pricing"],
             ["tests/test_order.py", 1, "pricing"],
+            ["tests/test_order.py", 4, "payable_cents"],
+            ["analytics/report.py", 1, "payable_cents"],
+            ["analytics/report.py", 5, "payable_cents"],
         ]})
     );
     assert_eq!(
         review["tests_or_docs"],
-        json!({"total": 1, "items": [["tests/test_order.py", 1, "pricing"]]})
+        json!({"total": 2, "items": [
+            ["tests/test_order.py", 1, "pricing"],
+            ["tests/test_order.py", 4, "payable_cents"],
+        ]})
     );
     assert_eq!(
         review["changed_file_hits"],
-        json!({"total": 0, "items": []})
+        json!({"total": 1, "items": [["orders/pricing.py", 1, "payable_cents"]]})
     );
     let coverage = &review["coverage"];
     assert_eq!(coverage["changed_skipped"], 0);
     assert_eq!(coverage["omitted_terms"], 0);
     assert_eq!(coverage["file_budget_skips"], 0);
-    assert_eq!(coverage["match_lines"], 2);
+    assert_eq!(coverage["match_lines"], 6);
     assert_eq!(coverage["omitted_hits"], 0);
 }
 

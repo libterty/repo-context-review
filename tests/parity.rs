@@ -1,7 +1,7 @@
 //! Compares the Rust binary with scripts/repo_context.py on the keys implemented so far.
-//! Python reads a changed `.py` file's functions and classes from its syntax tree (a later
-//! phase ports that), so terms of a review that changes `.py` files can differ; such reviews are
-//! compared without the keys that depend on terms (`assert_same_output_without_ast_terms`).
+//! Two names differ by decision (D2) and are mapped before comparing: Python's
+//! `python_candidates_hop_N` is Rust's `call_candidates_hop_N`, and Python's counter
+//! `python_parse_errors: n` is Rust's `parse_errors: {"python": n}`.
 //! Run with `cargo test --locked -- --ignored` (needs python3 >= 3.13 and git; CI runs it on ubuntu).
 //! Python 3.9 accepts ports like `h:+1` and bracketed hosts that 3.13 rejects, so it will differ.
 //! Delete this file together with the Python script when the skill switches to the binary.
@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use common::Fixture;
 use serde_json::{Map, Value};
 
-const COMPARED_KEYS: [&str; 22] = [
+const COMPARED_KEYS: [&str; 24] = [
     "snapshot",
     "head",
     "shallow",
@@ -40,20 +40,13 @@ const COMPARED_KEYS: [&str; 22] = [
     "other_file_hits",
     "tests_or_docs",
     "changed_file_hits",
+    "python_candidates_hop_1",
+    "python_candidates_hop_2",
 ];
 
-/// Keys that hold terms or lines found through them.
-const TERM_KEYS: [&str; 4] = [
-    "terms",
-    "other_file_hits",
-    "tests_or_docs",
-    "changed_file_hits",
-];
-const TERM_COUNTERS: [&str; 2] = ["match_lines", "omitted_hits"];
-
-/// Top-level `coverage` counters implemented so far. Left out: `python_parse_errors` (a later
-/// phase), `non_utf8_paths` and `long_terms_skipped`, which Python has no equivalent for.
-const COVERAGE_KEYS: [&str; 13] = [
+/// Top-level `coverage` counters implemented so far. Left out: `non_utf8_paths` and
+/// `long_terms_skipped`, which Python has no equivalent for.
+const COVERAGE_KEYS: [&str; 14] = [
     "regular_files",
     "filtered",
     "changed_skipped",
@@ -67,6 +60,7 @@ const COVERAGE_KEYS: [&str; 13] = [
     "binary",
     "budget_skips",
     "missing_or_link",
+    "python_parse_errors",
 ];
 
 struct Outcome {
@@ -119,37 +113,44 @@ fn rust(fx: &Fixture, args: &[&str]) -> Outcome {
     }
 }
 
-fn compared(stdout: &str, ignore_ast_terms: bool) -> Value {
+/// The output as Python would print it: Rust's names mapped back, unimplemented or
+/// Rust-only keys dropped.
+fn compared(stdout: &str) -> Value {
     let value: Value = serde_json::from_str(stdout).expect("json");
     let object = value.as_object().expect("object");
     let kept: Map<String, Value> = object
         .iter()
+        .map(
+            |(key, value)| match key.strip_prefix("call_candidates_hop_") {
+                Some(hop) => (format!("python_candidates_hop_{hop}"), value.clone()),
+                None => (key.clone(), value.clone()),
+            },
+        )
         .filter(|(key, _)| COMPARED_KEYS.contains(&key.as_str()))
-        .filter(|(key, _)| !(ignore_ast_terms && TERM_KEYS.contains(&key.as_str())))
-        .map(|(key, value)| {
-            let keep = |name: &str| match key.as_str() {
-                "coverage" => {
-                    COVERAGE_KEYS.contains(&name)
-                        && !(ignore_ast_terms && TERM_COUNTERS.contains(&name))
-                }
-                // Python counts its own syntax errors here; that comes with the call graph.
-                "before_scan" | "after_scan" => name != "python_parse_errors",
-                _ => true,
-            };
-            if !matches!(key.as_str(), "coverage" | "before_scan" | "after_scan") {
-                return (key.clone(), value.clone());
-            }
-            let counters: Map<String, Value> = value
-                .as_object()
-                .expect("counter object")
-                .iter()
-                .filter(|(name, _)| keep(name))
-                .map(|(name, count)| (name.clone(), count.clone()))
-                .collect();
-            (key.clone(), Value::Object(counters))
+        .map(|(key, value)| match key.as_str() {
+            "coverage" => (key, counters(&value, true)),
+            "before_scan" | "after_scan" => (key, counters(&value, false)),
+            _ => (key, value),
         })
         .collect();
     Value::Object(kept)
+}
+
+/// A counter object with `parse_errors: {"python": n}` flattened to `python_parse_errors: n`.
+/// The top-level coverage keeps only the counters Python has an equivalent for.
+fn counters(value: &Value, only_shared: bool) -> Value {
+    let mut flat = Map::new();
+    for (name, count) in value.as_object().expect("counter object") {
+        if name == "parse_errors" {
+            for (language, errors) in count.as_object().expect("languages") {
+                flat.insert(format!("{language}_parse_errors"), errors.clone());
+            }
+        } else {
+            flat.insert(name.clone(), count.clone());
+        }
+    }
+    flat.retain(|name, _| !only_shared || COVERAGE_KEYS.contains(&name.as_str()));
+    Value::Object(flat)
 }
 
 fn message(stderr: &str) -> &str {
@@ -161,23 +162,10 @@ fn message(stderr: &str) -> &str {
 }
 
 fn assert_same_output(fx: &Fixture, args: &[&str]) {
-    assert_same(fx, args, false);
-}
-
-/// For a review that changes `.py` files: everything but the terms and what they find.
-fn assert_same_output_without_ast_terms(fx: &Fixture, args: &[&str]) {
-    assert_same(fx, args, true);
-}
-
-fn assert_same(fx: &Fixture, args: &[&str], ignore_ast_terms: bool) {
     let (py, rs) = (python(fx, args), rust(fx, args));
     assert_eq!(py.code, Some(0), "python {args:?}: {}", py.stderr);
     assert_eq!(rs.code, Some(0), "rust {args:?}: {}", rs.stderr);
-    assert_eq!(
-        compared(&py.stdout, ignore_ast_terms),
-        compared(&rs.stdout, ignore_ast_terms),
-        "{args:?}"
-    );
+    assert_eq!(compared(&py.stdout), compared(&rs.stdout), "{args:?}");
 }
 
 /// Same exit code; with `same_message`, the same text after `error: `.
@@ -225,11 +213,7 @@ fn scope_commands() -> Vec<Vec<&'static str>> {
 fn payment_fixture_matches_python() {
     let fx = Fixture::payment();
     for args in scope_commands() {
-        if args.first() == Some(&"review") {
-            assert_same_output_without_ast_terms(&fx, &args);
-        } else {
-            assert_same_output(&fx, &args);
-        }
+        assert_same_output(&fx, &args);
     }
     assert_same_output(&fx, &["map", "--head", "main"]);
 }
@@ -346,33 +330,35 @@ fn oversize_binary_and_link_manifests_match_python() {
         // Links are ignored by both. Only the signals are compared: a linked directory is
         // judged per path segment here and only by its last segment in Python.
         let (py, rs) = (python(&fx, &["map"]), rust(&fx, &["map"]));
-        let manifests =
-            |out: &Outcome| compared(&out.stdout, false)["project_context"]["signals"].clone();
+        let manifests = |out: &Outcome| compared(&out.stdout)["project_context"]["signals"].clone();
         assert_eq!(manifests(&py), manifests(&rs));
     }
 }
 
 #[test]
-fn the_comparison_keeps_term_keys_and_drops_what_has_no_counterpart() {
-    let text = r#"{"terms": ["a"], "other_file_hits": {"total": 0, "items": []},
-        "before_scan": {"bytes": 1, "python_parse_errors": 1},
-        "coverage": {"match_lines": 2, "python_parse_errors": 1, "non_utf8_paths": 1,
+fn the_comparison_maps_names_and_drops_what_has_no_counterpart() {
+    let rust = r#"{"terms": ["a"], "call_candidates_hop_1": {"total": 0, "items": []},
+        "before_scan": {"bytes": 1, "parse_errors": {"python": 1}},
+        "coverage": {"match_lines": 2, "parse_errors": {"python": 2}, "non_utf8_paths": 1,
                      "long_terms_skipped": 1, "omitted_terms": 0}}"#;
-    let full = compared(text, false);
-    assert_eq!(full["terms"], serde_json::json!(["a"]));
-    assert!(full.get("other_file_hits").is_some());
-    assert_eq!(full["before_scan"], serde_json::json!({"bytes": 1}));
+    let python = r#"{"terms": ["a"], "python_candidates_hop_1": {"total": 0, "items": []},
+        "before_scan": {"bytes": 1, "python_parse_errors": 1},
+        "coverage": {"match_lines": 2, "python_parse_errors": 2, "omitted_terms": 0}}"#;
+    let mapped = compared(rust);
+    assert_eq!(mapped, compared(python));
+    assert_eq!(mapped["terms"], serde_json::json!(["a"]));
+    assert!(mapped.get("call_candidates_hop_1").is_none());
     assert_eq!(
-        full["coverage"],
-        serde_json::json!({"match_lines": 2, "omitted_terms": 0})
+        mapped["before_scan"],
+        serde_json::json!({"bytes": 1, "python_parse_errors": 1})
     );
-    let loose = compared(text, true);
-    assert!(loose.get("terms").is_none() && loose.get("other_file_hits").is_none());
-    assert_eq!(loose["coverage"], serde_json::json!({"omitted_terms": 0}));
+    assert_eq!(
+        mapped["coverage"],
+        serde_json::json!({"match_lines": 2, "python_parse_errors": 2, "omitted_terms": 0})
+    );
 }
 
-/// A repository without `.py` changes, so Python's syntax-tree seeds do not apply: every
-/// term-derived key must agree.
+/// A repository without `.py` files: the terms come from declaration patterns only.
 fn search_fixture() -> Fixture {
     let fx = Fixture::init("search");
     fx.write(
@@ -487,6 +473,169 @@ fn terms_hunks_and_hits_match_python_without_python_sources() {
     assert_same_output(&fx, &["review", "--worktree", "--term", "retarget_id"]);
     fx.git(&["add", "web/service.ts"]);
     assert_same_output(&fx, &["review", "--staged"]);
+}
+
+/// A Python package with what the call graph has to get right: relative imports at several
+/// depths, a package `__init__.py`, decorators, methods, async functions, f-strings, defaults,
+/// lambdas, nested functions and a file that does not parse. `topic` changes a decorator line,
+/// a method body, a trailing comment and an async body.
+fn python_heavy() -> Fixture {
+    let fx = Fixture::init("pyheavy");
+    fx.write("__init__.py", "from . import shop\n");
+    fx.write(
+        "shop/__init__.py",
+        "from .core.pricing import total_cents\n",
+    );
+    fx.write(
+        "shop/core/__init__.py",
+        "from .models import Order\nfrom . import pricing\n",
+    );
+    fx.write(
+        "shop/core/models.py",
+        "import json as js\nfrom .pricing import total_cents as total, discount\n\n\n\
+         class Order:\n    \"\"\"An order.\"\"\"\n\n\
+         \x20   def __init__(self, lines, gateway=make_gateway()):\n        self.lines = lines\n        self.gateway = gateway\n\n\
+         \x20   @property\n    def cents(self):\n        return total(self.lines)\n\n\
+         \x20   async def submit(self):\n        payload = js.dumps({\"cents\": self.cents, \"d\": discount(self.lines)})\n\
+         \x20       await self.gateway.send(f\"order {self.cents} {format_id(self.lines[0])}\")\n        return payload\n\n\
+         \x20   def label(self):\n        return str(self.cents)\n        # trailing comment\n",
+    );
+    fx.write(
+        "shop/core/pricing.py",
+        "def total_cents(lines):\n    return sum(line.cents for line in lines)\n\n\n\
+         def discount(lines, rate=default_rate()):\n    def apply(x):\n        return round(x * rate)\n\
+         \x20   return [apply(line.cents) for line in lines]\n\n\ndefault_rate = lambda: 0.1\n",
+    );
+    fx.write("shop/web/__init__.py", "");
+    fx.write("shop/web/helpers.py", "def log(msg):\n    print(msg)\n");
+    fx.write(
+        "shop/web/views.py",
+        "from ..core import pricing as pr\nfrom ..core.models import Order\nfrom . import helpers\n\
+         from ...outside import escape\n\n\n\
+         @app.route(\"/orders\", methods=methods())\ndef create(request):\n    order = Order(request.lines)\n\
+         \x20   helpers.log(f\"created {order.cents!r:>{width()}}\")\n    return pr.total_cents(order.lines)\n\n\n\
+         @app.route(\"/items\")\nasync def items(request):\n    async with session() as s:\n\
+         \x20       return await s.fetch(Order(request.lines).submit())\n\n\n\
+         class Handler(Base, metaclass=Meta):\n    def get(self):\n        return self.render(template(x=1, *args))\n\n\
+         \x20   def post(self):\n        return {k(): v() for k in keys()}\n",
+    );
+    fx.write(
+        "shop/\u{6e2c}\u{8a66}.py",
+        "from .core.models import Order\n\ndef check():\n    return Order([]).label()\n",
+    );
+    fx.write(
+        "tests/test_views.py",
+        "from shop.web.views import create\n\n\ndef test_create():\n    assert create(None)\n",
+    );
+    fx.write("shop/legacy.py", "print \"old\"\n");
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write(
+        "shop/core/models.py",
+        &std::fs::read_to_string(fx.repo.join("shop/core/models.py"))
+            .expect("read")
+            .replace("    @property\n", "    @property  # cached\n")
+            .replace("return str(self.cents)", "return str(self.cents).strip()")
+            .replace("# trailing comment", "# a different trailing comment")
+            .replace("return payload", "return payload.encode()"),
+    );
+    fx.write(
+        "shop/web/views.py",
+        &std::fs::read_to_string(fx.repo.join("shop/web/views.py"))
+            .expect("read")
+            .replace("@app.route(\"/items\")", "@app.route(\"/items/all\")")
+            .replace("{k(): v() for k in keys()}", "{k(): v() for k in keys2()}"),
+    );
+    fx.append("shop/core/pricing.py", "default_rate = lambda: 0.2\n");
+    fx.write(
+        "shop/core/extras.py",
+        "def added():\n    return discount([])\n",
+    );
+    fx.commit("Change");
+    fx
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn python_heavy_fixture_matches_python() {
+    let fx = python_heavy();
+    for args in [
+        vec!["review", "--base", "main"],
+        vec!["review", "--base", "main", "--limit", "200"],
+        vec!["review", "--base", "main", "--limit", "2"],
+        vec![
+            "review", "--base", "main", "--term", "submit", "--term", "log",
+        ],
+        vec!["review", "--base", "HEAD~1", "--head", "HEAD"],
+        vec!["trace", "Order"],
+        vec!["trace", "total_cents"],
+        vec!["trace", "shop.core.pricing.total_cents"],
+        vec!["trace", "discount", "--head", "main"],
+        vec!["trace", "log"],
+        vec!["trace", "helpers.log"],
+        vec!["trace", "create"],
+        vec!["trace", "pr"],
+        vec!["trace", "route"],
+        vec!["trace", "dumps"],
+        vec![
+            "trace",
+            "x",
+            "--term",
+            "k",
+            "--term",
+            "v",
+            "--term",
+            "format_id",
+        ],
+        vec!["trace", "outside"],
+        vec!["trace", "\u{6e2c}\u{8a66}"],
+        vec!["trace", "check"],
+        vec!["map"],
+    ] {
+        assert_same_output(&fx, &args);
+    }
+    // Working tree and index: an unparsable edit staged, another worktree edit on top.
+    fx.write("shop/web/staged_bad.py", "def broken(:\n    pass\n");
+    fx.git(&["add", "shop/web/staged_bad.py"]);
+    fx.append(
+        "shop/web/helpers.py",
+        "\ndef more():\n    return log('x')\n",
+    );
+    for args in [
+        vec!["review", "--staged"],
+        vec!["review", "--staged", "--term", "log"],
+        vec!["review", "--worktree"],
+        vec!["trace", "log"],
+        vec!["trace", "broken"],
+    ] {
+        assert_same_output(&fx, &args);
+    }
+}
+
+#[test]
+#[ignore = "parity: needs python3; run with --ignored"]
+fn old_and_new_syntax_edges_match_python() {
+    let fx = Fixture::init("syntax");
+    fx.write(
+        "edge.py",
+        "from x import *\nimport a.b as c\nfrom . import (p, q as r)\n\n\
+         type(obj).attr = target()\nvalues = [*star(), *c.deep()]\nprint >>stream, emit()\n\
+         def f[T](x: T = dflt()) -> ret():\n    return x\n\n\
+         match command:\n    case [first, *rest] if guard():\n        handle(rest)\n    case _:\n        other()\n\n\
+         try:\n    risky()\nexcept (Err1, Err2) as exc:\n    recover(exc)\nelse:\n    fine()\nfinally:\n    close()\n\n\
+         with open_a() as a, open_b() as b:\n    both(a, b)\n\n\
+         total = a if cond() else b\nnested = {**spread(), key(): val()}\nwalrus = (n := compute())\n\
+         lam = lambda z=lamdef(), *, k=kwdef(): z\nx = y = chained()\n",
+    );
+    fx.commit("Base");
+    assert_same_output(&fx, &["trace", "target"]);
+    for name in [
+        "star", "deep", "emit", "ret", "dflt", "guard", "handle", "other", "risky", "recover",
+        "fine", "close", "both", "cond", "spread", "key", "val", "compute", "lamdef", "kwdef",
+        "chained", "open_a", "p", "attr", "type",
+    ] {
+        assert_same_output(&fx, &["trace", name]);
+    }
 }
 
 #[test]

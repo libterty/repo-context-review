@@ -2,7 +2,7 @@
 //! snapshot, head, shallow flag, untracked count, base tip, old commit, changed paths, tickets,
 //! project context, security review, areas, entry points, documents, coverage, and for a
 //! review the changed hunks, the scans of both sides and the history of the changed files,
-//! then the search terms with the lines that hold them.
+//! then the search terms with the lines that hold them and the Python calls that mention them.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use std::collections::{HashMap, HashSet};
 
 use crate::blobs::{self, Source};
+use crate::callgraph::{self, Edge, Lang};
 use crate::cli::{self, Command, Inspect, Mode, Scope};
 use crate::context::{self, Entry};
 use crate::git::{Edits, Git, Span};
@@ -239,6 +240,9 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
         report.other_file_hits = Some(Shown::new(found.other, limit));
         report.tests_or_docs = Some(Shown::new(found.tests_or_docs, limit));
         report.changed_file_hits = Some(Shown::new(found.changed, limit));
+        let [first, second] = callgraph::expand(&found.edges, &terms.items);
+        report.call_candidates_hop_1 = Some(shown_edges(&first, limit));
+        report.call_candidates_hop_2 = Some(shown_edges(&second, limit));
     }
     report.terms = Some(terms.items);
     report.coverage = Some(coverage);
@@ -389,25 +393,50 @@ fn seeds_of_side(
         .iter()
         .filter_map(|(path, _)| Some((*path, *ids.get(path.as_bytes())?)));
     let mut stats = Counter::new();
-    blobs::scan(source, present, &mut stats, |path, text, _| {
+    blobs::scan(source, present, &mut stats, |path, text, stats| {
         let spans = regions.get(path.as_bytes()).copied().unwrap_or_default();
-        for name in terms::def_seeds(path.as_bytes(), text, spans) {
+        let tree = tree_seeds(path, text, spans, stats);
+        for name in terms::def_seeds(path.as_bytes(), text, spans, tree) {
             terms.infer(name);
         }
     })?;
     Ok(stats)
 }
 
-/// Lines that hold a term, split by where the file is.
+/// The functions and classes of a file with a call graph that cover a changed line. A file that
+/// cannot be parsed counts as a parse error in `stats` and has none.
+fn tree_seeds(path: &RepoPath, text: &str, regions: &[Span], stats: &mut Counter) -> Vec<String> {
+    let Some(lang) = Lang::of_path(path.as_bytes()) else {
+        return Vec::new();
+    };
+    match callgraph::extract(lang, &path.display(), text) {
+        Ok(found) => callgraph::enclosing(&found.functions, regions),
+        Err(_) => {
+            stats.parse_error(lang.name());
+            Vec::new()
+        }
+    }
+}
+
+/// Lines that hold a term, split by where the file is, and the calls found in every file read.
 struct Found {
     other: Vec<Hit>,
     tests_or_docs: Vec<Hit>,
     changed: Vec<Hit>,
+    edges: Vec<Edge>,
+}
+
+fn shown_edges(hop: &[&Edge], limit: usize) -> Shown<Edge> {
+    Shown {
+        total: hop.len(),
+        items: hop.iter().take(limit).map(|edge| (*edge).clone()).collect(),
+    }
 }
 
 /// Searches up to 5000 files, the ones closest to the change first: the focus, the changed
 /// files, files beside a changed one, tests and documents, then the rest by path. Keeps at most
-/// 3000 hits, one per line, and counts every matching line in `match_lines`.
+/// 3000 hits, one per line, and counts every matching line in `match_lines`. Every Python file
+/// read also yields its calls; one that cannot be parsed counts as a `parse_errors.python`.
 fn search(
     source: &Source<'_>,
     allowed: &[&Entry],
@@ -442,7 +471,14 @@ fn search(
         .take(SEARCHED_FILES)
         .map(|(path, id)| (path, id.as_str()));
     let mut hits: Vec<Hit> = Vec::new();
+    let mut edges: Vec<Edge> = Vec::new();
     blobs::scan(source, files, coverage, |path, text, stats| {
+        if let Some(lang) = Lang::of_path(path.as_bytes()) {
+            match callgraph::extract(lang, &path.display(), text) {
+                Ok(found) => edges.extend(found.edges),
+                Err(_) => stats.parse_error(lang.name()),
+            }
+        }
         if !matcher.has_candidate(text) {
             return;
         }
@@ -464,6 +500,7 @@ fn search(
         other: Vec::new(),
         tests_or_docs: Vec::new(),
         changed: Vec::new(),
+        edges,
     };
     for hit in hits {
         let bytes = hit.0.as_bytes();

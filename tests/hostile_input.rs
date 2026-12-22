@@ -302,3 +302,110 @@ fn windows_device_names_are_never_opened() {
         "ok.py"
     );
 }
+
+// Hostile Python sources. The syntax tree of a file is untrusted input: nesting, size and
+// parse time are bounded, and a file that breaks a bound counts as a parse error instead of
+// stopping the run.
+
+/// Commits `source` as `hostile.py`, searches for a term nothing contains, and returns the
+/// output of the successful run together with how long it took.
+fn trace_hostile_python(source: &[u8]) -> (serde_json::Value, std::time::Duration) {
+    let fx = Fixture::init("hostile");
+    std::fs::write(fx.repo.join("hostile.py"), source).expect("write");
+    fx.commit("Hostile source");
+    let started = std::time::Instant::now();
+    let out = fx.run(&["trace", "nothing_matches_this", "--head", "HEAD"]);
+    let elapsed = started.elapsed();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    let value = serde_json::from_slice(&out.stdout).expect("json");
+    (value, elapsed)
+}
+
+fn assert_one_parse_error(source: &[u8]) {
+    let (value, elapsed) = trace_hostile_python(source);
+    let coverage = &value["coverage"];
+    assert_eq!(coverage["scanned"], 1, "the file must be read: {coverage}");
+    assert_eq!(coverage["parse_errors"]["python"], 1, "{coverage}");
+    // One file may use at most its 2 second parse limit; anything near a minute is a hang.
+    assert!(elapsed < std::time::Duration::from_secs(30), "{elapsed:?}");
+    for hop in ["call_candidates_hop_1", "call_candidates_hop_2"] {
+        assert_eq!(value[hop], serde_json::json!({"total": 0, "items": []}));
+    }
+}
+
+#[test]
+fn ten_thousand_nested_parentheses_are_a_parse_error() {
+    let balanced = format!("x = {}1{}\n", "(".repeat(10_000), ")".repeat(10_000));
+    assert_one_parse_error(balanced.as_bytes());
+    assert_one_parse_error("(".repeat(10_000).as_bytes());
+}
+
+#[test]
+fn two_thousand_nested_conditional_expressions_are_a_parse_error() {
+    let source = format!(
+        "x = {}1{}\n",
+        "1 if a else (".repeat(2_000),
+        ")".repeat(2_000)
+    );
+    assert_one_parse_error(source.as_bytes());
+}
+
+#[test]
+fn a_thousand_nested_if_statements_are_a_parse_error() {
+    // Each level adds a tab, so 1,000 levels are the most that fit in the 512 KiB file limit.
+    let source: String = (0..1_000)
+        .map(|n| format!("{}if x:\n", "\t".repeat(n)))
+        .collect();
+    let source = format!("{source}{}pass\n", "\t".repeat(1_000));
+    assert!(source.len() < 512 * 1024, "{} bytes", source.len());
+    assert_one_parse_error(source.as_bytes());
+}
+
+#[test]
+fn a_file_of_512_kib_of_open_parentheses_is_a_parse_error() {
+    assert_one_parse_error("(".repeat(512 * 1024).as_bytes());
+}
+
+#[test]
+fn random_bytes_in_a_python_file_are_a_parse_error() {
+    // A fixed pseudo-random sequence without NUL, which would make the file binary instead.
+    let mut state: u32 = 0x1234_5678;
+    let bytes: Vec<u8> = (0..100_000)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let byte = state.to_be_bytes()[0];
+            if byte == 0 { 1 } else { byte }
+        })
+        .collect();
+    assert_one_parse_error(&bytes);
+}
+
+#[test]
+fn a_hostile_file_does_not_hide_the_calls_of_its_neighbours() {
+    let fx = Fixture::init("hostile");
+    std::fs::write(fx.repo.join("a_bad.py"), "(".repeat(10_000)).expect("write");
+    fx.write("z_good.py", "def run():\n    target()\n");
+    fx.commit("One bad file, one good");
+    let value = fx.call(&["trace", "target", "--head", "HEAD"]);
+    assert_eq!(value["coverage"]["parse_errors"]["python"], 1);
+    assert_eq!(
+        value["call_candidates_hop_1"],
+        serde_json::json!({"total": 1, "items": [["z_good.run", "target", "z_good.py", 2]]})
+    );
+}
+
+#[test]
+fn a_bad_file_on_either_side_of_a_review_is_counted_on_that_side_only() {
+    let fx = Fixture::init("hostile");
+    fx.write("service.py", "def f():\n    pass\n");
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write("service.py", &"(".repeat(5_000));
+    fx.commit("Break it");
+    let value = fx.call(&["review", "--base", "main"]);
+    assert!(value["before_scan"].get("parse_errors").is_none());
+    assert_eq!(value["after_scan"]["parse_errors"]["python"], 1);
+    assert_eq!(value["coverage"]["parse_errors"]["python"], 1);
+}

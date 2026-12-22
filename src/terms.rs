@@ -141,13 +141,14 @@ fn unique(names: Vec<String>) -> Vec<String> {
 }
 
 /// Names from declarations in the changed `regions` (1-based line ranges, in the order git
-/// listed them) of `source`: for a file that is not Python, the nearest declaration above each
-/// of the first 32 regions, then every declaration inside the first 300 regions. Functions and
-/// classes that enclose a changed line of a Python file come from its syntax tree, which a
-/// later phase adds. Positions beyond the file are clamped.
-pub fn def_seeds(path: &[u8], source: &str, regions: &[Span]) -> Vec<String> {
+/// listed them) of `source`: first `tree` (the functions and classes that enclose a changed
+/// line, from the syntax tree), then for a file that is not Python the nearest declaration
+/// above each of the first 32 regions, then every declaration inside the first 300 regions. The
+/// names from the tree count toward the cap of 100 names. Positions beyond the file are
+/// clamped.
+pub fn def_seeds(path: &[u8], source: &str, regions: &[Span], tree: Vec<String>) -> Vec<String> {
     let lines: Vec<&str> = lines(source).collect();
-    let mut found: Vec<String> = Vec::new();
+    let mut found: Vec<String> = tree;
     if !path.ends_with(b".py") {
         for &(first, _) in regions.iter().take(LOOK_BACK_REGIONS) {
             let end = position(first).saturating_sub(1).min(lines.len());
@@ -371,7 +372,7 @@ mod tests {
     }
 
     fn names(path: &str, source: &str, regions: &[Span]) -> Vec<String> {
-        def_seeds(path.as_bytes(), source, regions)
+        def_seeds(path.as_bytes(), source, regions, Vec::new())
     }
 
     #[test]
@@ -448,11 +449,28 @@ mod tests {
 
     #[test]
     fn python_files_only_read_the_changed_lines_themselves() {
-        // The surrounding `def` is found through the syntax tree in a later phase.
+        // The surrounding `def` comes from the syntax tree, which the caller passes in.
         let source = "def outer():\n    work()\n";
         assert_eq!(names("a.py", source, &[(2, 2)]), Vec::<String>::new());
         assert_eq!(names("a.py", source, &[(1, 2)]), ["outer"]);
         assert_eq!(names("a.PY", source, &[(2, 2)]), ["outer"]);
+    }
+
+    #[test]
+    fn names_from_the_syntax_tree_come_first_and_count_toward_the_cap() {
+        let tree: Vec<String> = (0..100).map(|i| format!("f{i}")).collect();
+        let got = def_seeds(b"a.py", "let a\nlet b\n", &[(1, 2)], tree.clone());
+        // 100 names are already found, so the first declaration line ends the reading.
+        assert_eq!(got.len(), 101);
+        assert_eq!(got.get(..100), Some(tree.as_slice()));
+        assert_eq!(got.last().map(String::as_str), Some("a"));
+        let few = def_seeds(
+            b"a.py",
+            "def x():\n    pass\n",
+            &[(1, 1)],
+            vec!["x".to_owned()],
+        );
+        assert_eq!(few, ["x"]);
     }
 
     #[test]
