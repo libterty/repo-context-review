@@ -4,3 +4,6 @@
 
 # Rust
 target/
+
+# Local-only review profiles for private repositories: never committed, never embedded
+references/projects/secrets/

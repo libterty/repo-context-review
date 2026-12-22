@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
+/// Local-only profiles: ignored by git, absent in CI, so no test may depend on them.
+const PRIVATE_PROFILES: &str = "references/projects/secrets";
+
 /// Spelled in pieces so that a grep for the retired names finds only the historical plan.
 const RETIRED: [&str; 5] = [
     concat!("repo_context", ".py"),
@@ -32,6 +35,9 @@ fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
         .collect();
     entries.sort();
     for path in entries {
+        if path == Path::new(ROOT).join(PRIVATE_PROFILES) {
+            continue;
+        }
         if path.is_dir() {
             files_under(&path, out);
         } else {
