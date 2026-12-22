@@ -28,12 +28,15 @@ fn help_prints_usage_and_exits_zero() {
 }
 
 #[test]
-fn unimplemented_command_exits_2_with_message() {
-    let out = run(&["map"]);
+fn install_is_not_implemented_in_this_build() {
+    let out = run(&["install", "user"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     let stderr = String::from_utf8(out.stderr).expect("utf8");
-    assert!(stderr.contains("not implemented"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("not implemented in this build"),
+        "stderr: {stderr}"
+    );
 }
 
 #[test]
@@ -42,6 +45,9 @@ fn no_arguments_exits_2() {
 }
 
 #[test]
-fn version_flag_with_extra_arguments_is_not_implemented() {
-    assert_eq!(run(&["--version", "map"]).status.code(), Some(2));
+fn version_flag_wins_over_other_arguments() {
+    let out = run(&["--version", "map"]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).expect("utf8");
+    assert_eq!(stdout.trim_end(), "repo-context-review 0.0.0");
 }

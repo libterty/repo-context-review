@@ -7,10 +7,12 @@ SHELL := bash
 PYTHON ?= python3
 # Keep in sync with RUFF_VERSION in .github/workflows/ci.yml.
 RUFF_VERSION := 0.17.8
+# The parity tests need Python 3.13+ (older urlsplit accepts ports like "+1"); prefer python3.13 when present.
+PARITY_PYTHON ?= $(or $(shell command -v python3.13 2>/dev/null),python3)
 # Use the pinned version through uvx when uv is installed; otherwise use ruff from PATH.
 RUFF ?= $(if $(shell command -v uvx 2>/dev/null),uvx ruff@$(RUFF_VERSION),ruff)
 
-.PHONY: help check test lint rust-test rust-lint rust-deny
+.PHONY: help check test lint rust-test rust-lint rust-deny rust-parity
 
 help:
 	@echo "make check   run every check below (CI runs the same ones)"
@@ -19,6 +21,7 @@ help:
 	@echo "make rust-test  cargo test --locked"
 	@echo "make rust-lint  cargo fmt --check and clippy with warnings denied"
 	@echo "make rust-deny  cargo deny check (advisories, licenses, bans, sources)"
+	@echo "make rust-parity  compare the Rust binary with scripts/repo_context.py (cargo test -- --ignored)"
 
 # CI job: test (Python 3.9, 3.13, 3.14)
 test:
@@ -41,5 +44,9 @@ rust-lint:
 rust-deny:
 	cargo deny check
 
+# CI job: rust-parity (needs git and Python 3.13+)
+rust-parity:
+	PARITY_PYTHON=$(PARITY_PYTHON) cargo test --locked -- --ignored
+
 # Add each new check here and as a CI job listed in ci-ok's needs.
-check: test lint rust-test rust-lint rust-deny
+check: test lint rust-test rust-lint rust-deny rust-parity

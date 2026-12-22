@@ -1,0 +1,384 @@
+//! Argument parsing and cross-validation. The checks and their order follow `main()` in
+//! scripts/repo_context.py, and so do the messages, except for errors clap raises itself.
+
+use std::ffi::OsString;
+
+use clap::{CommandFactory, Parser, ValueEnum};
+
+use crate::tickets;
+
+pub const PROGRAM: &str = "repo-context-review";
+pub const TERM_LENGTH: usize = 200;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Mode {
+    Map,
+    Trace,
+    Review,
+    Install,
+}
+
+/// Inspect a Git snapshot locally, or install the command adapters.
+#[derive(Debug, Parser)]
+#[command(name = PROGRAM, version, args_override_self = true)]
+pub struct Cli {
+    #[arg(value_enum)]
+    mode: Mode,
+    /// Symbol or event for `trace`; `user` or `project` for `install`.
+    name: Option<String>,
+    /// Review the commits since the merge base with REF.
+    #[arg(long, value_name = "REF", conflicts_with_all = ["staged", "worktree"])]
+    base: Option<OsString>,
+    /// Review the index against HEAD.
+    #[arg(long, conflicts_with = "worktree")]
+    staged: bool,
+    /// Review tracked files in the working tree against HEAD.
+    #[arg(long)]
+    worktree: bool,
+    /// Commit to inspect (default HEAD).
+    #[arg(long, value_name = "REF")]
+    head: Option<OsString>,
+    /// Extra search term; repeatable.
+    #[arg(long, value_name = "TERM")]
+    term: Vec<String>,
+    /// Ticket URL to read in a browser during review; repeatable.
+    #[arg(long, value_name = "URL")]
+    ticket: Vec<String>,
+    /// Directory to list first.
+    #[arg(long, default_value = "")]
+    focus: String,
+    /// Items per list.
+    #[arg(
+        long,
+        default_value_t = 24,
+        value_name = "1..200",
+        value_parser = clap::value_parser!(u16).range(1..=200)
+    )]
+    limit: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    User,
+    Project,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// `map` and `trace`: the working tree, or `--head` when given.
+    Default,
+    Base(OsString),
+    Staged,
+    Worktree,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Inspect {
+    pub mode: Mode,
+    pub scope: Scope,
+    pub head: Option<OsString>,
+    /// Validated, deduplicated ticket URLs; `None` when `--ticket` was not given.
+    pub tickets: Option<Vec<String>>,
+    pub limit: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Install(Target),
+    Inspect(Inspect),
+}
+
+/// What to print and how to exit instead of running a command.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Exit {
+    pub code: u8,
+    /// `true` for stdout (help, version), `false` for stderr.
+    pub stdout: bool,
+    pub text: String,
+}
+
+impl Exit {
+    /// A usage error: exit 2, usage line, then `repo-context-review: error: MESSAGE`.
+    fn usage(message: &str) -> Exit {
+        let usage = Cli::command().render_usage().to_string();
+        Exit {
+            code: 2,
+            stdout: false,
+            text: format!("{usage}\n{PROGRAM}: error: {message}\n"),
+        }
+    }
+}
+
+pub fn parse<I, T>(args: I) -> Result<Command, Exit>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match Cli::try_parse_from(args) {
+        Ok(cli) => cli.validate().map_err(|message| Exit::usage(&message)),
+        Err(err) if !err.use_stderr() => Err(Exit {
+            code: 0,
+            stdout: true,
+            text: err.to_string(),
+        }),
+        Err(err) => {
+            let rendered = err.to_string();
+            let first = rendered.lines().next().unwrap_or("");
+            Err(Exit::usage(first.strip_prefix("error: ").unwrap_or(first)))
+        }
+    }
+}
+
+fn non_empty(value: Option<OsString>) -> Option<OsString> {
+    value.filter(|v| !v.is_empty())
+}
+
+impl Cli {
+    /// Cross-validation that clap cannot express. The error is a usage message.
+    fn validate(self) -> Result<Command, String> {
+        let base = non_empty(self.base);
+        let head = non_empty(self.head);
+        let name = self.name.filter(|n| !n.is_empty());
+        if self.mode == Mode::Install {
+            if base.is_some()
+                || head.is_some()
+                || self.staged
+                || self.worktree
+                || !self.term.is_empty()
+                || !self.focus.is_empty()
+                || !self.ticket.is_empty()
+            {
+                return Err("Do not combine install with inspection arguments.".to_owned());
+            }
+            return match name.as_deref() {
+                Some("user") => Ok(Command::Install(Target::User)),
+                Some("project") => Ok(Command::Install(Target::Project)),
+                _ => Err("install user | install project".to_owned()),
+            };
+        }
+        let review = self.mode == Mode::Review;
+        if (self.mode == Mode::Trace) != name.is_some() {
+            return Err("trace needs a name. map and review take no name.".to_owned());
+        }
+        if (self.staged || self.worktree) && head.is_some() {
+            return Err("Do not mix a mutable snapshot and --head.".to_owned());
+        }
+        if review != (base.is_some() || self.staged || self.worktree) {
+            return Err(
+                "review requires exactly one of --base REF, --staged, --worktree.".to_owned(),
+            );
+        }
+        if !self.ticket.is_empty() && !review {
+            return Err("--ticket applies only to review.".to_owned());
+        }
+        // Only words the user typed are limited here; inferred words are handled when searching.
+        let too_long = name
+            .iter()
+            .chain(self.term.iter())
+            .any(|word| word.chars().count() > TERM_LENGTH);
+        if too_long {
+            return Err(format!(
+                "Search terms must be {TERM_LENGTH} characters or fewer."
+            ));
+        }
+        let tickets = if self.ticket.is_empty() {
+            None
+        } else {
+            Some(tickets::validate(&self.ticket)?)
+        };
+        let scope = match base {
+            Some(base) => Scope::Base(base),
+            None if self.staged => Scope::Staged,
+            None if self.worktree => Scope::Worktree,
+            None => Scope::Default,
+        };
+        Ok(Command::Inspect(Inspect {
+            mode: self.mode,
+            scope,
+            head,
+            tickets,
+            limit: usize::from(self.limit),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_args(args: &[&str]) -> Result<Command, Exit> {
+        parse(std::iter::once(PROGRAM).chain(args.iter().copied()))
+    }
+
+    fn inspect(args: &[&str]) -> Inspect {
+        match parse_args(args) {
+            Ok(Command::Inspect(inspect)) => inspect,
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+
+    fn usage_message(args: &[&str]) -> String {
+        match parse_args(args) {
+            Err(Exit {
+                code: 2,
+                stdout: false,
+                text,
+            }) => text,
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn map_defaults() {
+        let got = inspect(&["map"]);
+        assert_eq!(got.mode, Mode::Map);
+        assert_eq!(got.scope, Scope::Default);
+        assert_eq!((got.head, got.tickets, got.limit), (None, None, 24));
+    }
+
+    #[test]
+    fn review_scopes() {
+        assert_eq!(inspect(&["review", "--staged"]).scope, Scope::Staged);
+        assert_eq!(inspect(&["review", "--worktree"]).scope, Scope::Worktree);
+        assert_eq!(
+            inspect(&["review", "--base", "main", "--head", "f"]).scope,
+            Scope::Base("main".into())
+        );
+        assert_eq!(
+            inspect(&["review", "--base", "main", "--head", "f"]).head,
+            Some("f".into())
+        );
+    }
+
+    #[test]
+    fn empty_head_means_head_and_empty_name_means_none() {
+        assert_eq!(inspect(&["map", "--head", ""]).head, None);
+        assert!(usage_message(&["trace", ""]).contains("trace needs a name"));
+    }
+
+    #[test]
+    fn install_targets() {
+        assert_eq!(
+            parse_args(&["install", "user"]),
+            Ok(Command::Install(Target::User))
+        );
+        assert_eq!(
+            parse_args(&["install", "project"]),
+            Ok(Command::Install(Target::Project))
+        );
+    }
+
+    #[test]
+    fn tickets_are_validated_and_deduplicated() {
+        let got = inspect(&[
+            "review",
+            "--base",
+            "HEAD",
+            "--ticket",
+            "https://h/1",
+            "--ticket",
+            "https://h/1",
+        ]);
+        assert_eq!(got.tickets, Some(vec!["https://h/1".to_owned()]));
+        assert!(
+            usage_message(&["review", "--base", "HEAD", "--ticket", "ftp://h"])
+                .contains("Invalid --ticket #1: only http and https URLs are allowed.")
+        );
+    }
+
+    #[test]
+    fn usage_errors_print_usage_then_the_message() {
+        let text = usage_message(&["review"]);
+        let mut lines = text.lines().filter(|l| !l.is_empty());
+        assert!(
+            lines.next().is_some_and(|l| l.starts_with("Usage:")),
+            "{text}"
+        );
+        assert_eq!(
+            text.lines().last(),
+            Some(
+                "repo-context-review: error: review requires exactly one of --base REF, --staged, --worktree."
+            )
+        );
+    }
+
+    #[test]
+    fn clap_errors_become_usage_errors() {
+        for args in [
+            &["--bogus"][..],
+            &["map", "--limit", "0"],
+            &["map", "--limit", "201"],
+            &["map", "--limit", "x"],
+            &["review", "--wor"],
+            &["review", "--staged", "--worktree"],
+            &["nonsense"],
+            &[],
+        ] {
+            let text = usage_message(args);
+            assert!(
+                text.contains("repo-context-review: error: "),
+                "{args:?}: {text}"
+            );
+            assert!(!text.contains("For more information"), "{args:?}: {text}");
+        }
+    }
+
+    #[test]
+    fn help_and_version_exit_zero_on_stdout() {
+        match parse_args(&["--version"]) {
+            Err(Exit {
+                code: 0,
+                stdout: true,
+                text,
+            }) => assert_eq!(text.trim_end(), "repo-context-review 0.0.0"),
+            other => panic!("{other:?}"),
+        }
+        match parse_args(&["--help"]) {
+            Err(Exit {
+                code: 0,
+                stdout: true,
+                text,
+            }) => assert!(text.contains("Usage:"), "{text}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_last_repeat_of_a_single_value_option_wins() {
+        assert_eq!(
+            inspect(&["map", "--head", "a", "--head", "b"]).head,
+            Some("b".into())
+        );
+        assert_eq!(inspect(&["map", "--limit", "5", "--limit", "7"]).limit, 7);
+    }
+
+    #[test]
+    fn length_limit_is_in_characters() {
+        let ok = "測".repeat(TERM_LENGTH);
+        assert!(parse_args(&["trace", &ok]).is_ok());
+        let long = "測".repeat(TERM_LENGTH + 1);
+        assert!(
+            usage_message(&["trace", &long])
+                .contains("Search terms must be 200 characters or fewer.")
+        );
+        assert!(usage_message(&["map", "--term", &long]).contains("Search terms must be 200"));
+    }
+
+    #[test]
+    fn validation_order_matches_python() {
+        // name check, then snapshot mix, then scope, then ticket placement, then lengths, then tickets.
+        assert!(
+            usage_message(&["map", "x", "--staged", "--head", "a"]).contains("trace needs a name")
+        );
+        assert!(usage_message(&["review", "--staged", "--head", "a"]).contains("Do not mix"));
+        assert!(
+            usage_message(&["map", "--ticket", "ftp://x"])
+                .contains("--ticket applies only to review.")
+        );
+        let long = "a".repeat(201);
+        assert!(
+            usage_message(&["review", "--staged", "--term", &long, "--ticket", "ftp://x"])
+                .contains("Search terms")
+        );
+    }
+}
