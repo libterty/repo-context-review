@@ -23,16 +23,85 @@ fn import_alias() {
     assert!(items.contains(&edge), "{items:?}");
     // The edge is an array of caller, callee, path and an integer line.
     assert!(edge[3].is_u64());
+    // Not what the Python helper prints: `analytics.report.report` calls its own module's
+    // `payable_cents`, and the test comes after the code.
     assert_eq!(
         review["call_candidates_hop_1"],
-        json!({"total": 5, "items": [
+        json!({"total": 4, "items": [
             ["orders.pricing.payable_cents", "round", "orders/pricing.py", 2],
             ["orders.pricing.payable_cents", "sum", "orders/pricing.py", 2],
             ["orders.checkout.checkout", "orders.pricing.payable_cents", "orders/checkout.py", 4],
             ["tests.test_order.test_empty", "orders.pricing.payable_cents", "tests/test_order.py", 4],
-            ["analytics.report.report", "payable_cents", "analytics/report.py", 5],
         ]})
     );
+}
+
+#[test]
+fn a_same_named_function_in_another_module_is_not_in_hop_one() {
+    let fx = Fixture::payment();
+    fx.write(
+        "analytics/summary.py",
+        "from analytics import report\n\ndef summary(total):\n    return report.payable_cents(total)\n",
+    );
+    fx.commit("Summarize");
+    fx.git(&["tag", "summarized"]);
+    fx.write(
+        "orders/pricing.py",
+        "def payable_cents(items):\n    return round(sum(items) / 100, 3)\n",
+    );
+    fx.commit("Round to three places");
+    let review = fx.call(&["review", "--base", "summarized"]);
+    let items = review["call_candidates_hop_1"]["items"]
+        .as_array()
+        .expect("items");
+    // Both call `analytics.report.payable_cents`, by its plain name and through the module.
+    assert!(
+        !items
+            .iter()
+            .any(|e| e[2] == "analytics/report.py" || e[2] == "analytics/summary.py"),
+        "{items:?}"
+    );
+    // A term you give matches every function of that name.
+    let trace = fx.call(&["trace", "payable_cents"]);
+    let traced = trace["call_candidates_hop_1"]["items"]
+        .as_array()
+        .expect("items");
+    let edge = json!([
+        "analytics.report.report",
+        "payable_cents",
+        "analytics/report.py",
+        5
+    ]);
+    assert!(traced.contains(&edge), "{traced:?}");
+}
+
+#[test]
+fn production_calls_come_before_test_calls() {
+    let fx = Fixture::init("order");
+    fx.write("orders/pricing.py", "def due(c):\n    return c\n");
+    // Read after the test file: it is neither changed nor next to a changed file.
+    fx.write(
+        "web/views.py",
+        "from orders.pricing import due\n\ndef view(c):\n    return due(c)\n",
+    );
+    fx.write(
+        "tests/test_pricing.py",
+        "from orders.pricing import due\n\ndef test_due():\n    assert due(1) == 100\n",
+    );
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write("orders/pricing.py", "def due(c):\n    return c * 100\n");
+    fx.commit("Change");
+    let review = fx.call(&["review", "--base", "main"]);
+    let hop = &review["call_candidates_hop_1"];
+    let paths: Vec<&str> = hop["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| e[2].as_str().expect("path"))
+        .collect();
+    assert_eq!(paths, ["web/views.py", "tests/test_pricing.py"], "{hop}");
+    assert_eq!(hop["total"], 2);
 }
 
 #[test]
@@ -58,12 +127,13 @@ fn trace_matches_the_callee_or_the_caller_in_hop_one_and_only_the_callee_in_hop_
             ["orders.checkout.checkout", "gateway.charge", "orders/checkout.py", 5],
         ]})
     );
-    // Hop one names `submit`, `checkout`, `payable_cents`, `charge`, `api`, `pricing`...
+    // Hop one names `orders.api.submit`, `orders.pricing.payable_cents` and `charge`. Not what
+    // the Python helper prints: `analytics.report.report` calls its own module's
+    // `payable_cents`, so it is not in hop two.
     assert_eq!(
         trace["call_candidates_hop_2"],
-        json!({"total": 2, "items": [
+        json!({"total": 1, "items": [
             ["tests.test_order.test_empty", "orders.pricing.payable_cents", "tests/test_order.py", 4],
-            ["analytics.report.report", "payable_cents", "analytics/report.py", 5],
         ]})
     );
 }

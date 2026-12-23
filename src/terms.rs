@@ -193,21 +193,34 @@ pub struct Terms {
     pub omitted: usize,
     /// Different inferred terms that were too long to search for.
     pub long_skipped: usize,
+    /// Full paths of the changed definitions whose name is an inferred term that is kept and
+    /// that the user did not give. Sorted, without repeats.
+    pub definitions: Vec<String>,
 }
 
 /// Collects terms in order: the ones the user gave, then the ones inferred from the diff.
 pub struct TermBuilder {
     terms: Vec<String>,
+    /// How many of `terms` the user gave.
+    user: usize,
     long: HashSet<String>,
+    definitions: Vec<String>,
 }
 
 impl TermBuilder {
     /// `user` terms were checked against the length limit when the arguments were parsed.
     pub fn new(user: Vec<String>) -> Self {
         TermBuilder {
+            user: user.len(),
             terms: user,
             long: HashSet::new(),
+            definitions: Vec::new(),
         }
+    }
+
+    /// Adds the full path of a function or class that covers a changed line.
+    pub fn define(&mut self, path: String) {
+        self.definitions.push(path);
     }
 
     /// Adds a term taken from the diff. One longer than the limit is no useful search term
@@ -229,18 +242,37 @@ impl TermBuilder {
 
     /// Drops blanks and repeats, keeps the first 32 in order.
     pub fn finish(self) -> Terms {
+        let given: HashSet<&str> = self
+            .terms
+            .iter()
+            .take(self.user)
+            .map(String::as_str)
+            .collect();
         let mut seen = HashSet::new();
         let mut items: Vec<String> = self
             .terms
-            .into_iter()
-            .filter(|term| !term.is_empty() && seen.insert(term.clone()))
+            .iter()
+            .filter(|term| !term.is_empty() && seen.insert(term.as_str()))
+            .cloned()
             .collect();
         let omitted = items.len().saturating_sub(MAX_TERMS);
         items.truncate(MAX_TERMS);
+        let kept: HashSet<&str> = items.iter().map(String::as_str).collect();
+        let mut definitions: Vec<String> = self
+            .definitions
+            .into_iter()
+            .filter(|path| {
+                let name = crate::callgraph::last_segment(path);
+                kept.contains(name) && !given.contains(name)
+            })
+            .collect();
+        definitions.sort_unstable();
+        definitions.dedup();
         Terms {
             items,
             omitted,
             long_skipped: self.long.len(),
+            definitions,
         }
     }
 }
@@ -625,5 +657,24 @@ mod tests {
         assert_eq!(got.items.len(), 32);
         assert_eq!(got.items.last().map(String::as_str), Some("s31"));
         assert_eq!((got.omitted, got.long_skipped), (1, 5));
+    }
+
+    #[test]
+    fn a_changed_definition_counts_when_its_name_is_an_inferred_term() {
+        let mut builder = TermBuilder::new(vec!["run".to_owned()]);
+        builder.infer("run".to_owned());
+        builder.define("crate.git.run".to_owned());
+        builder.infer("pay".to_owned());
+        builder.define("orders.pricing.pay".to_owned());
+        builder.define("orders.pricing.pay".to_owned());
+        for i in 0..30 {
+            builder.infer(format!("t{i}"));
+        }
+        builder.infer("late".to_owned());
+        builder.define("m.late".to_owned());
+        let got = builder.finish();
+        assert_eq!(got.items.len(), 32);
+        // `run` is a term you gave, and `late` is beyond the first 32.
+        assert_eq!(got.definitions, ["orders.pricing.pay"]);
     }
 }

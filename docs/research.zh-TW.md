@@ -107,6 +107,8 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 `prior_reverts_for_changed_paths` 只讀本機 `git log`，查的路徑跟 `prior_commits_for_changed_paths` 相同：刪除的檔案和改名前後的兩個名稱都會在 `old` 查，但不會再往前追改名。訊息裡有完整單字 `revert`、`rollback`、`incident`、`hotfix` 或 `This reverts commit`（不分大小寫）才算符合，所以 `hotfixes`、`reverted`、`001_rollback_users` 不會命中，`hotfix/cart` 分支名稱或 `rollback.sql` 檔名則會。命中只是線索，不是 finding，每個提交都要讀過。shallow clone（`shallow` 為 true）只會查到本機有的提交。
 
+`call_candidates_hop_1` 列出被呼叫者或呼叫者符合搜尋詞的呼叫；`call_candidates_hop_2` 列出被呼叫者符合 hop 1 前 200 筆 edge 裡名稱的呼叫。搜尋詞如果是變更到的函式或類別名稱，就用完整路徑比對，例如 `crate.git.Git.run`、`orders.pricing.payable_cents`，所以別的 module 裡同名的函式不會列出。只有名稱、沒有路徑的被呼叫者，會從呼叫者所在的範圍往外找定義。對不到已讀檔案裡任何函式或類別的名稱，例如對變數呼叫的方法（`cart.total`）或呼叫其他套件，才退回只比對最後一段。輸出不會標示哪幾筆是這樣比對到的。用 `--term` 或 `trace` 給的搜尋詞，以及其他搜尋詞，都只比對最後一段。hop 2 用同樣的方式比對 hop 1 找到的名稱。每份清單先列正式程式的呼叫，再列測試和 fixture 的呼叫（測試路徑、`fixtures`、`__fixtures__`、`__mocks__`、`testdata` 目錄，或 `tests`、`test` module 裡的呼叫者）。`total` 兩者都算。
+
 `project_context` 包含 `languages`（`{name: string, files: integer, example: string}` 的清單）、`manifests`（路徑清單）、`signals`（物件清單，含字串 `kind`、`name`、`path`、`evidence`，以及選擇性的整數 `line`）和 `coverage`（計數器）。`security_review` 包含 `status`（string）、`checks`（字串清單）、`dependency_changes` 和 `deployment_changes`（路徑清單）。`tickets` 包含 `status`、`source`（string）、`checks`（字串清單）和 `items`（票證網址）。
 
 ### 形狀

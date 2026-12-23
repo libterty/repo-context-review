@@ -408,6 +408,7 @@ impl<'s> Walker<'s> {
                     .unwrap_or_default();
                 self.functions.push(FunctionSpan {
                     name,
+                    qualified: self.caller(),
                     start: node.start_position().row + 1,
                     end: node.end_position().row + 1,
                 });

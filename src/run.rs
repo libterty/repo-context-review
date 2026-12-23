@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use std::collections::{HashMap, HashSet};
 
 use crate::blobs::{self, Source};
-use crate::callgraph::{self, Edge, Lang};
+use crate::callgraph::{self, Definitions, Edge, FunctionSpan, Lang};
 use crate::cli::{self, Command, Inspect, Mode, Plan, Scope};
 use crate::context::{self, Entry};
 use crate::git::{Edits, Git, Revert, Span};
@@ -259,7 +259,11 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
         report.other_file_hits = Some(Shown::new(found.other, limit));
         report.tests_or_docs = Some(Shown::new(found.tests_or_docs, limit));
         report.changed_file_hits = Some(Shown::new(found.changed, limit));
-        let [first, second] = callgraph::expand(&found.edges, &terms.items);
+        let defs = Definitions {
+            changed: terms.definitions.iter().cloned().collect(),
+            all: found.defined,
+        };
+        let [first, second] = callgraph::expand(&found.edges, &terms.items, &defs);
         report.call_candidates_hop_1 = Some(shown_edges(&first, limit));
         report.call_candidates_hop_2 = Some(shown_edges(&second, limit));
     }
@@ -427,7 +431,11 @@ fn seeds_of_side(
     blobs::scan(source, present, &mut stats, |path, text, stats| {
         let spans = regions.get(path.as_bytes()).copied().unwrap_or_default();
         let tree = tree_seeds(path, text, spans, stats);
-        for name in terms::def_seeds(path.as_bytes(), text, spans, tree) {
+        let names = tree.iter().map(|span| span.name.clone()).collect();
+        for span in tree {
+            terms.define(span.qualified);
+        }
+        for name in terms::def_seeds(path.as_bytes(), text, spans, names) {
             terms.infer(name);
         }
     })?;
@@ -436,12 +444,20 @@ fn seeds_of_side(
 
 /// The functions and classes of a file with a call graph that cover a changed line. A file that
 /// cannot be parsed counts as a parse error in `stats` and has none.
-fn tree_seeds(path: &RepoPath, text: &str, regions: &[Span], stats: &mut Counter) -> Vec<String> {
+fn tree_seeds(
+    path: &RepoPath,
+    text: &str,
+    regions: &[Span],
+    stats: &mut Counter,
+) -> Vec<FunctionSpan> {
     let Some(lang) = Lang::of_path(path.as_bytes()) else {
         return Vec::new();
     };
     match callgraph::extract(lang, &path.display(), text) {
-        Ok(found) => callgraph::enclosing(&found.functions, regions),
+        Ok(found) => callgraph::enclosing(&found.functions, regions)
+            .into_iter()
+            .cloned()
+            .collect(),
         Err(_) => {
             stats.parse_error(lang.name());
             Vec::new()
@@ -455,6 +471,8 @@ struct Found {
     tests_or_docs: Vec<Hit>,
     changed: Vec<Hit>,
     edges: Vec<Edge>,
+    /// The full path of every function and class in the files read.
+    defined: HashSet<String>,
 }
 
 fn shown_edges(hop: &[&Edge], limit: usize) -> Shown<Edge> {
@@ -503,10 +521,14 @@ fn search(
         .map(|(path, id)| (path, id.as_str()));
     let mut hits: Vec<Hit> = Vec::new();
     let mut edges: Vec<Edge> = Vec::new();
+    let mut defined: HashSet<String> = HashSet::new();
     blobs::scan(source, files, coverage, |path, text, stats| {
         if let Some(lang) = Lang::of_path(path.as_bytes()) {
             match callgraph::extract(lang, &path.display(), text) {
-                Ok(found) => edges.extend(found.edges),
+                Ok(found) => {
+                    edges.extend(found.edges);
+                    defined.extend(found.functions.into_iter().map(|f| f.qualified));
+                }
                 Err(_) => stats.parse_error(lang.name()),
             }
         }
@@ -532,6 +554,7 @@ fn search(
         tests_or_docs: Vec::new(),
         changed: Vec::new(),
         edges,
+        defined,
     };
     for hit in hits {
         let bytes = hit.0.as_bytes();
