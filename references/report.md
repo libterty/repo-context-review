@@ -1,0 +1,216 @@
+# Shape the report: diagram, confidence and impact
+
+Every map, trace and review report carries a diagram. A review also opens with a Confidence Score and an impact line, and labels each finding `P0`, `P1` or `P2`. All three summarize evidence you already gathered. They never add certainty the evidence does not have. The CLI produces none of them: write them from the verified file:line evidence and the JSON counters.
+
+## Report order
+
+| Mode | Order |
+|---|---|
+| `map` | Revision, diagram, entry points, module responsibilities, external boundaries, invariants, evidence |
+| `trace` | Impact, diagram, verified path, unknown boundaries |
+| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, coverage line, then draft comments |
+
+A review of an empty diff has no score, impact line or diagram. Say the diff is empty.
+
+## Diagram
+
+Use Mermaid in a fenced `mermaid` block. GitHub, most IDE previews and PR comments render it.
+
+| Mode | Diagram | Content |
+|---|---|---|
+| `map` | `flowchart LR` | Entry points, then main modules, then data stores and external services. Nodes are modules or directories. Edges are verified calls or data flow. Put external systems in a `subgraph` |
+| `trace` | `sequenceDiagram` | From the real entry point to the first observable effect, one step per verified file:line. Mark asynchronous hops, events and queues |
+| `review` | `flowchart` for control flow or business logic, `sequenceDiagram` across services or APIs, `erDiagram` for schema changes | The flow after the change. Mark changed nodes and nodes with a finding |
+
+Rules:
+
+- Every node maps to a file:line in the report. Put the location in the label: `B["checkout.py:41 charge()"]`.
+- Draw an unverified edge dashed and label it `?`: `A -.->|?| B` in a flowchart. In a sequence diagram use a dashed arrow with a label starting `?`, such as `A-->>B: ? report reads total`. Never draw a call candidate or a text hit as a solid edge until you have checked it.
+- Mark changed nodes and nodes with a finding in the node text, such as `B["billing.py:7 changed"]` or `C["checkout.py:41 P1"]`, so the diagram reads without color. A `classDef` style may add color on top. In a sequence diagram add `Note over X: changed` or `Note over X: P1`.
+- In a flowchart label asynchronous edges `async`. In a sequence diagram use `-)` for a fire-and-forget message.
+- Keep it small: about 12 nodes at most. Draw the path the report is about, not the whole system. Split a larger map into one diagram per flow.
+- Quote flowchart labels that contain parentheses, brackets, colons or non-ASCII text. Do not use HTML or click links.
+- Skip the diagram in a review only when the change is documentation, formatting or a single constant with no consumers to draw. Write one line instead: `No diagram: the change is too small to draw.` Never omit it silently.
+
+## Finding severity
+
+Order findings by these labels, highest first. Only supported regressions introduced or worsened by the change get a label. Open questions stay unlabeled and name the missing evidence.
+
+| Label | Meaning | Examples |
+|---|---|---|
+| `P0` | Must fix before merge | Security control bypass, data loss or corruption, crash on a main path, wrong money movement |
+| `P1` | Should fix | Wrong behavior, broken consumer, unhandled edge case on a reachable path |
+| `P2` | Consider | Quality or maintainability issue with no wrong behavior today |
+
+For a security finding, follow [the security checklist](security.md): the label is your assessment of this change's impact, separate from any advisory or scanner severity you cite.
+
+## Impact
+
+One line under the score: `**[High impact]**`, `**[Medium impact]**` or `**[Low impact]**`, then one sentence on what changed, who is affected and whether it can merge. The level reflects what the change touches, not how many findings it has.
+
+| Level | The change touches |
+|---|---|
+| High | Authentication or authorization, data writes or schema, payments, a public API contract, deployment or permission settings |
+| Medium | Cross-module behavior, an internal interface with outside consumers, asynchronous flows |
+| Low | One module's internals, tests, documentation, refactoring with no behavior change |
+
+## Confidence Score
+
+Only for `review`. `map` and `trace` have no merge decision: mark the unverified boundaries in the diagram and the conclusion instead.
+
+| Score | Meaning | Action |
+|---|---|---|
+| 5 | No confirmed finding and the main paths were traced | Can merge |
+| 4 | Only `P2`, or a few consumers left unverified | Merge after small fixes |
+| 3 | At least one `P1` | Address the findings first |
+| 2 | Several `P1`, or a `P1` in a High impact area | Rework part of the change |
+| 1 | At least one `P0` | Do not merge |
+
+Take the lowest row that applies. Then cap the score at 4 when the evidence has a gap, and name the gap in the reason:
+
+- `shallow` is true, so history and merge base checks are incomplete.
+- A list's `total` is larger than its shown `items` and you did not expand it with `--limit` or check the rest.
+- Any of `changed_skipped`, `file_budget_skips`, `omitted_hits`, `omitted_terms`, `budget_skips`, `oversize`, `binary` or `parse_errors` in `coverage`, `before_scan` or `after_scan` is non-zero for a file or area the change reaches.
+- A consumer, ticket or security report you needed could not be read.
+
+The reason names the main driver, for example `3/5: one P1 at the payment boundary; reports/ not traced`.
+
+## Example
+
+A review of the [payment example](../docs/research.md#the-payment-example). Paths are illustrative.
+
+````markdown
+## Confidence Score: 2/5
+One P1 in a High impact area: the gateway receives units where it expects cents.
+
+**[High impact]** `payable_cents` now returns units and checkout still sends the result as `amount_cents`, so the gateway call breaks. Do not merge until it is fixed.
+
+### Summary
+- `payable_cents()` returns `2.0` for `[125, 75]` instead of `200`.
+- `checkout.py:41` imports it as `due` and passes the result to the gateway as `amount_cents`.
+- Unverified: `analytics/` defines its own `payable_cents`. Text hits only, callers not traced.
+
+### Diagram
+```mermaid
+sequenceDiagram
+  participant API as api.py:18 POST /checkout
+  participant Checkout as checkout.py:41
+  participant Billing as billing.py:7 payable_cents
+  participant Gateway as gateway.py:22 charge
+  participant Analytics as analytics/
+  API->>Checkout: place_order(items)
+  Checkout->>Billing: due(items)
+  Note over Billing: changed
+  Billing-->>Checkout: 2.0 (was 200)
+  Checkout->>Gateway: amount_cents=2.0
+  Note over Gateway: P1
+  Analytics-->>Billing: ? same name, callers not traced
+```
+
+### Findings
+1. **P1** A permissive gateway charges 1% of the amount, a strict one rejects the call: `billing.py:7` to `checkout.py:41`.
+
+Coverage: all changed files read; `shallow` false; `analytics/` not traced.
+````
+
+A map diagram:
+
+```mermaid
+flowchart LR
+  API["api/routes.py:10"] --> Orders["orders/service.py:30"]
+  Orders --> DB[("orders table, orders/repo.py:55")]
+  Orders -->|async| Queue["orders/events.py:12 order.created"]
+  subgraph External
+    PSP["Payment gateway, gateway.py:22"]
+  end
+  Orders --> PSP
+  Queue -.->|?| Mailer["mailer/worker.py:8"]
+```
+
+# 報告格式：圖、Confidence Score 與影響分級
+
+map、trace、review 的報告都要附一張圖。review 另外在最上方放 Confidence Score 和影響分級，每個 finding 標 `P0`、`P1` 或 `P2`。這三樣都是整理已經查到的證據，不能讓結論看起來比證據更確定。CLI 不會產生這些內容，要從已查證的 file:line 和 JSON 計數自己寫。
+
+## 報告順序
+
+| 模式 | 順序 |
+|---|---|
+| `map` | 版本、圖、入口、模組責任、外部邊界、不可破壞的行為、來源 |
+| `trace` | 影響、圖、已查證的路徑、未知邊界 |
+| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、查核範圍，最後是 comment 草稿 |
+
+空 diff 的 review 不給分數、影響分級和圖，直接說 diff 是空的。
+
+## 圖
+
+用 Mermaid，放在 `mermaid` 程式碼區塊。GitHub、多數 IDE 預覽和 PR comment 都能直接顯示。
+
+| 模式 | 圖 | 內容 |
+|---|---|---|
+| `map` | `flowchart LR` | 入口 → 主要模組 → 資料儲存與外部服務。節點是模組或目錄，邊是已查證的呼叫或資料流，外部系統用 `subgraph` 框起來 |
+| `trace` | `sequenceDiagram` | 從真正的入口一路到第一個可觀察的影響，每一步對到一個已查證的 file:line。非同步、事件、佇列另外標示 |
+| `review` | 流程或商業邏輯用 `flowchart`，跨服務或 API 用 `sequenceDiagram`，schema 變更用 `erDiagram` | 變更後的流程，標出改動的節點和有 finding 的節點 |
+
+規則：
+
+- 每個節點都要對得到報告裡的 file:line，位置直接寫在標籤裡：`B["checkout.py:41 charge()"]`。
+- 沒查證的邊畫虛線並標 `?`：flowchart 寫 `A -.->|?| B`；sequenceDiagram 用虛線箭頭，標籤以 `?` 開頭，例如 `A-->>B: ? 報表讀 total`。呼叫候選或文字命中，沒核對前不能畫成實線。
+- 改動的節點和有 finding 的節點直接寫在節點文字裡，例如 `B["billing.py:7 changed"]`、`C["checkout.py:41 P1"]`，沒有顏色也看得懂。可以再用 `classDef` 加顏色。sequenceDiagram 用 `Note over X: changed` 或 `Note over X: P1`。
+- flowchart 的非同步邊標 `async`；sequenceDiagram 的單向非同步訊息用 `-)`。
+- 圖要小，大約 12 個節點以內。只畫報告在講的那條路徑，不畫整個系統。地圖比較大就一條流程一張圖。
+- flowchart 的標籤有括號、方括號、冒號或中文時加引號。不要用 HTML 或 click 連結。
+- review 只有在變更是文件、格式或單一常數，且沒有使用端可畫時才省略圖，並寫一行「變更太小，不附圖」，不能默默省略。
+
+## Finding 嚴重度
+
+finding 依下表由高到低排列。只有本次引入或惡化、有證據支持的問題才標等級。待確認事項不標等級，寫出缺哪份證據。
+
+| 標籤 | 意思 | 例子 |
+|---|---|---|
+| `P0` | 合併前必修 | 繞過資安控制、資料遺失或毀損、主要路徑 crash、金額算錯 |
+| `P1` | 應該修 | 行為錯誤、使用端壞掉、可到達路徑上沒處理的 edge case |
+| `P2` | 可以考慮 | 品質或可維護性問題，目前行為沒錯 |
+
+資安 finding 依[資安查核表](security.md)處理：標籤是你對本次變更影響的判斷，跟引用的公告或掃描嚴重度分開寫。
+
+## 影響分級
+
+分數下面一行寫 `**[High impact]**`、`**[Medium impact]**` 或 `**[Low impact]**`，接一句話說明改了什麼、影響誰、能不能合。分級看的是這次變更碰到的範圍，不是 finding 數量。
+
+| 分級 | 變更碰到 |
+|---|---|
+| High | 登入或授權、資料寫入或 schema、金流、公開 API 契約、部署或權限設定 |
+| Medium | 跨模組的行為、有外部使用端的內部介面、非同步流程 |
+| Low | 單一模組內部、測試、文件、不影響行為的重構 |
+
+## Confidence Score
+
+只用在 `review`。`map` 和 `trace` 沒有「能不能合」的問題，改成在圖和結論標出沒查證的邊界。
+
+| 分數 | 意思 | 建議動作 |
+|---|---|---|
+| 5 | 沒有確認的 finding，主要路徑都追到了 | 可以合 |
+| 4 | 只有 `P2`，或有少數使用端沒查證 | 小修後合 |
+| 3 | 有 `P1` | 先處理 finding |
+| 2 | 有多個 `P1`，或 `P1` 落在 High impact 區域 | 重做部分實作 |
+| 1 | 有 `P0` | 不要合 |
+
+取符合條件的最低分。證據有缺口時分數最多給 4，並在理由裡寫出缺口：
+
+- `shallow` 是 true，歷史和 merge base 查不完整。
+- 某個清單的 `total` 比顯示的 `items` 多，而且沒用 `--limit` 展開或另外查過。
+- 變更會碰到的檔案或區域，在 `coverage`、`before_scan` 或 `after_scan` 裡的 `changed_skipped`、`file_budget_skips`、`omitted_hits`、`omitted_terms`、`budget_skips`、`oversize`、`binary` 或 `parse_errors` 不是 0。
+- 需要的使用端、ticket 或資安報告讀不到。
+
+理由寫主要原因，例如 `3/5：金流邊界有一個 P1；reports/ 沒追`。
+
+## 範例
+
+格式同上面英文段落的範例，案例是[金流案例](../docs/research.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。
+
+## Sources / 參考依據
+
+- [Greptile: Anatomy of a Review](https://www.greptile.com/docs/code-review/first-pr-review) — the score, diagram types and P0–P2 labels this format adapts / 本格式參考的分數、圖的種類與 P0–P2 分級
+- [GitHub: Creating diagrams](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) — Mermaid on GitHub / GitHub 上的 Mermaid
+
+The impact levels and the coverage cap are this project's own rules. 影響分級和覆蓋率上限是本專案自己定的規則。
