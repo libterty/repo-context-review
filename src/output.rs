@@ -202,6 +202,12 @@ pub struct Report {
     pub call_candidates_hop_1: Option<Shown<Edge>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call_candidates_hop_2: Option<Shown<Edge>>,
+    /// The edges of each hop, in the hop's order, that were matched by their last segment
+    /// only. Present with the hops.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_candidates_hop_1_name_matched: Option<Shown<Edge>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_candidates_hop_2_name_matched: Option<Shown<Edge>>,
 }
 
 impl Report {
@@ -234,6 +240,8 @@ impl Report {
             changed_file_hits: None,
             call_candidates_hop_1: None,
             call_candidates_hop_2: None,
+            call_candidates_hop_1_name_matched: None,
+            call_candidates_hop_2_name_matched: None,
         }
     }
 }

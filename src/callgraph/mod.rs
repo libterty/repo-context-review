@@ -295,17 +295,35 @@ impl<'a> Active<'a> {
 
     /// A name that stands for a known definition matches only by its full path; any other
     /// name falls back to its last segment.
-    fn hit(&self, defs: &Definitions, name: &str, caller: &str) -> bool {
+    fn hit(&self, defs: &Definitions, name: &str, caller: &str) -> Option<Match> {
         let segment = last_segment(name);
         if self.names.contains(name) || self.names.contains(segment) {
-            return true;
+            return Some(Match::Name);
         }
         if !self.covered.contains(segment) {
-            return false;
+            return None;
         }
-        defs.resolve(name, caller)
-            .is_none_or(|path| self.full.contains(path))
+        match defs.resolve(name, caller) {
+            None => Some(Match::Name),
+            Some(path) if self.full.contains(path) => Some(Match::Full),
+            Some(_) => None,
+        }
     }
+}
+
+/// How a name matched: by its last segment only, or by its full path. `Full` ranks higher.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Match {
+    Name,
+    Full,
+}
+
+/// The two hops, and the edges in them that only a last-segment match found.
+#[derive(Debug, Default)]
+pub struct Expansion<'a> {
+    pub hops: [Vec<&'a Edge>; 2],
+    /// Neither the callee nor (in hop 1) the caller matched by full path.
+    pub by_name: HashSet<&'a Edge>,
 }
 
 /// Test code: a test or fixture path, or a caller inside a `tests` or `test` module.
@@ -335,24 +353,36 @@ fn is_test_code(edge: &Edge) -> bool {
 /// that stands for no known definition falls back to its last segment. Hop 2 looks for the
 /// names hop 1 found in the same way. Each hop lists production code first, then tests and
 /// fixtures, each in the order found; the 200 edges that name the next hop are taken before
-/// that.
+/// that. An edge that neither its callee nor (in hop 1) its caller matched by full path is
+/// also in `by_name`.
 pub fn expand<'d, 'a: 'd>(
     edges: &'a [Edge],
     terms: &'d [String],
     defs: &'d Definitions,
-) -> [Vec<&'a Edge>; 2] {
+) -> Expansion<'a> {
     let mut active = Active::new(
         terms.iter().map(String::as_str).collect(),
         defs.changed.iter().map(String::as_str).collect(),
     );
     let mut seen: HashSet<&Edge> = HashSet::new();
+    let mut by_name: HashSet<&Edge> = HashSet::new();
     let mut hops: [Vec<&Edge>; 2] = [Vec::new(), Vec::new()];
     for (depth, hop) in hops.iter_mut().enumerate() {
         for edge in edges {
-            let hit = active.hit(defs, &edge.callee, &edge.caller)
-                || (depth == 0 && active.hit(defs, &edge.caller, &edge.caller));
-            if hit && seen.insert(edge) {
+            let callee = active.hit(defs, &edge.callee, &edge.caller);
+            let caller = if depth == 0 {
+                active.hit(defs, &edge.caller, &edge.caller)
+            } else {
+                None
+            };
+            let Some(how) = callee.max(caller) else {
+                continue;
+            };
+            if seen.insert(edge) {
                 hop.push(edge);
+                if how == Match::Name {
+                    by_name.insert(edge);
+                }
             }
         }
         let mut names: HashSet<&str> = HashSet::new();
@@ -384,7 +414,7 @@ pub fn expand<'d, 'a: 'd>(
     for hop in &mut hops {
         hop.sort_by_key(|edge| is_test_code(edge));
     }
-    hops
+    Expansion { hops, by_name }
 }
 
 #[cfg(test)]
@@ -408,7 +438,7 @@ mod tests {
     fn hops(edges: &[Edge], words: &[&str]) -> [Vec<String>; 2] {
         let words = terms(words);
         let found = expand(edges, &words, &Definitions::default());
-        found.map(|hop| {
+        found.hops.map(|hop| {
             hop.iter()
                 .map(|e| format!("{} -> {} @{}", e.caller, e.callee, e.line))
                 .collect()
@@ -461,7 +491,7 @@ mod tests {
         let edges = payment_edges();
         let words = terms(&["payable_cents", "pricing"]);
         let found = expand(&edges, &words, &Definitions::default());
-        let first: Vec<_> = found[0]
+        let first: Vec<_> = found.hops[0]
             .iter()
             .map(|e| (&*e.caller, &*e.callee, &*e.path, e.line))
             .collect();
@@ -488,7 +518,7 @@ mod tests {
                 ),
             ]
         );
-        let second: Vec<_> = found[1].iter().map(|e| &*e.caller).collect();
+        let second: Vec<_> = found.hops[1].iter().map(|e| &*e.caller).collect();
         assert_eq!(second, ["orders.api.submit"]);
     }
 
@@ -605,7 +635,7 @@ mod tests {
             changed: set(changed),
             all: set(all),
         };
-        expand(edges, &words, &defs).map(|hop| {
+        expand(edges, &words, &defs).hops.map(|hop| {
             hop.iter()
                 .map(|e| format!("{} -> {} @{}", e.caller, e.callee, e.line))
                 .collect()
@@ -636,6 +666,33 @@ mod tests {
             hops_with(&edges, &["pay"], &["pricing.pay"], &all),
             [vec!["m.a -> obj.pay @1", "m.b -> lib.pay @2"], vec![]]
         );
+    }
+
+    #[test]
+    fn edges_matched_by_their_last_segment_only_are_marked() {
+        // Hop 1: the changed `pricing.pay` by full path as callee (1) and as caller (4), a
+        // call on an unknown receiver (2), and a term with no changed definition (3). Hop 2:
+        // `m.a` by full path (5), and `go` from `obj.go`, which names no definition (6).
+        let edges = [
+            edge("m.a", "pricing.pay", 1),
+            edge("m.b", "obj.pay", 2),
+            edge("m.c", "clock.tick", 3),
+            edge("pricing.pay", "obj.go", 4),
+            edge("z.q", "m.a", 5),
+            edge("z.s", "w.go", 6),
+        ];
+        let words = terms(&["pay", "tick"]);
+        let defs = Definitions {
+            changed: set(&["pricing.pay"]),
+            all: set(&["pricing.pay", "m.a", "m.b", "m.c", "z.q", "z.s"]),
+        };
+        let found = expand(&edges, &words, &defs);
+        let lines = |hop: &[&Edge]| hop.iter().map(|e| e.line).collect::<Vec<_>>();
+        assert_eq!(lines(&found.hops[0]), [1, 2, 3, 4]);
+        assert_eq!(lines(&found.hops[1]), [5, 6]);
+        let mut marked: Vec<usize> = found.by_name.iter().map(|e| e.line).collect();
+        marked.sort_unstable();
+        assert_eq!(marked, [2, 3, 6]);
     }
 
     #[test]
@@ -703,7 +760,7 @@ mod tests {
         ];
         let words = terms(&["x"]);
         let found = expand(&edges, &words, &Definitions::default());
-        let lines: Vec<usize> = found[0].iter().map(|e| e.line).collect();
+        let lines: Vec<usize> = found.hops[0].iter().map(|e| e.line).collect();
         assert_eq!(lines, [4, 6, 1, 2, 3, 5]);
     }
 

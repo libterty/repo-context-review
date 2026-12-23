@@ -156,7 +156,10 @@ fn the_limit_shortens_the_lists_but_not_the_totals() {
 fn a_map_has_no_terms_so_no_call_candidates() {
     let fx = Fixture::payment();
     let map = fx.call(&["map"]);
-    for key in ["call_candidates_hop_1", "call_candidates_hop_2"] {
+    for key in ["call_candidates_hop_1", "call_candidates_hop_2"]
+        .into_iter()
+        .chain(MARKED)
+    {
         assert!(map.get(key).is_none(), "{key}");
     }
 }
@@ -165,8 +168,101 @@ fn a_map_has_no_terms_so_no_call_candidates() {
 fn a_term_nobody_calls_gives_empty_hops() {
     let fx = Fixture::payment();
     let trace = fx.call(&["trace", "no_such_symbol_anywhere", "--head", "main"]);
-    for key in ["call_candidates_hop_1", "call_candidates_hop_2"] {
+    for key in ["call_candidates_hop_1", "call_candidates_hop_2"]
+        .into_iter()
+        .chain(MARKED)
+    {
         assert_eq!(trace[key], json!({"total": 0, "items": []}), "{key}");
+    }
+}
+
+/// The lists of the hop 1 and hop 2 edges that were matched by their last segment only.
+const MARKED: [&str; 2] = [
+    "call_candidates_hop_1_name_matched",
+    "call_candidates_hop_2_name_matched",
+];
+
+#[test]
+fn a_method_call_on_a_variable_is_marked_as_matched_by_name() {
+    let fx = Fixture::init("cart");
+    fx.write(
+        "orders/cart.py",
+        "class Cart:\n    def total(self):\n        return 1\n",
+    );
+    fx.write(
+        "orders/checkout.py",
+        "def checkout(cart):\n    return cart.total()\n",
+    );
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write(
+        "orders/cart.py",
+        "class Cart:\n    def total(self):\n        return 2\n",
+    );
+    fx.commit("Change");
+    let review = fx.call(&["review", "--base", "main"]);
+    let call = json!([
+        "orders.checkout.checkout",
+        "cart.total",
+        "orders/checkout.py",
+        2
+    ]);
+    let hop = review["call_candidates_hop_1"]["items"]
+        .as_array()
+        .expect("items");
+    assert!(hop.contains(&call), "{hop:?}");
+    let marked = review[MARKED[0]]["items"].as_array().expect("items");
+    assert!(marked.contains(&call), "{marked:?}");
+}
+
+#[test]
+fn a_full_path_match_is_not_marked_and_a_given_term_is() {
+    let fx = Fixture::payment();
+    let review = fx.call(&["review", "--base", "main"]);
+    let hop = review["call_candidates_hop_1"]["items"]
+        .as_array()
+        .expect("items");
+    let full = json!([
+        "orders.checkout.checkout",
+        "orders.pricing.payable_cents",
+        "orders/checkout.py",
+        4
+    ]);
+    assert!(hop.contains(&full), "{hop:?}");
+    let marked = review[MARKED[0]]["items"].as_array().expect("items");
+    assert!(!marked.contains(&full), "{marked:?}");
+    // A term given with `trace` or `--term` matches by its last segment only.
+    let trace = fx.call(&["trace", "payable_cents", "--head", "main"]);
+    assert_eq!(trace[MARKED[0]], trace["call_candidates_hop_1"]);
+    let given = fx.call(&["review", "--base", "main", "--term", "charge"]);
+    let call = json!([
+        "orders.checkout.checkout",
+        "gateway.charge",
+        "orders/checkout.py",
+        5
+    ]);
+    let marked = given[MARKED[0]]["items"].as_array().expect("items");
+    assert!(marked.contains(&call), "{marked:?}");
+    assert!(!marked.contains(&full), "{marked:?}");
+}
+
+#[test]
+fn the_marked_lists_hold_only_edges_of_their_hop() {
+    let fx = Fixture::payment();
+    for args in [
+        &["trace", "checkout", "--head", "main"][..],
+        &["review", "--base", "main", "--term", "charge"],
+    ] {
+        let report = fx.call(args);
+        for (hop, marked) in ["call_candidates_hop_1", "call_candidates_hop_2"]
+            .into_iter()
+            .zip(MARKED)
+        {
+            let all = report[hop]["items"].as_array().expect("items");
+            let names = report[marked]["items"].as_array().expect("items");
+            assert!(names.iter().all(|e| all.contains(e)), "{args:?} {marked}");
+            assert!(report[marked]["total"].as_u64() <= report[hop]["total"].as_u64());
+        }
     }
 }
 
