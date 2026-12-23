@@ -18,7 +18,7 @@ The review report and the PR comment have different readers. The report goes to 
 
 ## One finding, one comment
 
-- Anchor the comment on the changed line that causes the problem, not on the line where the symptom shows up. Mention the consuming file:line in the text.
+- Anchor the comment on the changed line that causes the problem, not on the line where the symptom shows up. Mention the consuming file:line in the text as a [permalink](#links-to-evidence).
 - When the cause is a removal, anchor on the deleted line in the old revision, not on whatever replaced it, and name both the deleted line and the line to change. A comment about something that was taken out reads as unrelated when it sits on a new line that does not show the removal.
 - Give every comment one explicit ask. A finding with nothing to change on any line belongs in the review summary, not inline; an inline comment that only describes a risk leaves the author guessing what you want.
 - Keep it short: one or two sentences on what goes wrong, one sentence on the cause, one sentence on the fix. Then add a code block if it helps. Leave analysis, alternatives you ruled out and your verification steps in the report.
@@ -34,7 +34,7 @@ The review report and the PR comment have different readers. The report goes to 
 
 ## Review summary
 
-A posted review carries a summary body above the inline comments, laid out like a review bot's summary such as Greptile's. Write it for the author and the other reviewers. Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile.
+A posted review carries a summary body above the inline comments, laid out like a review bot's summary such as Greptile's. Write it for the author and the other reviewers. Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, and notes about the tooling. Keep what is still unverified, but write it as an open question that names the missing evidence (item 5), not as a note on what you did not check.
 
 1. A `## Review summary` heading, one paragraph on what the change does, and one sentence on whether it can merge as it is.
 2. `**Confidence Score: N/5**`, then one bullet per finding.
@@ -73,9 +73,25 @@ Should the old environment variables keep working for one release?
 
 For the diagram in a PR body:
 
-- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters. Keep file:line in the table and the inline comments.
+- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters. Put file:line in the table, the bullets and the inline comments, as permalinks.
 - Label edges with words the author understands, such as "no evidence" or "points to a removed clause". The report's `?` label means unverified to you; the author cannot read it.
 - Open the rendered page and check the diagram before you call the summary done.
+
+### Links to evidence
+
+In the review summary and the inline comment drafts, write every file:line the author should open as a permalink pinned to the reviewed commit. Plain `checkout.py:41` cannot be clicked on GitHub, and a branch link moves when someone pushes.
+
+```text
+https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
+```
+
+- Use `#L<n>` for a single line, and the full 40-character SHA, not a short SHA or a branch name.
+- Files the PR changes link to the PR head SHA. Files outside the diff, such as a caller you checked, link to the base SHA, or to the commit you actually read if it differs. A deleted line links to the base SHA, where it still exists.
+- Say once in the summary which commit each kind of link points at, such as `Changed files link to head 3f1c9a7; other files link to base 9e8d7c6.`
+- Use the file:line as the link text, such as `[checkout.py:41](https://github.com/…/checkout.py#L41)`, so the summary reads like the report.
+- Keep plain file:line in the requester's report and in Mermaid labels. The requester has the checkout open; the link is for the author on GitHub. On another host, use its permalink to a commit.
+
+See the [payment example](report.md#example) for a summary with links.
 
 Create the pending review with its body in the same request. GitHub cannot add a body later to a pending review created without one, so you would have to delete it and create it again.
 
@@ -92,6 +108,7 @@ Create the pending review with its body in the same request. GitHub cannot add a
 4. Is anything left that only explains how the reviewer worked?
 5. Would the comment still make sense if it were read alone, out of order?
 6. Does each claim go only as far as what you verified?
+7. Does every file:line the author should open link to a pinned commit, and are the requester-only lines gone?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
@@ -115,7 +132,7 @@ Create the pending review with its body in the same request. GitHub cannot add a
 
 ## 一個問題一則 comment
 
-- comment 放在造成問題的那一行，不是放在症狀出現的地方。使用端的 file:line 寫進內文。
+- comment 放在造成問題的那一行，不是放在症狀出現的地方。使用端的 file:line 寫進內文，寫成 [permalink](#證據連結)。
 - 問題出在被刪掉的程式碼時，comment 標在舊版的刪除那一行，不要標在取代它的新行，並在內文同時點出被刪的那行和要改的那行。把「某段被拿掉了」標在一行看不出刪除的新程式碼上，讀的人看不出關聯。
 - 每則 comment 都要有一個明確的請求。某個問題在任何一行上都沒有東西要改，就寫進 review 總結，不要做成 inline comment；只描述風險、沒說要幹嘛的 inline comment，作者只能用猜的。
 - 寫短：問題一到兩句、原因一句、建議一句，需要的話再接程式碼。分析過程、排除過的可能和驗證步驟留在報告裡。
@@ -131,7 +148,7 @@ Create the pending review with its body in the same request. GitHub cannot add a
 
 ## Review 總評
 
-發出去的 review 在 inline comment 上面要有一段總評，版面照 Greptile 這類 review bot 的總結。總評寫給作者和其他 reviewer 看，不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。
+發出去的 review 在 inline comment 上面要有一段總評，版面照 Greptile 這類 review bot 的總結。總評寫給作者和其他 reviewer 看，不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、工具相關的說明。還沒驗證的地方要留著，但寫成待確認事項（第 5 點），講清楚缺哪份證據，不要寫成「哪些沒查」的工作紀錄。
 
 1. 標題 `## Review 摘要`，一段講這個變更做了什麼，再一句講能不能直接合併。
 2. `**Confidence Score：N/5**`，下面每個問題一行。
@@ -170,9 +187,25 @@ Create the pending review with its body in the same request. GitHub cannot add a
 
 PR 裡的 Mermaid 圖：
 
-- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字。file:line 留在表格和 inline comment。
+- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字。file:line 放在表格、條列和 inline comment，寫成 permalink。
 - 連線的標籤寫作者看得懂的字，例如「缺證據」「引用已刪的條文」。報告裡的 `?` 是寫給自己的「還沒查證」，作者看不懂。
 - 交差前打開 PR 頁面，確認圖有完整顯示。
+
+### 證據連結
+
+總評和 inline comment 草稿裡，作者需要點開看的 file:line 都寫成固定在這次審查 commit 的 permalink。純文字的 `checkout.py:41` 在 GitHub 上點不了，連到分支的連結也會在有人 push 之後跑掉。
+
+```text
+https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
+```
+
+- 只有一行就寫 `#L<n>`。SHA 要寫完整 40 個字元，不要用短 SHA 或分支名稱。
+- PR 有改到的檔案連到 PR head SHA。diff 以外的檔案，例如你查過的呼叫端，連到 base SHA；實際讀的是別的 commit，就連到那個 commit。被刪掉的行連到 base SHA，那一行在那裡還找得到。
+- 在總評裡說一次每種連結指向哪個 commit，例如 `有改到的檔案連到 head 3f1c9a7，其他檔案連到 base 9e8d7c6。`
+- 連結文字就用 file:line，例如 `[checkout.py:41](https://github.com/…/checkout.py#L41)`，讀起來跟報告一樣。
+- 給要求審查的人的報告和 Mermaid 標籤維持純文字 file:line。要求審查的人手上就有程式碼，連結是給在 GitHub 上看的作者用的。不是 GitHub 的平台，就用該平台固定到 commit 的連結。
+
+有連結的總評範例見[金流案例](report.md#example)。
 
 建立 pending review 時就要帶總評。沒有總評的 pending review，GitHub 事後不能補，只能刪掉重建。
 
@@ -189,6 +222,7 @@ PR 裡的 Mermaid 圖：
 4. 還有沒有只是在交代審查者怎麼做事的句子？
 5. 這則 comment 單獨拿出來看、不照順序看，還讀得懂嗎？
 6. 每個說法都只講到自己查證過的程度嗎？
+7. 作者要點開看的 file:line 都連到固定的 commit 了嗎？只有要求審查的人需要的內容都拿掉了嗎？
 
 ## 範例
 
