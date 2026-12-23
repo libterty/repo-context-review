@@ -2,7 +2,7 @@
 
 This guide covers the map, trace and review reports and the PR comment drafts that follow a review. The first section applies to both. The sections after it add rules for PR comments only.
 
-The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review ends with these drafts by default. Local reviews of staged or worktree changes get them only on request. Never post a draft unless the user says to.
+The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review ends with a review summary and these drafts by default. Local reviews of staged or worktree changes get them only on request. Never post a draft unless the user says to.
 
 ## Rules for reports and comments
 
@@ -32,6 +32,53 @@ The review report and the PR comment have different readers. The report goes to 
 - State the result, not how you checked it. Write "writes to `conf/app.yaml` produce no event". Do not write "I verified this with a real kernel". If something is unverified, say what.
 - When you cite an external document, quote the deciding sentence next to the link. Do not attach a screenshot: it cannot be searched or copied, and it stops matching the page once the docs change.
 
+## Review summary
+
+A posted review carries a summary body above the inline comments, laid out like a review bot's summary such as Greptile's. Write it for the author and the other reviewers. Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile.
+
+1. A `## Review summary` heading, one paragraph on what the change does, and one sentence on whether it can merge as it is.
+2. `**Confidence Score: N/5**`, then one bullet per finding.
+3. `### Important files changed`: a table of each file and one sentence on what changed in it, naming the finding if it has one.
+4. A Mermaid diagram of the flow or references the findings sit on, with one sentence above it that says what solid and dashed edges mean.
+5. Open questions that belong to no single line, such as scope or rollout.
+6. A last line in small text: `<sub>Reviewed N files, M inline comments</sub>`.
+
+```markdown
+## Review summary
+
+This PR adds retry handling to the export job and moves its settings into `config.yaml`. It does not change the API. Two findings below should be fixed before merge.
+
+**Confidence Score: 3/5**
+
+- A failed upload is retried without a limit, so the job never ends.
+- `EXPORT_TIMEOUT` is read before the new config is loaded.
+
+### Important files changed
+
+| File | Change |
+|------|--------|
+| `export/job.py` | Adds retries. The retry loop has no limit |
+| `export/config.py` | Moves settings into `config.yaml` |
+
+### Flow
+
+Solid edges work as described; dashed edges are where the findings are.
+
+(mermaid diagram)
+
+Should the old environment variables keep working for one release?
+
+<sub>Reviewed 4 files, 2 inline comments</sub>
+```
+
+For the diagram in a PR body:
+
+- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters. Keep file:line in the table and the inline comments.
+- Label edges with words the author understands, such as "no evidence" or "points to a removed clause". The report's `?` label means unverified to you; the author cannot read it.
+- Open the rendered page and check the diagram before you call the summary done.
+
+Create the pending review with its body in the same request. GitHub cannot add a body later to a pending review created without one, so you would have to delete it and create it again.
+
 ## Tone
 
 - When you suggest removing or rewriting someone's work, ask instead of ordering. Leave room for a reason you may not know about: "Would it be simpler to …? If there is another constraint, let me know."
@@ -50,7 +97,7 @@ The review report and the PR comment have different readers. The report goes to 
 
 這份指引適用於 map、trace、review 的報告，以及審查後附上的 PR comment 草稿。第一節兩者都適用，後面幾節是 PR comment 另外要守的規則。
 
-審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面預設就附上 comment 草稿。審查本機的暫存或工作區修改時，使用者要求才寫。使用者沒說要發，就不要發出去。
+審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面預設就附上 review 總評和 comment 草稿。審查本機的暫存或工作區修改時，使用者要求才寫。使用者沒說要發，就不要發出去。
 
 ## 報告和 comment 共用的規則
 
@@ -81,6 +128,53 @@ The review report and the PR comment have different readers. The report goes to 
 - 引用 PR 描述、規格或文件時，照原文引用並說明出處，不要自己換成作者沒寫過的詞。
 - 寫結果，不寫自己怎麼驗證：寫「改 `conf/app.yaml` 不會產生事件」，不要寫「我用真的 kernel 測過」。沒驗證到的部分直接說哪裡沒驗證。
 - 引用外部文件時，在連結旁邊貼上關鍵的那一句原文，不要放截圖：截圖不能搜尋、不能複製，文件改版後也對不上。
+
+## Review 總評
+
+發出去的 review 在 inline comment 上面要有一段總評，版面照 Greptile 這類 review bot 的總結。總評寫給作者和其他 reviewer 看，不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。
+
+1. 標題 `## Review 摘要`，一段講這個變更做了什麼，再一句講能不能直接合併。
+2. `**Confidence Score：N/5**`，下面每個問題一行。
+3. `### 主要變更檔案`：表格列出檔案，每個一句說明改了什麼，有問題就直接點出來。
+4. 一張 Mermaid 圖，畫出問題所在的流程或引用關係，圖上方用一句話說明實線和虛線的意思。
+5. 不屬於任何一行的待確認事項，例如範圍或上線安排。
+6. 最後一行用小字：`<sub>看過 N 個檔案，M 則 inline comment</sub>`。
+
+```markdown
+## Review 摘要
+
+這個 PR 幫匯出工作加上重試，並把設定搬到 `config.yaml`，API 沒有變動。下面兩個問題建議合併前修掉。
+
+**Confidence Score：3/5**
+
+- 上傳失敗會無限重試，工作永遠不會結束。
+- `EXPORT_TIMEOUT` 在新設定載入前就讀了。
+
+### 主要變更檔案
+
+| 檔案 | 說明 |
+|------|------|
+| `export/job.py` | 加上重試，重試迴圈沒有上限 |
+| `export/config.py` | 設定搬到 `config.yaml` |
+
+### 流程
+
+實線是照預期運作的部分，虛線是有問題的地方。
+
+（mermaid 圖）
+
+舊的環境變數要不要再保留一個版本？
+
+<sub>看過 4 個檔案，2 則 inline comment</sub>
+```
+
+PR 裡的 Mermaid 圖：
+
+- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字。file:line 留在表格和 inline comment。
+- 連線的標籤寫作者看得懂的字，例如「缺證據」「引用已刪的條文」。報告裡的 `?` 是寫給自己的「還沒查證」，作者看不懂。
+- 交差前打開 PR 頁面，確認圖有完整顯示。
+
+建立 pending review 時就要帶總評。沒有總評的 pending review，GitHub 事後不能補，只能刪掉重建。
 
 ## 語氣
 

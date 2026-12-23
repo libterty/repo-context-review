@@ -59,7 +59,7 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 請將 origin/main 換成實際的合併目標。想看本機修改時，可以用 `review --staged` 或 `review --worktree`。
 
-審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再把每個問題各寫成一則短 comment 草稿，並標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。不會自動發出，可以自己貼上，或請 Agent 加成 pending review。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
+審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附一段 review 總評草稿，並把每個問題各寫成一則短 comment 草稿，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。不會自動發出，可以自己貼上，或請 Agent 加成 pending review。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
 
 每份報告都附一張小的 Mermaid 圖，畫出已查證的路徑，沒查證的邊用虛線標 `?`。review 最上方是 `Confidence Score: N/5` 和 High、Medium 或 Low 的影響分級，每個 finding 標 `P0`、`P1` 或 `P2`。分數依 finding 嚴重度往下扣，查核範圍有缺口時最多給 4。見[報告格式](references/report.md)。
 

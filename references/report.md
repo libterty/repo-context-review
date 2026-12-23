@@ -8,7 +8,7 @@ Every map, trace and review report carries a diagram. A review also opens with a
 |---|---|
 | `map` | Revision, diagram, entry points, module responsibilities, external boundaries, invariants, evidence |
 | `trace` | Impact, diagram, verified path, unknown boundaries |
-| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, coverage line, then draft comments |
+| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, coverage line, then the review summary draft and draft comments |
 
 A review of an empty diff has no score, impact line or diagram. Say the diff is empty.
 
@@ -138,7 +138,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 |---|---|
 | `map` | 版本、圖、入口、模組責任、外部邊界、不可破壞的行為、來源 |
 | `trace` | 影響、圖、已查證的路徑、未知邊界 |
-| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、查核範圍，最後是 comment 草稿 |
+| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、查核範圍，最後是 review 總評草稿和 comment 草稿 |
 
 空 diff 的 review 不給分數、影響分級和圖，直接說 diff 是空的。
 
