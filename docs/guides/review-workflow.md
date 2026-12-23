@@ -2,6 +2,8 @@
 
 [繁體中文](review-workflow.zh-TW.md) · [Installation and commands](../../README.md)
 
+2026-12-21 | Notes on Greptile's public design and the local implementation
+
 Ask which consumers rely on the old behavior. Then determine whether they can actually receive the changed value. This project uses Git snapshots, syntax and repository documents to answer that question on demand.
 
 ## What Greptile documents
@@ -69,10 +71,10 @@ A synthetic Git project contains an unrelated function with the same name, an im
 +    return round(sum(items) / 100, 2)
 ```
 
-1. The payment ADR states that both order lines and gateway amounts use integer cents.
-2. The API calls checkout, which imports payable_cents as due. The gateway receives the result directly as amount_cents. The analytics module defines its own function with the same name.
-3. For [125, 75], the value changes from integer 200 to float 2.0. A strict gateway could reject the call. A permissive gateway interpreting the value as cents could charge 1% of the expected amount. The code alone cannot show what a real payment processor did.
-4. The empty-order test still passes because 0.0 equals 0 in Python. Add a test at the gateway boundary asserting that amount_cents is 200 and its type is int.
+1. **Start from the data definition.** docs/adr/004-payment.md line 1 states that both order lines and gateway amounts use integer cents.
+2. **Confirm the path.** orders/api.py line 4 passes the order lines to checkout. orders/checkout.py line 1 imports payable_cents as due, and lines 4–5 send the result straight to the gateway as amount_cents. analytics/report.py defines its own function with the same name and is excluded.
+3. **Prove the difference with an input.** For [125, 75], the value changes from integer 200 to float 2.0. A strict gateway could reject the call. A permissive gateway interpreting the value as cents could charge 1% of the expected amount. The code alone cannot show what a real payment processor did.
+4. **Find the test gap.** The empty-order test still passes because 0.0 equals 0 in Python. Add a test at the gateway boundary asserting that amount_cents is 200 and its type is int.
 
 The example was reviewed statically. The automated tests cover Git scopes, two-hop candidate discovery, renames, deletions, event searches across languages, fallback behavior, installation, mixed-stack detection and security review prompts. They do not measure defect recall on production projects.
 
