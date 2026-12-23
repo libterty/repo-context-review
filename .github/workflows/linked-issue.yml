@@ -13,8 +13,10 @@ name: Linked issue
 # its name stable.
 #
 # Security: pull_request runs this file from the PR's merge ref, so a PR can change it. That is
-# accepted (decision in #114): the token is read-only, nothing from the PR is checked out or run,
-# and a change to this file still needs code owner review before it merges.
+# accepted (decision in #114): the token is read-only and nothing from the PR is checked out or
+# run. The main ruleset requires one code owner approval before a change to this file merges; a
+# repository admin can bypass it when merging, which is needed when the code owner wrote the PR.
+# Runs for PRs from forks wait for approval before they start.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
