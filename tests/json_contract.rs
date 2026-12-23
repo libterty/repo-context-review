@@ -880,21 +880,45 @@ fn both_docs_list_the_flags() {
     }
 }
 
+/// The table rows (lines starting with `|`) from `heading` up to the next heading of the same or a
+/// higher level, so a number elsewhere in the document cannot stand in for a removed row.
+fn table_rows(file: &str, heading: &str) -> String {
+    let text = contract_text(file);
+    let level = heading.chars().take_while(|c| *c == '#').count();
+    let mut lines = text.lines().skip_while(|line| line.trim_end() != heading);
+    assert!(lines.next().is_some(), "{file} has no `{heading}` section");
+    lines
+        .take_while(|line| {
+            let hashes = line.chars().take_while(|c| *c == '#').count();
+            !(hashes > 0 && hashes <= level && line[hashes..].starts_with(' '))
+        })
+        .filter(|line| line.starts_with('|'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
 fn both_docs_state_the_limits_and_exit_codes() {
     for file in DOCS {
-        let section = contract_text(file);
+        let cli = table_rows(file, "## CLI");
         for needle in [
             "60", "32", "5,000", "512 KiB", "32 MiB", "100", "3,000", "200", "2048", "50", "1,000",
         ] {
-            assert!(section.contains(needle), "{file}: no {needle}");
+            assert!(cli.contains(needle), "{file}: the CLI tables lack {needle}");
         }
-        assert!(section.contains("call_candidates_hop_1"), "{file}");
+        for code in ["| 0 |", "| 1 |", "| 2 |"] {
+            assert!(cli.contains(code), "{file}: no exit code row {code}");
+        }
         // The diagram limits, written as 40, 50, 12 or 40、50、12.
-        assert!(section.contains("64 KiB"), "{file}: no diagram input limit");
+        let diagram = table_rows(file, "### `diagram`");
+        assert!(diagram.contains("64 KiB"), "{file}: no diagram input limit");
         assert!(
-            section.contains("40, 50, 12") || section.contains("40、50、12"),
+            diagram.contains("40, 50, 12") || diagram.contains("40、50、12"),
             "{file}: no flowchart limits"
+        );
+        assert!(
+            contract_text(file).contains("call_candidates_hop_1"),
+            "{file}"
         );
     }
 }
