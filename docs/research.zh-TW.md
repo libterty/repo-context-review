@@ -17,8 +17,6 @@
 
 [greptileai/skills](https://github.com/greptileai/skills) 的公開流程會呼叫 CLI 或處理 PR 討論。從這些檔案無法確認私有索引的資料結構、檢索排名或使用的 parser。本機實作用 tree-sitter 找呼叫候選，不代表 Greptile 也採用相同實作。
 
-[Greptile 進階審查多做了什麼](greptile-research.zh-TW.md)比較了 review tier、Security Review、knowledge base 和學習機制跟本專案的差距，並列出哪些能在本機做。
-
 ## 安裝到現成專案
 
 需要 Git 2.30 以上。從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔，用 `SHA256SUMS` 和 `gh attestation verify` 驗證，解壓縮後執行 `repo-context-review install user`。也可以用 `cargo install --git https://github.com/libterty/repo-context-review --tag v1.1.0 --locked` 自行建置，需要 Rust toolchain 和 C compiler。完整指令見 [README](../README.zh-TW.md#安裝)。兩種安裝範圍擇一，同一專案避免同名指令重複出現。
