@@ -77,6 +77,8 @@ pub fn render_input(text: &str, ascii: bool) -> Result<String, String> {
 fn blocks(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut open: Option<String> = None;
+    // Inside a fence of another language, so a ```mermaid line there is only text.
+    let mut in_other = false;
     for line in text.lines() {
         let trimmed = line.trim();
         match open.as_mut() {
@@ -87,13 +89,12 @@ fn blocks(text: &str) -> Vec<String> {
                 body.push_str(line);
                 body.push('\n');
             }
-            None if trimmed
-                .strip_prefix("```")
-                .is_some_and(|rest| rest.trim() == "mermaid") =>
-            {
-                open = Some(String::new());
-            }
-            None => {}
+            None if in_other => in_other = trimmed != "```",
+            None => match trimmed.strip_prefix("```") {
+                Some(rest) if rest.trim() == "mermaid" => open = Some(String::new()),
+                Some(_) => in_other = true,
+                None => {}
+            },
         }
     }
     found.extend(open);
@@ -196,6 +197,12 @@ mod tests {
     fn fences_are_extracted_and_other_fences_ignored() {
         let text = "x\n```mermaid\ngraph LR\n```\n```py\nq\n```\n  ```mermaid  \nsequenceDiagram\n";
         assert_eq!(blocks(text), ["graph LR\n", "sequenceDiagram\n"]);
+    }
+
+    #[test]
+    fn a_mermaid_fence_inside_another_fence_is_text() {
+        let text = "```text\n```mermaid\ngraph LR\n```\n```mermaid\nsequenceDiagram\n```\n";
+        assert_eq!(blocks(text), ["sequenceDiagram\n"]);
     }
 
     #[test]

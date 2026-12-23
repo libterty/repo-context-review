@@ -226,7 +226,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 #### `diagram`
 
-`diagram [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，輸出文字。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。輸入是單一一張 Mermaid 圖的原始碼，或含有 `mermaid` 程式碼區塊的 Markdown 檔（開頭行必須剛好是三個反引號加 `mermaid`，以三個反引號結束；沒有結束的區塊讀到輸入結尾）。只要有任何程式碼區塊，就只畫區塊裡的內容，依序輸出，區塊之間空一行。開頭的 UTF-8 BOM 會被忽略。它只讀輸入，不寫任何檔案，也不連網。所有失敗都以 exit 1 結束，訊息輸出到 stderr，stdout 沒有內容，包括：檔案無法讀取、輸入不是 UTF-8、輸入是空的、圖種類不支援、超過上限，以及繪圖引擎 panic（會被攔下，不會顯示 `panicked`）。超過上限時整份輸入都會被拒絕，不會先畫出其他區塊。
+`diagram [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，輸出文字。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。輸入是單一一張 Mermaid 圖的原始碼，或含有 `mermaid` 程式碼區塊的 Markdown 檔（開頭行必須剛好是三個反引號加 `mermaid`，以三個反引號結束；沒有結束的區塊讀到輸入結尾；其他語言的程式碼區塊裡出現的 `mermaid` 開頭行只算文字，不算區塊）。只要有任何程式碼區塊，就只畫區塊裡的內容，依序輸出，區塊之間空一行。開頭的 UTF-8 BOM 會被忽略。它只讀輸入，不寫任何檔案，也不連網。所有失敗都以 exit 1 結束，訊息輸出到 stderr，stdout 沒有內容，包括：檔案無法讀取、輸入不是 UTF-8、輸入是空的、圖種類不支援、超過上限，以及繪圖引擎 panic（會被攔下，不會顯示 `panicked`）。超過上限時整份輸入都會被拒絕，不會先畫出其他區塊。
 
 只畫 `flowchart`/`graph`、`sequenceDiagram`、`erDiagram`。語法採寬鬆解析：繪圖引擎畫得出來就輸出，即使 Mermaid 本身會拒絕。Sequence diagram 不受終端機寬度限制，可能很寬。數量由繪圖引擎自己的 parser 在排版前計算。
 

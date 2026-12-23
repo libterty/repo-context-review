@@ -67,7 +67,7 @@ Check coverage, shallow history, before_scan, after_scan and total. Python, Type
 
 Shape every map, trace and review report as described in [the report format](references/report.md): a Mermaid diagram tied to verified file:line, and for review a Confidence Score, an impact line and `P0`/`P1`/`P2` labels derived from the findings and the coverage above.
 
-When the user wants to see the diagram in the terminal, write the report to a file and run `repo-context-review diagram FILE`, or pipe the Mermaid source to `repo-context-review diagram`. It draws `flowchart`, `sequenceDiagram` and `erDiagram` as text, `--ascii` for plain characters. It rejects other kinds and diagrams over its size limits (see the README) with exit 1, and it writes nothing. Sequence diagrams can be wide and wrap in a narrow terminal. Only do this when asked; the fenced `mermaid` block stays in the report either way.
+When you show a report with a fenced `mermaid` block in a terminal, also draw it: write the report to a file and run `repo-context-review diagram FILE`, or pipe the Mermaid source to `repo-context-review diagram`, and show the output below the block. It draws `flowchart`, `sequenceDiagram` and `erDiagram` as text, `--ascii` for plain characters. It rejects other kinds and diagrams over its size limits (see the README) with exit 1, and it writes nothing; on exit 1, skip the drawing and give the stderr reason in one line. Sequence diagrams can be wide and wrap in a narrow terminal. The fenced `mermaid` block stays in the report either way.
 
 # 從變更追到受影響的行為
 
@@ -137,4 +137,4 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 - trace 先答影響，再列已查證的路徑、來源與未知邊界。review 先依嚴重度列問題。每項附變動行、使用端 file:line、觸發條件、舊新差異、影響、最小修法及能驗證的測試。刪除行標舊版本。有 ticket 時，在 finding 前面先放需求對照表和範圍外的變更。用一行交代查核範圍和未驗證處。沒發現問題時明講，不保證零風險。
 - 審查 PR 或分支（PR 連結或 --base）時，報告之後接著每個問題各寫一則給作者看的短 comment 草稿，標出 file:line，證據留在報告。沒有問題，或審查 --staged、--worktree 時，除非使用者要求，不寫草稿。寫法依 [PR comment 寫作指引](references/writing.md)。沒被要求就不要發。
 - map、trace、review 的報告依[報告格式](references/report.md)整理：附一張對得到已查證 file:line 的 Mermaid 圖；review 另外依 finding 和上述查核範圍給 Confidence Score、影響分級，並在每個 finding 標 `P0`/`P1`/`P2`。
-- 使用者想在終端機看圖時，把報告寫成檔案後執行 `repo-context-review diagram FILE`，或把 Mermaid 原始碼用管線送給 `repo-context-review diagram`。它把 `flowchart`、`sequenceDiagram`、`erDiagram` 畫成文字，加 `--ascii` 則只用一般字元。其他種類，或超過大小上限的圖（見 README），會以 exit 1 拒絕，而且它不寫任何檔案。Sequence diagram 可能很寬，窄的終端機會折行。只在使用者要求時才做；不論有沒有做，報告裡都保留 `mermaid` 程式碼區塊。
+- 在終端機呈現含 `mermaid` 程式碼區塊的報告時，也要把圖畫出來：把報告寫成檔案後執行 `repo-context-review diagram FILE`，或把 Mermaid 原始碼用管線送給 `repo-context-review diagram`，把輸出放在區塊下方。它把 `flowchart`、`sequenceDiagram`、`erDiagram` 畫成文字，加 `--ascii` 則只用一般字元。其他種類，或超過大小上限的圖（見 README），會以 exit 1 拒絕，而且它不寫任何檔案；exit 1 時就不畫，用一行說明 stderr 給的原因。Sequence diagram 可能很寬，窄的終端機會折行。不論有沒有畫出來，報告裡都保留 `mermaid` 程式碼區塊。
