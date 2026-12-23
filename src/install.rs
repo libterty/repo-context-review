@@ -1,7 +1,7 @@
 //! `install user` / `install project`: the only module that writes to disk.
 //!
 //! The six documents are embedded at compile time. `install user` also copies the running
-//! binary into `bin/`. Both targets are checked before anything is written, and nothing that
+//! binary into `bin/`, and on macOS and Linux the upgrade script beside it. Both targets are checked before anything is written, and nothing that
 //! already exists is ever replaced.
 
 use std::fs::{self, OpenOptions};
@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use crate::cli::Target;
 use crate::git::Git;
 
-const SKILL_DIR: [&str; 2] = ["skills", "repo-context-review"];
-const AGENT_DIRS: [&str; 2] = [".agents", ".claude"];
+pub(crate) const SKILL_DIR: [&str; 2] = ["skills", "repo-context-review"];
+pub(crate) const AGENT_DIRS: [&str; 2] = [".agents", ".claude"];
 
 /// Relative path inside the skill directory and the embedded bytes.
 const DOCS: [(&str, &[u8]); 6] = [
@@ -38,6 +38,13 @@ const DOCS: [(&str, &[u8]); 6] = [
         include_bytes!("../references/projects/floci.md"),
     ),
 ];
+/// Downloads and verifies a release, then reinstalls. Network use stays in this script, which the
+/// user runs on purpose: the binary itself never reaches the network.
+const UPGRADE_SCRIPT: (&str, &[u8]) = (
+    "repo-context-review-upgrade",
+    include_bytes!("../scripts/repo-context-review-upgrade"),
+);
+
 const SUBDIRS: [&str; 2] = ["references", "references/projects"];
 
 /// Installs for `target` and returns the directories written, in order.
@@ -151,6 +158,10 @@ fn write_target(
         let bin = target.join("bin");
         make_dir(&bin)?;
         write_new(&bin.join(name), data, true)?;
+        if !cfg!(windows) {
+            let (script, bytes) = UPGRADE_SCRIPT;
+            write_new(&bin.join(script), bytes, true)?;
+        }
     }
     Ok(())
 }

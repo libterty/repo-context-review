@@ -2,6 +2,7 @@
 //! the Python helper, and so do the messages, except for errors clap raises itself.
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, ValueEnum};
 
@@ -16,6 +17,7 @@ pub enum Mode {
     Trace,
     Review,
     Install,
+    SyncProfiles,
 }
 
 /// Inspect a Git snapshot locally, or install the command adapters.
@@ -24,7 +26,8 @@ pub enum Mode {
 pub struct Cli {
     #[arg(value_enum)]
     mode: Mode,
-    /// Symbol or event for `trace`; `user` or `project` for `install`.
+    /// Symbol or event for `trace`; `user` or `project` for `install`; the checkout for
+    /// `sync-profiles` (default: the current Git root).
     name: Option<String>,
     /// Review the commits since the merge base with REF.
     #[arg(long, value_name = "REF", conflicts_with_all = ["staged", "worktree"])]
@@ -89,6 +92,8 @@ pub struct Inspect {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Install(Target),
+    /// Mirror `<checkout>/references/projects/secrets` into both user installs.
+    SyncProfiles(Option<PathBuf>),
     Inspect(Inspect),
 }
 
@@ -143,7 +148,8 @@ impl Cli {
         let base = non_empty(self.base);
         let head = non_empty(self.head);
         let name = self.name.filter(|n| !n.is_empty());
-        if self.mode == Mode::Install {
+        let maintenance = matches!(self.mode, Mode::Install | Mode::SyncProfiles);
+        if maintenance {
             if base.is_some()
                 || head.is_some()
                 || self.staged
@@ -152,7 +158,17 @@ impl Cli {
                 || !self.focus.is_empty()
                 || !self.ticket.is_empty()
             {
-                return Err("Do not combine install with inspection arguments.".to_owned());
+                let command = if self.mode == Mode::Install {
+                    "install"
+                } else {
+                    "sync-profiles"
+                };
+                return Err(format!(
+                    "Do not combine {command} with inspection arguments."
+                ));
+            }
+            if self.mode == Mode::SyncProfiles {
+                return Ok(Command::SyncProfiles(name.map(PathBuf::from)));
             }
             return match name.as_deref() {
                 Some("user") => Ok(Command::Install(Target::User)),

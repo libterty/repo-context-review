@@ -10,6 +10,7 @@
 - C compiler，因為 tree-sitter 的 grammar 是 C 程式碼（Xcode command line tools、`gcc` 或 MSVC）。
 - Git 2.30 以上
 - `make`，以及 `make deny` 會用到的 [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)：`cargo install --locked cargo-deny`。
+- `make lint` 會用 [ShellCheck](https://www.shellcheck.net/) 檢查 `scripts/repo-context-review-upgrade`（`brew install shellcheck` 或 `apt-get install shellcheck`）。
 
 ## 執行檢查
 
@@ -45,7 +46,7 @@ make check
 - `README.md`、`CONTRIBUTING.md` 和 `docs/research.md` 的翻譯是另一個檔案：`*.zh-TW.md`。
 - `SKILL.md` 和 `references/*.md` 是單檔雙語，英文在前、繁體中文在後，兩半要一起改。
 - 繁體中文用台灣的用語和寫法。
-- `references/projects/secrets/` 放私有 repo 的本機專用設定檔。git 會忽略它，binary 不會打包它，測試也會跳過它。不要把它加進 `src/install.rs` 的 `DOCS`。
+- `references/projects/secrets/` 放私有 repo 的本機專用設定檔。git 會忽略它，binary 不會打包它，測試也會跳過它。不要把它加進 `src/install.rs` 的 `DOCS`。在 checkout 裡執行 `repo-context-review sync-profiles` 可以把它複製到兩個使用者安裝目錄；如果目的地在某個 Git repo 裡（例如放 `~/.claude` 的 dotfiles repo）而且會被 commit，它會拒絕。升級腳本會把設定檔搬到新安裝。
 
 ## 安全問題
 

@@ -9,7 +9,7 @@ SHELL := bash
 help:
 	@echo "make check  run every check below (CI runs the same ones)"
 	@echo "make test   cargo test --locked"
-	@echo "make lint   cargo fmt --check and clippy with warnings denied"
+	@echo "make lint   cargo fmt --check, clippy with warnings denied, shellcheck"
 	@echo "make deny   cargo deny check (advisories, licenses, bans, sources)"
 
 # CI job: rust-test (one run per platform; locally, your own platform)
@@ -20,6 +20,7 @@ test:
 lint:
 	cargo fmt --check
 	cargo clippy --all-targets --locked -- -D warnings
+	shellcheck scripts/repo-context-review-upgrade
 
 # CI job: rust-deny (needs `cargo install --locked cargo-deny`)
 deny:

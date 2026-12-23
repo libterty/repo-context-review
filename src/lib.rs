@@ -8,6 +8,7 @@ pub mod git;
 pub mod install;
 pub mod output;
 pub mod paths;
+pub mod profiles;
 pub mod rules;
 pub mod run;
 pub mod security;

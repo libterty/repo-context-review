@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Upgrade repo-context-review from its GitHub Releases (macOS and Linux).
+# `install user` puts this script in each skill's bin/; the binary itself never uses the network.
+#
+#   repo-context-review-upgrade            install the latest release if it is newer
+#   repo-context-review-upgrade v1.2.0     install that release
+#   repo-context-review-upgrade --force    reinstall even if the version matches
+#
+# Steps: download the archive and SHA256SUMS, verify the checksum and the build provenance
+# attestation (tied to the release tag and release.yml), check `--version`, then replace the two
+# user skill installs, plus ~/.local/bin/repo-context-review when that copy exists. Nothing installed
+# is touched until every check passes. Old skill folders are kept outside the skills directories
+# until the new install succeeds, and are put back if it fails. Private review profiles
+# (references/projects/secrets/) are carried over from the old install with `sync-profiles`.
+set -euo pipefail
+
+# This file lives inside a skill folder that the upgrade replaces. Run a private copy instead.
+if [ -z "${RCR_UPGRADE_COPY:-}" ]; then
+  copy=$(mktemp "${TMPDIR:-/tmp}/repo-context-review-upgrade.XXXXXX")
+  cp "$0" "$copy"
+  RCR_UPGRADE_COPY=$copy exec bash "$copy" "$@"
+fi
+trap 'rm -f "$RCR_UPGRADE_COPY"' EXIT
+
+REPO=libterty/repo-context-review
+WORKFLOW=$REPO/.github/workflows/release.yml
+BIN_DIR=$HOME/.local/bin
+SKILL_DIRS=("$HOME/.agents/skills/repo-context-review" "$HOME/.claude/skills/repo-context-review")
+
+die() { echo "repo-context-review-upgrade: $*" >&2; exit 1; }
+say() { echo "==> $*"; }
+
+force=0 tag=""
+for arg in "$@"; do
+  case "$arg" in
+    --force) force=1 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    v*) tag=$arg ;;
+    *) die "unknown argument: $arg" ;;
+  esac
+done
+
+command -v gh >/dev/null || die "needs the GitHub CLI (gh)"
+if command -v sha256sum >/dev/null; then sumcheck=(sha256sum -c)
+elif command -v shasum >/dev/null; then sumcheck=(shasum -a 256 -c)
+else die "needs sha256sum or shasum"; fi
+
+case "$(uname -s)/$(uname -m)" in
+  Darwin/arm64) target=aarch64-apple-darwin ;;
+  Linux/x86_64) target=x86_64-unknown-linux-musl ;;
+  Linux/aarch64|Linux/arm64) target=aarch64-unknown-linux-musl ;;
+  *) die "no release build for $(uname -s)/$(uname -m)" ;;
+esac
+
+[ -n "$tag" ] || tag=$(gh release view --repo "$REPO" --json tagName -q .tagName)
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unexpected release tag: $tag"
+version=${tag#v}
+
+current=""
+for found in "$BIN_DIR/repo-context-review" "${SKILL_DIRS[1]}/bin/repo-context-review"; do
+  if [ -x "$found" ]; then current=$("$found" --version | awk '{print $2}'); break; fi
+done
+if [ "$current" = "$version" ] && [ $force = 0 ]; then
+  say "already at $version (use --force to reinstall)"; exit 0
+fi
+say "installing $tag for $target${current:+ (current: $current)}"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work" "$RCR_UPGRADE_COPY"' EXIT
+archive=repo-context-review-$version-$target.tar.gz
+( cd "$work"
+  gh release download "$tag" --repo "$REPO" --pattern "$archive" --pattern SHA256SUMS
+  # --ignore-missing would pass if the archive were not listed, so require the line first.
+  grep -q "  $archive\$" SHA256SUMS || die "$archive is not listed in SHA256SUMS"
+  "${sumcheck[@]}" SHA256SUMS --ignore-missing
+  for f in "$archive" SHA256SUMS; do
+    gh attestation verify "$f" --repo "$REPO" --signer-workflow "$WORKFLOW" \
+      --source-ref "refs/tags/$tag" >/dev/null || die "attestation check failed for $f"
+  done
+  tar -xzf "$archive" )
+new=$work/repo-context-review-$version-$target/repo-context-review
+[ "$("$new" --version)" = "repo-context-review $version" ] || die "unpacked binary is not $version"
+say "checksum, attestation and version verified"
+
+# Move the old skill folders out of the skills directories (a folder left there with a SKILL.md
+# would load as a second skill), install, and restore them if the install fails.
+# The stash may hold private profiles: keep it private to the user.
+stash=$HOME/.cache/repo-context-review-upgrade/$(date +%Y%m%d-%H%M%S)
+mkdir -p "$stash"
+chmod 0700 "$(dirname "$stash")" "$stash"
+# Refuse symlinks before moving anything, so a refusal never leaves half the skills moved.
+for d in "${SKILL_DIRS[@]}"; do
+  if [ -L "$d" ]; then die "refusing to replace a symlink: $d"; fi
+done
+moved=()
+restore() {
+  trap - ERR INT TERM
+  for d in ${moved[@]+"${moved[@]}"}; do
+    rm -rf "$d"
+    mv "$stash/$(basename "$(dirname "$(dirname "$d")")")" "$d"
+  done
+  rmdir "$stash" "$(dirname "$stash")" 2>/dev/null || true
+}
+# From the first move until install user succeeds, any failure or interrupt puts the old
+# skill folders back.
+trap 'restore; die "interrupted; the previous skill folders were put back"' INT TERM
+trap 'restore; die "failed while replacing the skills; the previous skill folders were put back"' ERR
+for d in "${SKILL_DIRS[@]}"; do
+  if [ -e "$d" ]; then
+    mv "$d" "$stash/$(basename "$(dirname "$(dirname "$d")")")"
+    moved+=("$d")
+  fi
+done
+if ! "$new" install user; then
+  restore; die "install user failed; the previous skill folders were put back"
+fi
+trap - ERR INT TERM
+
+# install user wrote fresh skill folders without the private profiles. Carry them over from the
+# old install; sync-profiles refuses a target that a Git repository would commit. Both old
+# installs normally hold the same profiles; if they differ, or the carry-over fails, the stash
+# is kept so nothing is lost.
+keep_stash=0
+olds=()
+for old in "$stash"/.claude "$stash"/.agents; do
+  if [ -d "$old/references/projects/secrets" ]; then olds+=("$old"); fi
+done
+if [ ${#olds[@]} -gt 0 ]; then
+  if [ ${#olds[@]} -eq 2 ] \
+    && ! diff -rq "${olds[0]}/references/projects/secrets" "${olds[1]}/references/projects/secrets" >/dev/null; then
+    keep_stash=1
+    echo "repo-context-review-upgrade: warning: the two old installs had different profiles; copied ${olds[0]}, both kept in $stash" >&2
+  fi
+  if "$new" sync-profiles "${olds[0]}" >/dev/null; then
+    say "private profiles carried over"
+  else
+    keep_stash=1
+    echo "repo-context-review-upgrade: warning: profiles not carried over; they are still in $stash" >&2
+  fi
+fi
+if [ $keep_stash = 0 ]; then
+  rm -rf "$stash"
+  rmdir "$(dirname "$stash")" 2>/dev/null || true
+fi
+
+if [ -e "$BIN_DIR/repo-context-review" ]; then
+  install -m 0755 "$new" "$BIN_DIR/.repo-context-review.new"
+  mv -f "$BIN_DIR/.repo-context-review.new" "$BIN_DIR/repo-context-review"
+  echo "    $BIN_DIR/repo-context-review: $("$BIN_DIR/repo-context-review" --version)"
+fi
+
+say "done: repo-context-review $version"
+for d in "${SKILL_DIRS[@]}"; do echo "    $d/bin: $("$d/bin/repo-context-review" --version)"; done
+echo "    Start a new Claude Code or Codex session to load the new SKILL.md."

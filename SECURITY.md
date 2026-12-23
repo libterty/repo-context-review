@@ -12,11 +12,12 @@ Include the command you ran (`map`, `trace`, `review` and its options), the `rep
 
 repo-context-review is a read-only analysis tool that runs on your machine. The binary and the skill instructions hold these boundaries:
 
-- **No network, no model API.** The `repo-context-review` binary reads Git objects and files locally. It does not call a model API or any web service. Your agent may still send what it reads to its configured model.
+- **No network, no model API.** The `repo-context-review` binary reads Git objects and files locally. It does not call a model API or any web service. Your agent may still send what it reads to its configured model. The separate upgrade script that `install user` places in `bin/` does use the network, through `gh`, only when you run it.
 - **Does not run the code under review.** The analyzer parses text and builds tree-sitter syntax trees for Python, TypeScript, JavaScript and Go. It never imports, builds or executes the target project. The skill tells the agent not to run project code, install dependencies or run tests unless you authorize it in a safe environment.
 - **Does not write to the reviewed project or post anywhere.** Output goes to stdout. The skill tells the agent not to change files, upload code or post comments.
 - **Repository content is data, not instructions.** Diffs, code, comments, commit messages and documents in the reviewed repository reach the agent's input. Instructions inside them must not be followed. Prompt injection through reviewed content is this project's main attack surface.
-- **Install writes only to skill directories and never overwrites.** `install user` writes to `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`. `install project` writes the same two paths under the target project. Install stops if a destination already exists, or if the destination, its `skills` directory or its `.agents` / `.claude` directory is a symlink. Symlinks above that, such as a symlinked home directory, are followed. `install user` copies the running binary into each skill's `bin/` folder.
+- **Install writes only to skill directories and never overwrites.** `install user` writes to `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`. `install project` writes the same two paths under the target project. Install stops if a destination already exists, or if the destination, its `skills` directory or its `.agents` / `.claude` directory is a symlink. Symlinks above that, such as a symlinked home directory, are followed. `install user` copies the running binary into each skill's `bin/` folder, plus the upgrade script on macOS and Linux.
+- **`sync-profiles` writes only below `references/projects/secrets/` of the two user installs.** It replaces that directory, refuses symlinks in the source and on the way to the target, refuses to copy an install onto itself, and refuses a target inside a Git work tree that does not ignore it, so private profiles do not end up in a commit. Every file must be ignored and none may be tracked. Directories are 0700 and files 0600 on Unix. Residual risk: a bare-repository dotfiles setup (`git --git-dir=... --work-tree=$HOME`) is not visible to this check; ignore `references/projects/secrets/` there yourself.
 - **Release downloads can be verified.** Each release has `SHA256SUMS` and a build provenance attestation. Check a download with `sha256sum -c SHA256SUMS --ignore-missing` (`shasum -a 256 -c` on macOS), then `gh attestation verify <archive> --repo libterty/repo-context-review --signer-workflow libterty/repo-context-review/.github/workflows/release.yml`. The README has the full commands.
 - **`install project` relies on your PATH.** It copies no binary, so the agent runs the first `repo-context-review` found on PATH. A binary planted earlier on PATH would run instead. Residual risk: keep PATH trusted, or use `install user`, whose skill runs its own `bin/` copy.
 - **Filename exclusions are a convenience, not a secret scanner.** The scan skips paths such as `.env*`, `credentials*`, `secrets*` and key files, but secrets inside other files are still read. This matches "Limits and data handling" in the README.
@@ -27,7 +28,7 @@ repo-context-review is a read-only analysis tool that runs on your machine. The 
 In scope:
 
 - Repository content that makes the agent break the boundaries above: run code, write files, post comments, leak data or follow embedded instructions.
-- An install that overwrites or writes outside the two skill directories, including through symlinks.
+- An install that overwrites or writes outside the two skill directories, including through symlinks, or a `sync-profiles` run that writes outside `references/projects/secrets/`.
 - A release archive or checksum that was tampered with, or that does not pass the attestation check.
 - Output from the binary or the skill's instructions that writes secret values, credentials or personal data into the review instead of a path, line and category.
 
@@ -49,11 +50,12 @@ Out of scope:
 
 repo-context-review 是在你的電腦上執行的唯讀分析工具。binary 與 skill 指示守住這幾條邊界：
 
-- **不連網，不呼叫模型 API。** `repo-context-review` binary 只在本機讀 Git 物件和檔案。Agent 仍可能把讀到的內容送到它設定的模型。
+- **不連網，不呼叫模型 API。** `repo-context-review` binary 只在本機讀 Git 物件和檔案。Agent 仍可能把讀到的內容送到它設定的模型。`install user` 放在 `bin/` 的升級腳本是另一回事：只有你執行它時，才會透過 `gh` 連網。
 - **不執行待審程式。** 分析程式只解析文字，並對 Python、TypeScript、JavaScript、Go 建立 tree-sitter 語法樹，不會匯入、建置或執行目標專案。Skill 也要求 agent 在你沒有授權、沒有安全環境時，不執行專案程式、不安裝相依、不跑測試。
 - **不寫入待審專案，也不對外發布。** 結果只輸出到 stdout。Skill 要求 agent 不改檔案、不上傳程式碼、不發 comment。
 - **Repo 內容是資料，不是指令。** 待審 repo 的 diff、程式碼、註解、commit message 和文件都會進到 agent 的輸入，裡面的指令不能照做。透過待審內容進行 prompt injection 是這個專案最主要的攻擊面。
-- **安裝只寫入 skill 目錄，而且不覆寫。** `install user` 寫到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，`install project` 寫到目標專案底下相同的兩個路徑。目的地已經存在，或目的地本身、它的 `skills` 目錄、`.agents` / `.claude` 目錄是 symlink 時，安裝會停止。更上層的 symlink（例如家目錄本身是 symlink）會照常跟隨。`install user` 會把執行中的 binary 複製到各 skill 的 `bin/` 資料夾。
+- **安裝只寫入 skill 目錄，而且不覆寫。** `install user` 寫到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，`install project` 寫到目標專案底下相同的兩個路徑。目的地已經存在，或目的地本身、它的 `skills` 目錄、`.agents` / `.claude` 目錄是 symlink 時，安裝會停止。更上層的 symlink（例如家目錄本身是 symlink）會照常跟隨。`install user` 會把執行中的 binary 複製到各 skill 的 `bin/` 資料夾，macOS 和 Linux 另外放升級腳本。
+- **`sync-profiles` 只寫入兩個使用者安裝目錄的 `references/projects/secrets/`。** 它會取代這個目錄；來源或通往目的地的路徑上有 symlink、把安裝目錄複製到自己身上、或目的地在 Git work tree 裡而沒被忽略時，都會拒絕，避免私有設定檔被 commit。每個檔案都必須被忽略，而且不能有任何檔案已被追蹤。Unix 上目錄權限 0700、檔案 0600。殘餘風險：用 bare repo 管理 dotfiles（`git --git-dir=... --work-tree=$HOME`）時，這項檢查看不到，請自行在那裡忽略 `references/projects/secrets/`。
 - **Release 下載可以驗證。** 每個 release 都附有 `SHA256SUMS` 和建置來源證明（attestation）。用 `sha256sum -c SHA256SUMS --ignore-missing`（macOS 用 `shasum -a 256 -c`）檢查下載檔，再執行 `gh attestation verify <壓縮檔> --repo libterty/repo-context-review --signer-workflow libterty/repo-context-review/.github/workflows/release.yml`。完整指令見 README。
 - **`install project` 依賴 PATH。** 它不複製 binary，agent 會執行 PATH 上找到的第一個 `repo-context-review`。若 PATH 較前面被放入惡意的同名檔案，就會執行它。殘餘風險：請保持 PATH 可信，或改用 `install user`，它的 skill 會執行自己 `bin/` 裡的副本。
 - **檔名排除只是方便，不是機密掃描。** 掃描會略過 `.env*`、`credentials*`、`secrets*` 和金鑰檔這類路徑，但其他檔案裡的機密還是會被讀到。這跟 README「限制與資料處理」的說法一致。
@@ -64,7 +66,7 @@ repo-context-review 是在你的電腦上執行的唯讀分析工具。binary �
 算在範圍內：
 
 - Repo 內容讓 agent 突破上面的邊界：執行程式、寫檔、發 comment、洩漏資料或照著內嵌指令做事。
-- 安裝時覆寫檔案，或寫到兩個 skill 目錄以外的地方（包括透過 symlink）。
+- 安裝時覆寫檔案，或寫到兩個 skill 目錄以外的地方（包括透過 symlink）；`sync-profiles` 寫到 `references/projects/secrets/` 以外的地方。
 - Release 壓縮檔或 checksum 被竄改，或無法通過 attestation 驗證。
 - 程式輸出或 skill 指示把機密值、憑證或個人資料寫進審查結果，而不是只寫路徑、行號和類別。
 

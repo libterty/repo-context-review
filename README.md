@@ -23,6 +23,12 @@ tar -xzf repo-context-review-1.0.1-aarch64-apple-darwin.tar.gz
 
 `install user` installs the skill under both `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`, and copies the binary into each skill's `bin/` folder. The agent uses that copy.
 
+**Upgrade.** On macOS and Linux, `install user` also puts `repo-context-review-upgrade` in each skill's `bin/`. Ask your agent for `/repo-context-review upgrade`, or run it yourself. It needs the GitHub CLI (`gh`). It downloads the latest release, checks `SHA256SUMS`, the attestation and `--version`, then reinstalls both skills. The old skill folders are put back if the install fails. Pass a tag such as `v1.2.0` to pick a release, or `--force` to reinstall the same version. The binary itself never uses the network; only this script does, when you run it. On Windows, repeat the steps above.
+
+```bash
+~/.claude/skills/repo-context-review/bin/repo-context-review-upgrade
+```
+
 **From source.** This needs a Rust toolchain and a C compiler. `cargo install` puts the binary in `~/.cargo/bin`. Make sure that folder is on your PATH.
 
 ```bash
@@ -108,6 +114,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `review` | Compare changes. Choose exactly one of `--base REF`, `--staged` or `--worktree`. |
 | `install user` | Install for both Codex and Claude Code under your home directory. |
 | `install project` | Install for both tools under the current Git root. |
+| `sync-profiles [DIR]` | Copy the private profiles in `references/projects/secrets/` of a repo-context-review checkout (default: the current Git root) into both user installs. See [Contributing](CONTRIBUTING.md#documentation). |
 
 ### Options
 
