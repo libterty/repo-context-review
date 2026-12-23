@@ -3,16 +3,16 @@ name: Qodo review
 # Asks Qodo Code Review (qodo-code-review[bot]) for a review by posting its command as a PR comment.
 # .pr_agent.toml turns off Qodo's automatic review, so this is the only automatic way it runs:
 # - a code owner approves the PR (pull_request_review), or
-# - a code owner adds the qodo-review label (pull_request_target). Use the label for a PR the code
-#   owner opened (they cannot approve it) and for fork PRs. The label is removed afterwards so it can
-#   be added again.
+# - a code owner adds the qodo-review label (pull_request, labeled). Use the label for a PR the code
+#   owner opened (they cannot approve it). The label is removed afterwards so it can be added again.
 # Events from anyone else are logged and ignored. A command is posted once per head commit.
-# Neither path checks out or runs PR code. pull_request_review runs this file from the PR's merge
-# ref; for a fork PR its token is read-only, so that path skips forks and points to the label.
+# Neither path checks out or runs PR code. Both run this file from the PR's merge ref (decision in
+# #114). A fork PR gets a read-only token on both paths, so the job logs that and skips it: a code
+# owner comments the QODO_COMMAND below on the PR by hand.
 on:
   pull_request_review:
     types: [submitted]
-  pull_request_target:
+  pull_request:
     types: [labeled]
 
 concurrency:
@@ -32,10 +32,11 @@ jobs:
   request-review:
     if: >-
       (github.event_name == 'pull_request_review' && github.event.review.state == 'approved') ||
-      (github.event_name == 'pull_request_target' && github.event.label.name == 'qodo-review')
+      (github.event_name == 'pull_request' && github.event.label.name == 'qodo-review')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
       pull-requests: write
     steps:
@@ -44,7 +45,7 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const pr = context.payload.pull_request;
-            const viaLabel = context.eventName === 'pull_request_target';
+            const viaLabel = context.eventName === 'pull_request';
             const actor = viaLabel ? context.payload.sender.login : context.payload.review.user.login;
             const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -70,9 +71,10 @@ jobs:
               return;
             }
 
+            // A deleted head repository counts as a fork.
             const isFork = pr.head.repo?.full_name !== context.payload.repository.full_name;
-            if (!viaLabel && isFork) {
-              core.info(`Fork PR: this token cannot comment. Add the ${process.env.QODO_LABEL} label to start Qodo.`);
+            if (isFork) {
+              core.info(`Fork PR: this token is read-only and cannot comment. A code owner comments ${process.env.QODO_COMMAND} on the PR to start Qodo.`);
               return;
             }
 

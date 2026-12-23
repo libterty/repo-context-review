@@ -14,8 +14,8 @@ Apply this on every non-empty review, including reviews without the CLI. Start f
 
 A cloud trust policy, deploy key or secret scope that depends on a CI environment, branch or tag is only as strict as the platform setting behind that name. Check the gate, not only the policy text.
 
-- Before the change takes effect, check that each gate it depends on exists and is protected by a deployment branch or tag policy or by required reviewers. A missing environment counts as unprotected. On GitHub, a workflow that references a missing environment creates it, and that environment "will not have any protection rules or secrets configured" ([Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)). For a branch or tag, check the branch protection or ruleset that limits who can push or create it.
-- Read platform settings read-only, for example `gh api repos/<owner>/<repo>/environments`, `gh api repos/<owner>/<repo>/environments/<name>/deployment-branch-policies` or `gh api repos/<owner>/<repo>/rules/branches/<branch>`. If they cannot be read, list the gate as unverified. Do not create an environment, change a setting or trigger a workflow to test the gate.
+- Before the change takes effect, check that each gate it depends on exists and is protected by a deployment branch or tag policy or by required reviewers. A missing environment counts as unprotected. On GitHub, a workflow that references a missing environment creates it, and that environment "will not have any protection rules or secrets configured" ([Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)). For a branch, check the branch protection or ruleset that limits who can push it. For a tag, check the tag rulesets: `rules/branches/<branch>` covers branches only.
+- Read platform settings read-only, for example `gh api repos/<owner>/<repo>/environments`, `gh api repos/<owner>/<repo>/environments/<name>/deployment-branch-policies`, `gh api repos/<owner>/<repo>/rules/branches/<branch>`, or `gh api repos/<owner>/<repo>/rulesets` for tags (read each ruleset with `target: tag`). If they cannot be read, list the gate as unverified. Do not create an environment, change a setting or trigger a workflow to test the gate.
 - Report it as a finding only when the change makes the gap reachable, for example a new trust policy that names an environment that does not exist yet. A gap the change does not reach is not a finding. Mention it in the security coverage line.
 
 Example for a fictional repository, `example-org/payments-api`. The change adds a deploy role with admin permissions whose trust policy accepts only this subject:
@@ -94,8 +94,8 @@ Example for a fictional public project, `example-org/pinboard`, a self-hosted bo
 
 雲端信任政策、deploy key 或密鑰範圍如果依賴某個 CI 環境、分支或標籤，實際有多嚴格，要看平台上那個名稱的設定。除了政策內容，也要查背後的關卡。
 
-- 變更生效前，確認它依賴的每個關卡都存在，而且有部署分支或標籤政策，或有指定審核者（required reviewers）保護。環境不存在就當作沒有保護。在 GitHub 上，workflow 引用不存在的環境時會自動建立，而這個環境「will not have any protection rules or secrets configured」（[Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)）。分支或標籤則要看分支保護或 ruleset 有沒有限制誰能推送或建立。
-- 平台設定只用唯讀方式讀取，例如 `gh api repos/<owner>/<repo>/environments`、`gh api repos/<owner>/<repo>/environments/<name>/deployment-branch-policies` 或 `gh api repos/<owner>/<repo>/rules/branches/<branch>`。讀不到就把這個關卡列為待確認。不要為了測試關卡去建立環境、修改設定或觸發 workflow。
+- 變更生效前，確認它依賴的每個關卡都存在，而且有部署分支或標籤政策，或有指定審核者（required reviewers）保護。環境不存在就當作沒有保護。在 GitHub 上，workflow 引用不存在的環境時會自動建立，而這個環境「will not have any protection rules or secrets configured」（[Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)）。分支要看分支保護或 ruleset 有沒有限制誰能推送；標籤要看標籤 ruleset，`rules/branches/<branch>` 只涵蓋分支。
+- 平台設定只用唯讀方式讀取，例如 `gh api repos/<owner>/<repo>/environments`、`gh api repos/<owner>/<repo>/environments/<name>/deployment-branch-policies`、`gh api repos/<owner>/<repo>/rules/branches/<branch>`；標籤則用 `gh api repos/<owner>/<repo>/rulesets`，逐一讀 `target: tag` 的 ruleset。讀不到就把這個關卡列為待確認。不要為了測試關卡去建立環境、修改設定或觸發 workflow。
 - 只有本次變更讓這個缺口可以被利用時，才列為發現，例如新的信任政策指定了還不存在的環境。變更碰不到的缺口不列為發現，在資安查核範圍那一行提一下就好。
 
 範例是虛構的專案 `example-org/payments-api`。這次變更新增一個有管理員權限的部署角色，信任政策只接受這個 subject：

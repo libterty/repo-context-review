@@ -1,11 +1,12 @@
 name: PR triage
 
 # Assigns the PR author and every commit author, and requests the code owners as reviewers.
-# pull_request_target runs this file from the default branch with a write token, so it must never
-# check out or run code from the PR. It only reads PR metadata through the API.
 # CODEOWNERS already requests reviewers; this is a safety net for when it does not.
+# It only reads PR metadata through the API and never checks out or runs code from the PR.
+# pull_request runs this file from the PR's merge ref (decision in #114). A fork PR gets a
+# read-only token, so the job logs that and skips it; set assignees and reviewers by hand there.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
 
 concurrency:
@@ -19,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
       pull-requests: write
     steps:
@@ -30,6 +32,12 @@ jobs:
             const author = pr.user.login;
             const isBot = (login) => !login || login.endsWith('[bot]');
             const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+            // A deleted head repository counts as a fork.
+            if (pr.head.repo?.full_name !== context.payload.repository.full_name) {
+              core.info('Fork PR: the token is read-only, so assignees and reviewers are not set. Set them by hand.');
+              return;
+            }
 
             // Assignees: the author and the commit authors, never removing anyone. GitHub allows 10.
             const commits = await github.paginate(github.rest.pulls.listCommits, {

@@ -114,7 +114,7 @@ sequenceDiagram
 Coverage: all changed files read; `shallow` false; `analytics/` not traced.
 ````
 
-The review summary for the same review, as posted on the PR (see [Review summary](writing.md#review-summary)). The report keeps plain file:line; the summary links each one to a pinned commit. `example-org/shop` and both SHAs are fictional.
+The review summary for the same review, as posted on the PR (see [Review summary](writing.md#review-summary)). The report keeps plain file:line; the summary links each one to a pinned commit. `example-org/shop` and both SHAs are fictional, so the links are placeholders that do not open.
 
 ````markdown
 ## Review summary
@@ -144,7 +144,7 @@ flowchart LR
 
 `analytics/` defines its own `payable_cents()`. Should it change with this one?
 
-Changed files link to head `3f1c9a7`; other files link to base `9e8d7c6`.
+Changed lines link to head `3f1c9a7`; files outside the diff link to base `9e8d7c6`.
 
 <sub>Reviewed 1 file, 1 inline comment</sub>
 ````
@@ -243,7 +243,7 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 
 ## 範例
 
-格式同上面英文段落的範例，案例是[金流案例](../docs/research.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查發到 PR 上的 [review 總評](writing.md#review-總評)版本：報告維持純文字 file:line，總評把每個 file:line 連到固定的 commit。`example-org/shop` 和兩個 SHA 都是虛構的。
+格式同上面英文段落的範例，案例是[金流案例](../docs/research.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查發到 PR 上的 [review 總評](writing.md#review-總評)版本：報告維持純文字 file:line，總評把每個 file:line 連到固定的 commit。`example-org/shop` 和兩個 SHA 都是虛構的，所以這些連結只是示意，點了打不開。
 
 ## Sources / 參考依據
 
