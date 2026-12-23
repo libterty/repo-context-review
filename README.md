@@ -63,6 +63,8 @@ When you review a PR or a branch (a PR link or `--base`), you get the review rep
 
 Every report includes a small Mermaid diagram of the verified path, with unverified edges dashed and marked `?`. A review opens with `Confidence Score: N/5` and a High, Medium or Low impact line, and labels each finding `P0`, `P1` or `P2`. The score drops with the severity of the findings and is capped at 4 when coverage shows unchecked areas. See [report format](references/report.md).
 
+Ask the agent to save a `map` when you plan to review the same repository again. It writes the map only to a path you pick, outside the reviewed repository by default. In a later `review --plan advanced`, point the agent to that file. It first checks which mapped paths changed since the map's revision, re-verifies those parts, and still cites the reviewed code for every claim. See [the map guide](references/map.md).
+
 ## Check a change against its tickets
 
 Pass the tickets the change must follow, such as Jira, GitHub Issues, Linear or internal tracker pages. Repeat `--ticket` for each URL.
