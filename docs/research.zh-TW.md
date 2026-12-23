@@ -95,6 +95,7 @@ repo-context-review review --worktree --focus services/orders --term order_id --
 | `before_scan` | 計數器 | 同 `hunks_old_new` | 契約 |
 | `after_scan` | 計數器 | 同 `hunks_old_new` | 契約 |
 | `prior_commits_for_changed_paths` | 字串清單 | `review` 且至少讀取了一個變更檔。每筆是 `<短 ID> <日期>` | 契約 |
+| `prior_reverts_for_changed_paths` | revert 清單 | Appears: `--plan advanced`，`review` 且至少讀取了一個變更檔。可以是空清單。`old` 以前動過已讀變更檔、subject 或 body 有 revert 或事故字詞的提交，新的在前。最多搜尋最新 1,000 個這類提交 | 契約 |
 | `terms` | 字串清單 | 同 `project_context`。可以是空清單，最多 32 個 | 契約 |
 | `other_file_hits` | hit 清單 | 至少有一個搜尋詞 | 契約 |
 | `tests_or_docs` | hit 清單 | 至少有一個搜尋詞 | 契約 |
@@ -106,6 +107,8 @@ repo-context-review review --worktree --focus services/orders --term order_id --
 
 diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時再加上 `tickets`，不會有任何掃描相關的 key。
 
+`prior_reverts_for_changed_paths` 只讀本機 `git log`，查的路徑跟 `prior_commits_for_changed_paths` 相同：刪除的檔案和改名前後的兩個名稱都會在 `old` 查，但不會再往前追改名。訊息裡有完整單字 `revert`、`rollback`、`incident`、`hotfix` 或 `This reverts commit`（不分大小寫）才算符合，所以 `hotfixes`、`reverted`、`001_rollback_users` 不會命中，`hotfix/cart` 分支名稱或 `rollback.sql` 檔名則會。命中只是線索，不是 finding，每個提交都要讀過。shallow clone（`shallow` 為 true）只會查到本機有的提交。
+
 `project_context` 包含 `languages`（`{name: string, files: integer, example: string}` 的清單）、`manifests`（路徑清單）、`signals`（物件清單，含字串 `kind`、`name`、`path`、`evidence`，以及選擇性的整數 `line`）和 `coverage`（計數器）。`security_review` 包含 `status`（string）、`checks`（字串清單）、`dependency_changes` 和 `deployment_changes`（路徑清單）。`tickets` 包含 `status`、`source`（string）、`checks`（字串清單）和 `items`（票證網址）。
 
 ### 形狀
@@ -116,6 +119,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | Hit | `[path: string, line: integer, match: string]`。行號從 1 開始 |
 | Edge | `[caller: string, callee: string, path: string, line: integer]`。行號從 1 開始 |
 | Hunks | `{path: [[[lo, hi], ...], [[lo, hi], ...]]}`。第一組是舊版的行範圍，第二組是新版的。只列出前 `--limit` 個檔案 |
+| Revert | `[commit: string, date: string, match: string]`。短 commit ID、`YYYY-MM-DD` 格式的 committer 日期，以及第一個命中的字詞（小寫） |
 | 計數器 | 值都是整數的 object。巢狀的 `parse_errors` 物件，每個語言一個整數 |
 
 ### 計數器
@@ -189,7 +193,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--ticket` | 只有 `review`。票證網址，可重複。最多 10 個不重複的網址，每個最多 2048 字元 |
 | `--focus` | 優先列出與掃描的目錄 |
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
-| `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前只多一個 `plan` |
+| `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
 `map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install` 和 `sync-profiles` 不能與任何檢查用的 flag 並用，包括 `--plan`。
 
@@ -206,6 +210,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 票證網址（--ticket） | 10 個，每個最多 2048 字元 |
 | 每個清單的筆數（--limit） | 1 到 200，預設 24。`changed` 至少顯示 50 筆 |
 | `areas` 的目錄數 | 20 |
+| `prior_reverts_for_changed_paths` 搜尋的提交數 | 1,000 |
 
 | Exit code | 意義 |
 |---|---|

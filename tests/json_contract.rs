@@ -11,7 +11,7 @@ use common::Fixture;
 use serde_json::{Map, Value};
 
 /// Top-level keys that are part of the contract.
-const CONTRACT_KEYS: [&str; 23] = [
+const CONTRACT_KEYS: [&str; 24] = [
     "snapshot",
     "head",
     "old",
@@ -29,6 +29,7 @@ const CONTRACT_KEYS: [&str; 23] = [
     "before_scan",
     "after_scan",
     "prior_commits_for_changed_paths",
+    "prior_reverts_for_changed_paths",
     "terms",
     "other_file_hits",
     "tests_or_docs",
@@ -81,6 +82,15 @@ const COUNTER_KEYS: [&str; 39] = [
     "after_scan.budget_skips",
     "after_scan.parse_errors",
     "project_context.coverage.invalid_json",
+];
+
+/// What `prior_reverts_for_changed_paths` reports as the match, lowercased.
+const REVERT_WORDS: [&str; 5] = [
+    "revert",
+    "rollback",
+    "incident",
+    "hotfix",
+    "this reverts commit",
 ];
 
 /// The languages `parse_errors` may name, written `parse_errors.<language>` in the docs.
@@ -159,6 +169,19 @@ fn edge(value: &Value, what: &str) {
     assert!(parts[..3].iter().all(Value::is_string), "{what}: {value}");
     assert!(
         is_int(&parts[3]) && parts[3].as_u64() >= Some(1),
+        "{what}: {value}"
+    );
+}
+
+/// `[commit: str, date: str, match: str]`: a short commit ID, its `YYYY-MM-DD` committer date
+/// and the lowercase word or phrase that matched.
+fn revert(value: &Value, what: &str) {
+    let parts = array(value, what);
+    assert_eq!(parts.len(), 3, "{what}: {value}");
+    assert!(parts.iter().all(Value::is_string), "{what}: {value}");
+    assert_eq!(parts[1].as_str().map(str::len), Some(10), "{what}: {value}");
+    assert!(
+        REVERT_WORDS.contains(&parts[2].as_str().unwrap_or_default()),
         "{what}: {value}"
     );
 }
@@ -340,6 +363,11 @@ fn check(report: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
     }
     if let Some(commits) = object.get("prior_commits_for_changed_paths") {
         assert!(array(commits, "prior_commits").iter().all(Value::is_string));
+    }
+    // Written only by `review --plan advanced`.
+    if let Some(value) = object.get("prior_reverts_for_changed_paths") {
+        assert_eq!(object.get("plan"), Some(&Value::from("advanced")));
+        shown(value, "prior_reverts_for_changed_paths", revert);
     }
     if let Some(terms) = object.get("terms") {
         assert!(array(terms, "terms").iter().all(Value::is_string));
@@ -565,6 +593,7 @@ fn every_top_level_key_shows_up_in_some_report() {
         &["review", "--base", "main"],
         &["review", "--staged", "--ticket", "https://example.com/1"],
         &["map", "--plan", "advanced"],
+        &["review", "--base", "main", "--plan", "advanced"],
     ] {
         seen.extend(check(&fx.call(args)).0);
     }
@@ -606,16 +635,17 @@ fn basic_is_the_default_plan_and_prints_the_same_bytes() {
     }
 }
 
+/// Keys that `--plan advanced` adds to a review, after `plan` itself.
+const ADVANCED_REVIEW_KEYS: [&str; 1] = ["prior_reverts_for_changed_paths"];
+
 #[test]
-fn the_advanced_plan_only_adds_the_plan_key() {
+fn the_advanced_plan_only_adds_the_plan_key_to_map_and_trace() {
     let fx = Fixture::payment();
     for args in [
         &["map"][..],
         &["trace", "payable_cents", "--head", "main"],
-        &["review", "--base", "main"],
-        // An empty review stops early; the plan key is still written.
+        // An empty review stops early; only the plan key is added.
         &["review", "--base", "HEAD"],
-        &["review", "--worktree"],
     ] {
         let basic = stdout_of(&fx, args);
         let advanced = stdout_of(&fx, &[args, &["--plan", "advanced"]].concat());
@@ -632,6 +662,33 @@ fn the_advanced_plan_only_adds_the_plan_key() {
             .filter(|line| line.trim() != PLAN_LINE)
             .collect();
         assert_eq!(without, basic, "{args:?}");
+    }
+}
+
+#[test]
+fn the_advanced_plan_only_adds_keys_to_a_review() {
+    let fx = Fixture::payment();
+    for args in [
+        &["review", "--base", "main"][..],
+        &["review", "--staged"],
+        &["review", "--worktree"],
+    ] {
+        let basic: Value = serde_json::from_str(&stdout_of(&fx, args)).expect("JSON");
+        let mut advanced: Value =
+            serde_json::from_str(&stdout_of(&fx, &[args, &["--plan", "advanced"]].concat()))
+                .expect("JSON");
+        check(&advanced);
+        let object = advanced.as_object_mut().expect("object");
+        assert_eq!(object.shift_remove("plan"), Some(Value::from("advanced")));
+        for key in ADVANCED_REVIEW_KEYS {
+            assert!(object.shift_remove(key).is_some(), "{args:?}: {key}");
+        }
+        // Same keys in the same order with the same values.
+        let order = |value: &Value| -> Vec<String> {
+            value.as_object().expect("object").keys().cloned().collect()
+        };
+        assert_eq!(order(&advanced), order(&basic), "{args:?}");
+        assert_eq!(advanced, basic, "{args:?}");
     }
 }
 
@@ -725,6 +782,7 @@ fn the_documented_limits_match_the_code() {
     assert_eq!(tickets::LIMIT, 10);
     assert_eq!(tickets::MAX_LENGTH, 2048);
     assert_eq!(repo_context_review::cli::TERM_LENGTH, 200);
+    assert_eq!(repo_context_review::git::REVERT_SCAN, 1000);
 }
 
 // --- the docs ------------------------------------------------------------------------------
@@ -823,7 +881,7 @@ fn both_docs_state_the_limits_and_exit_codes() {
             .collect::<Vec<_>>()
             .join("\n");
         for needle in [
-            "60", "32", "5,000", "512 KiB", "32 MiB", "100", "3,000", "200", "2048", "50",
+            "60", "32", "5,000", "512 KiB", "32 MiB", "100", "3,000", "200", "2048", "50", "1,000",
         ] {
             assert!(section.contains(needle), "{file}: no {needle}");
         }

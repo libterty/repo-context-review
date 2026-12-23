@@ -114,6 +114,7 @@ Every key below is either a **contract** key, which the version policy protects,
 | `before_scan` | counters | Same as `hunks_old_new` | Contract |
 | `after_scan` | counters | Same as `hunks_old_new` | Contract |
 | `prior_commits_for_changed_paths` | list of strings | `review` when at least one changed file was read. Each item is `<short id> <date>` | Contract |
+| `prior_reverts_for_changed_paths` | list of reverts | Appears: `--plan advanced`, `review` when at least one changed file was read. Can be empty. Commits at or before `old` that touched a file that was read, newest first, whose subject or body has a revert or incident word. At most the newest 1,000 such commits are searched | Contract |
 | `terms` | list of strings | Same as `project_context`. Can be empty. At most 32 | Contract |
 | `other_file_hits` | list of hits | At least one term | Contract |
 | `tests_or_docs` | list of hits | At least one term | Contract |
@@ -125,6 +126,8 @@ Every key below is either a **contract** key, which the version policy protects,
 
 A `review` whose diff is empty stops after `changed`, with `tickets` if requested. It has none of the scan keys.
 
+`prior_reverts_for_changed_paths` comes from local `git log` only. It reads the same paths as `prior_commits_for_changed_paths`: a deleted file and both names of a renamed file are searched at `old`, without following renames further back. A message matches when it has `revert`, `rollback`, `incident`, `hotfix` or `This reverts commit` as a whole word in any case, so `hotfixes`, `reverted` and `001_rollback_users` do not match, while a `hotfix/cart` branch name or a `rollback.sql` file name does. A match is a lead, not a finding: read each commit. In a shallow clone (`shallow` is true) only the commits that are present are searched.
+
 `project_context` has `languages` (a list of `{name: string, files: integer, example: string}`), `manifests` (a list of paths), `signals` (a list of objects with the strings `kind`, `name`, `path` and `evidence`, plus an optional integer `line`) and `coverage` (counters). `security_review` has `status` (string), `checks` (a list of strings), `dependency_changes` and `deployment_changes` (lists of paths). `tickets` has `status` and `source` (strings), `checks` (a list of strings) and `items` (the ticket URLs).
 
 ### Shapes
@@ -135,6 +138,7 @@ A `review` whose diff is empty stops after `changed`, with `tickets` if requeste
 | Hit | `[path: string, line: integer, match: string]`. The line number is 1-based |
 | Edge | `[caller: string, callee: string, path: string, line: integer]`. The line number is 1-based |
 | Hunks | `{path: [[[lo, hi], ...], [[lo, hi], ...]]}`. The first list holds the old line ranges, the second the new ones. Only the first `--limit` files are listed |
+| Revert | `[commit: string, date: string, match: string]`. A short commit ID, the committer date as `YYYY-MM-DD`, and the first word or phrase that matched, lowercased |
 | Counters | An object of integers. A nested `parse_errors` object holds one integer per language |
 
 ### Counters
@@ -208,7 +212,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--ticket` | `review` only. A ticket URL, repeatable. At most 10 distinct URLs, each at most 2048 characters |
 | `--focus` | A directory to list and scan first |
 | `--limit` | Items per list, an integer from 1 to 200, default 24. It changes what is shown, not what is scanned |
-| `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds only `plan` |
+| `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
 `map` and `review` take no name. `trace` needs one, and it counts as a term. `install` and `sync-profiles` cannot be combined with any inspection flag, `--plan` included.
 
@@ -225,6 +229,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | Ticket URLs (--ticket) | 10, each at most 2048 characters |
 | Items per list (--limit) | 1 to 200, default 24. `changed` shows at least 50 |
 | Directories in `areas` | 20 |
+| Commits searched for `prior_reverts_for_changed_paths` | 1,000 |
 
 | Exit code | Meaning |
 |---|---|
