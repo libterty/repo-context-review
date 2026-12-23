@@ -101,6 +101,7 @@ Every key below is either a **contract** key, which the version policy protects,
 | `head` | string | Always. The commit ID of `--head` (default HEAD) | Contract |
 | `old` | string | `review` only. The merge base for `--base`, otherwise the head commit | Contract |
 | `shallow` | boolean | Always | Contract |
+| `plan` | string | `--plan` other than `basic`. Currently only `advanced`. A missing key means `basic` | Contract |
 | `untracked_count` | integer | The snapshot is `WORKTREE`: `map` and `trace` without `--head`, and `review --worktree` | Contract |
 | `changed` | list of paths | `review` only. Shows at least 50 items even when `--limit` is lower | Contract |
 | `tickets` | object | `review` with `--ticket` | Contract |
@@ -207,8 +208,9 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--ticket` | `review` only. A ticket URL, repeatable. At most 10 distinct URLs, each at most 2048 characters |
 | `--focus` | A directory to list and scan first |
 | `--limit` | Items per list, an integer from 1 to 200, default 24. It changes what is shown, not what is scanned |
+| `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds only `plan` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install` cannot be combined with any inspection flag.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install` and `sync-profiles` cannot be combined with any inspection flag, `--plan` included.
 
 | Limit | Value |
 |---|---|
@@ -234,8 +236,8 @@ A term you give that is over 200 characters exits 2. An inferred term over 200 c
 
 ### Version policy
 
-- **Major.** Remove or rename a key. Change the order or type of a hit or edge, or any other type. Change an exit code. Remove a flag or change what it means. Lower a limit.
-- **Minor.** Add a key, a counter, a flag or a language. Raise a limit.
+- **Major.** Remove or rename a key. Change the order or type of a hit or edge, or any other type. Change an exit code. Remove a flag or change what it means. Remove or rename a `--plan` level. Lower a limit.
+- **Minor.** Add a key, a counter, a flag, a `--plan` level or a language. Raise a limit.
 - **Patch.** Fixes that change none of the above.
 
 Not part of the contract: whitespace and indentation, key order, ASCII escaping of non-ASCII characters, and the informational keys `areas` and `base_tip`. Parse the output as JSON and read keys by name.

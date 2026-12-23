@@ -14,7 +14,7 @@ Default to read-only review. Do not upload code, post comments, change files, in
 - For a PR, confirm its actual base and head. Pin the SHAs. If only a link is available, use read-only PR metadata, paginated diffs, revision-specific files, history and discussion. Check default-branch search hits against the reviewed SHA. State any gaps.
 - Locally, respect the requested scope. If unspecified, inspect git --no-optional-locks status --short first. Prefer the worktree for local changes. For a branch use the PR target, explicit project policy, or origin/HEAD and disclose any inference. Ask only if ambiguity changes the review. Do not fetch or switch branches.
 - Find the binary. If `bin/repo-context-review` (`bin/repo-context-review.exe` on Windows) exists beside this SKILL.md, use its absolute path. Otherwise use `repo-context-review` from PATH. From the target Git root run it with one of the commands below. It needs Git 2.30 or newer. Pass arguments as data. Never evaluate a prompt as a shell command. If the binary is unavailable, use the equivalent read-only Git queries.
-- map and trace NAME use tracked working files unless given --head REF. For review choose exactly one scope. Use --base REF [--head HEAD] for the merge base through head, --staged for HEAD through index, or --worktree for HEAD through tracked edits including staged changes. List untracked files separately where relevant. Use --focus DIR to prioritize a subtree and repeat --term NAME for old/new identifiers or event names. Pass each ticket URL the user gives with its own --ticket URL, even if they listed them with commas.
+- map and trace NAME use tracked working files unless given --head REF. For review choose exactly one scope. Use --base REF [--head HEAD] for the merge base through head, --staged for HEAD through index, or --worktree for HEAD through tracked edits including staged changes. List untracked files separately where relevant. Use --focus DIR to prioritize a subtree and repeat --term NAME for old/new identifiers or event names. Pass each ticket URL the user gives with its own --ticket URL, even if they listed them with commas. Use --plan advanced only when the user asks for it; it currently only adds "plan": "advanced" to the JSON, and later releases add checks to it.
 
 ## Identify the component and its controls
 
@@ -71,7 +71,7 @@ Shape every map, trace and review report as described in [the report format](ref
 "$BIN" review --worktree
 ```
 
-map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --base 比較 merge base 到 head，不含本機修改；--staged 比較 HEAD 到 index；--worktree 比較 HEAD 到目前已追蹤內容，含暫存。三種模式均可用 --focus 目錄調整優先順序，或多次 --term 指定關鍵字、事件名與欄位。使用者給的每個 ticket 網址各用一次 --ticket URL 傳入，即使使用者用逗號隔開。預設只列前 24 筆，可用 --limit 80 展開。
+map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --base 比較 merge base 到 head，不含本機修改；--staged 比較 HEAD 到 index；--worktree 比較 HEAD 到目前已追蹤內容，含暫存。三種模式均可用 --focus 目錄調整優先順序，或多次 --term 指定關鍵字、事件名與欄位。使用者給的每個 ticket 網址各用一次 --ticket URL 傳入，即使使用者用逗號隔開。預設只列前 24 筆，可用 --limit 80 展開。使用者要求時才加 --plan advanced；目前只會在 JSON 加上 "plan": "advanced"，之後的版本會再加入檢查。
 
 ## 辨識模組與資安控制措施
 
