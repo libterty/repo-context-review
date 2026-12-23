@@ -63,3 +63,35 @@ fn skill_md_has_the_plan_suggestion_rule_in_both_languages() {
         }
     }
 }
+
+#[test]
+fn skill_md_does_not_take_the_change_itself_as_evidence_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, needles) in [
+        (
+            "English",
+            english,
+            [
+                "the change itself adds or modifies",
+                "evidence from outside the change",
+                "keep the issue as unconfirmed",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            [
+                "這次變更自己新增或修改",
+                "變更以外的依據",
+                "列為待確認，寫出缺哪份證據",
+            ],
+        ),
+    ] {
+        for needle in needles {
+            assert!(half.contains(needle), "{language} section lacks {needle}");
+        }
+    }
+}
