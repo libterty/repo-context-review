@@ -1,13 +1,16 @@
 name: Linked issue
 
-# Every PR must close at least one issue in this repository with a closing keyword in the PR
-# description: "Closes #N" (or Close/Closed, Fix/Fixes/Fixed, Resolve/Resolves/Resolved, any case,
-# optional colon). "owner/repo#N" and full issue URLs count when they name this repository.
-# Issues linked only under Development in the PR sidebar do not count: unlinking one sends no PR
-# event, so the check could stay green after the last issue is removed. Editing the description
-# re-runs the check.
-# Text inside fenced code blocks, inline code and HTML comments is ignored.
-# The linked-issue job is a required status check; keep its name stable.
+# Every PR into the default branch must close at least one issue in this repository, and the PR
+# description must say so with a closing keyword: "Closes #N" (or Close/Closed, Fix/Fixes/Fixed,
+# Resolve/Resolves/Resolved, any case, optional colon; "owner/repo#N" and issue URLs of this
+# repository count too).
+# An issue counts only when both hold:
+# - GitHub lists it in the PR's closingIssuesReferences. GitHub parses the Markdown itself, so a
+#   keyword inside code or a quote does not count, and only PRs into the default branch have any.
+# - The description names it after a closing keyword. Issues linked only under Development in the
+#   PR sidebar do not count: unlinking one sends no PR event, so the check could stay green.
+# Editing the description re-runs the check. The linked-issue job is a required status check; keep
+# its name stable.
 #
 # Security: pull_request runs this file from the PR's merge ref, so a PR can change it. That is
 # accepted (decision in #114): the token is read-only, nothing from the PR is checked out or run,
@@ -44,45 +47,62 @@ jobs:
               return;
             }
 
-            // Drop text GitHub would not treat as a closing reference: HTML comments, fenced code
-            // blocks (an unclosed fence runs to the end) and inline code spans.
-            const body = (pr.body || '')
-              .replace(/\r\n?/g, '\n')
-              .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
-              .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, ' ')
-              .replace(/(`+)[^\n]*?\1/g, ' ');
+            // GitHub links closing keywords only for PRs into the default branch.
+            const defaultBranch = context.payload.repository.default_branch;
+            if (pr.base.ref !== defaultBranch) {
+              core.setFailed(
+                `This PR targets ${pr.base.ref}. GitHub closes issues only from PRs into ` +
+                `${defaultBranch}, so open it against ${defaultBranch}.`,
+              );
+              return;
+            }
 
+            // Issue numbers the description names after a closing keyword.
             const here = `${owner}/${repo}`.toLowerCase();
             const name = '[A-Za-z0-9_.-]+';
             const keyword = String.raw`(?<![\w/#-])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?::[ \t]*|[ \t]+)`;
             const target = String.raw`(?:https?://github\.com/(${name})/(${name})/issues/|(?:(${name})/(${name}))?#)(\d+)(?![\w-])`;
-            const pattern = new RegExp(keyword + target, 'gi');
-            const candidates = new Set();
-            for (const m of body.matchAll(pattern)) {
+            const named = new Set();
+            for (const m of (pr.body || '').matchAll(new RegExp(keyword + target, 'gi'))) {
               const refOwner = m[1] ?? m[3];
               const refRepo = m[2] ?? m[4];
               if (refOwner && `${refOwner}/${refRepo}`.toLowerCase() !== here) continue;
-              candidates.add(Number(m[5]));
+              named.add(Number(m[5]));
             }
 
-            // Each candidate must be an issue (not a PR) that exists in this repository.
-            for (const number of [...candidates].slice(0, 20)) {
-              try {
-                const { data } = await github.rest.issues.get({ owner, repo, issue_number: number });
-                // A transferred issue redirects to its new repository; it no longer counts here.
-                const inRepo = data.repository_url.toLowerCase().endsWith(`/repos/${here}`);
-                if (inRepo && !data.pull_request) {
-                  core.info(`Closes #${number}.`);
-                  return;
-                }
-                core.info(`#${number} is ${data.pull_request ? 'a pull request' : 'not in this repository'}.`);
-              } catch (error) {
-                if (![404, 410].includes(error.status)) throw error;
-                core.info(`#${number} does not exist in this repository.`);
+            // Issues GitHub itself links as closing, all pages.
+            const linked = [];
+            let after = null;
+            do {
+              const result = await github.graphql(
+                `query($owner: String!, $repo: String!, $number: Int!, $after: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      closingIssuesReferences(first: 100, after: $after) {
+                        nodes { number repository { nameWithOwner } }
+                        pageInfo { hasNextPage endCursor }
+                      }
+                    }
+                  }
+                }`,
+                { owner, repo, number: pr.number, after },
+              );
+              const refs = result.repository.pullRequest.closingIssuesReferences;
+              for (const node of refs.nodes) {
+                if (node.repository.nameWithOwner.toLowerCase() === here) linked.push(node.number);
               }
+              after = refs.pageInfo.hasNextPage ? refs.pageInfo.endCursor : null;
+            } while (after);
+
+            const both = linked.filter((n) => named.has(n));
+            if (both.length > 0) {
+              core.info(`Closes ${both.map((n) => `#${n}`).join(', ')}.`);
+              return;
             }
+            core.info(`Named in the description: ${[...named].map((n) => `#${n}`).join(', ') || 'none'}.`);
+            core.info(`Linked by GitHub: ${linked.map((n) => `#${n}`).join(', ') || 'none'}.`);
             core.setFailed(
               'This PR does not close an issue in this repository. Add a line such as "Closes #123" ' +
-              '(the issue number) to the PR description. Issues linked under Development in the PR ' +
-              'sidebar do not count. No issue yet? Open one first.',
+              '(the issue number) to the PR description, outside code blocks and quotes. Issues ' +
+              'linked only under Development in the PR sidebar do not count. No issue yet? Open one first.',
             );

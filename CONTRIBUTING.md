@@ -39,7 +39,7 @@ CI runs the tests on Linux and Windows for every pull request. The macOS arm64 t
 
 ### PR automation
 
-- **Every PR needs a linked issue.** Add `Closes #N` (or `Fixes #N`, `Resolves #N`) to the PR description, where `#N` is an issue in this repository. The required `linked-issue` check fails until the description has one; editing the description re-runs it. Issues linked only under Development in the PR sidebar do not count, and neither does a keyword inside a code block. Dependabot PRs are exempt.
+- **Every PR needs a linked issue.** Add `Closes #N` (or `Fixes #N`, `Resolves #N`) to the PR description, where `#N` is an issue in this repository. The required `linked-issue` check fails until the description has one; editing the description re-runs it. The PR must target `main`. Issues linked only under Development in the PR sidebar do not count, and neither does a keyword inside code or a quote. Dependabot PRs are exempt.
 - **Reviewers and assignees are set for you.** The code owners are requested as reviewers, and the PR author and every commit author are assigned. Fork PRs are skipped: their token is read-only.
 - **Qodo reviews after a code owner approves.** Qodo writes the PR summary when the PR opens, but its code review starts only when a code owner approves the PR.
 - **A PR the code owner opened:** a code owner starts Qodo by adding the `qodo-review` label. On the PR page, click the gear next to Labels in the right sidebar and pick `qodo-review`, or run `gh pr edit <N> --add-label qodo-review`. The label is removed automatically once Qodo is asked, so add it again to ask for another review after new commits. Qodo is asked once per commit.
