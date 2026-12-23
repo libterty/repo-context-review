@@ -242,11 +242,11 @@ A term you give that is over 200 characters exits 2. An inferred term over 200 c
 
 ### Version policy
 
-- **Major.** Remove or rename a key. Change the order or type of a hit or edge, or any other type. Change an exit code. Remove a flag or change what it means. Remove or rename a `--plan` level. Lower a limit.
+- **Major.** Remove or rename a key. Change the field order or the type of a hit or edge, or any other type. Change an exit code. Remove a flag or change what it means. Remove or rename a `--plan` level. Lower a limit.
 - **Minor.** Add a key, a counter, a flag, a `--plan` level or a language. Raise a limit.
 - **Patch.** Fixes that change none of the above.
 
-Not part of the contract: whitespace and indentation, key order, ASCII escaping of non-ASCII characters, and the informational keys `areas` and `base_tip`. Parse the output as JSON and read keys by name.
+Not part of the contract: whitespace and indentation, key order, ASCII escaping of non-ASCII characters, and the informational keys `areas` and `base_tip`. The order of the items within a list is not part of the contract either; only the field order inside each hit and edge is. Parse the output as JSON and read keys by name.
 
 ## An example from a deployment configuration
 

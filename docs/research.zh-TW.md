@@ -227,7 +227,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - **Minor。** 新增 key、計數器、flag、`--plan` 等級或語言；提高上限。
 - **Patch。** 不改變以上任何一項的修正。
 
-不屬於契約的有：空白與縮排、key 的順序、非 ASCII 字元的跳脫方式，以及資訊性的 `areas` 和 `base_tip`。請以 JSON 解析輸出，依名稱讀取 key。
+不屬於契約的有：空白與縮排、key 的順序、非 ASCII 字元的跳脫方式，以及資訊性的 `areas` 和 `base_tip`。清單內各項的排列順序也不屬於契約，契約只規範每個 hit 和 edge 內的欄位順序。請以 JSON 解析輸出，依名稱讀取 key。
 
 ## 實測一行改動如何影響金流
 
