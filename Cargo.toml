@@ -9,7 +9,9 @@ license = "MIT"
 [dependencies]
 aho-corasick = "1.1.5"
 clap = { version = "4.6.10", features = ["derive"] }
-mermaid-text = { version = "=0.58.0", default-features = false }
+# Unreleased upstream master: default-features = false drops gantt and chrono (leboiko/markdown-reader#66).
+# Switch back to a crates.io version once one includes it.
+mermaid-text = { git = "https://github.com/leboiko/markdown-reader", rev = "9bb3c721dc770aa76911ae34b463fefdd4c9043c", default-features = false }
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
@@ -35,7 +37,3 @@ strip = true
 
 [dev-dependencies]
 tempfile = "3.27.0"
-
-# Vendored without chrono's clock feature; see vendor/mermaid-text/VENDOR.md.
-[patch.crates-io]
-mermaid-text = { path = "vendor/mermaid-text" }
