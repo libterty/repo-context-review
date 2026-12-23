@@ -1,10 +1,10 @@
 # repo-context-review
 
-**English** · [繁體中文](README.zh-TW.md)
+**English** · [繁體中文](README.zh-TW.md) · [Documentation](docs/README.md)
 
 Trace a change from the diff to the code that depends on it. This skill helps Claude Code and Codex review existing Git projects, explain call paths, and check design decisions against the implementation.
 
-A one-line change can turn `200` cents into `2.0` while the checkout still sends the result as `amount_cents`. The reviewer follows that value through an import alias, checks the payment contract, and explains why an empty-cart test still passes. [See the worked example](docs/research.md#the-payment-example).
+A one-line change can turn `200` cents into `2.0` while the checkout still sends the result as `amount_cents`. The reviewer follows that value through an import alias, checks the payment contract, and explains why an empty-cart test still passes. [See the worked example](docs/guides/review-workflow.md#the-payment-example).
 
 ## Install
 
@@ -87,7 +87,7 @@ The agent opens each ticket in a browser tool such as Claude in Chrome, using yo
 
 ## How the review works
 
-![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/review-flow.svg)
+![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/assets/review-flow.svg)
 
 ## Project detection and security review
 
@@ -172,7 +172,7 @@ repo-context-review review --worktree --focus services/orders --term order_id
 
 ## Limits and data handling
 
-Python, TypeScript, JavaScript, Go and Rust use tree-sitter to find call candidates, up to two hops (`call_candidates_hop_1` and `call_candidates_hop_2`). Other languages use text and declaration hints. Rust paths resolve `use` aliases and `crate::`, `self::`, `super::` and `Self::`; calls inside macros (`println!`, `assert_eq!`) and trait dispatch through generics or `dyn` are not followed. Files that fail to parse are counted in `parse_errors`. Verify aliases, dynamic dispatch, event bindings and runtime configuration before reporting impact. Look at `coverage`, `shallow` and each result's `total` before drawing conclusions. [Research notes and scan limits](docs/research.md). The JSON keys and flags follow the [versioned contract](docs/research.md#json-and-cli-contract-100).
+Python, TypeScript, JavaScript, Go and Rust use tree-sitter to find call candidates, up to two hops (`call_candidates_hop_1` and `call_candidates_hop_2`). Other languages use text and declaration hints. Rust paths resolve `use` aliases and `crate::`, `self::`, `super::` and `Self::`; calls inside macros (`println!`, `assert_eq!`) and trait dispatch through generics or `dyn` are not followed. Files that fail to parse are counted in `parse_errors`. Verify aliases, dynamic dispatch, event bindings and runtime configuration before reporting impact. Look at `coverage`, `shallow` and each result's `total` before drawing conclusions. [Research notes and scan limits](docs/guides/review-workflow.md). The JSON keys and flags follow the [versioned contract](docs/reference/json-and-cli.md).
 
 The analyzer runs locally without a model API. Use a trusted Git checkout. Git filters or missing objects can involve external programs or network access. Your agent may send the context it reads, including ticket pages opened with `--ticket`, to its configured model. Do not pass ticket URLs that carry tokens in the query string. Treat the filename exclusions as a convenience, not a secret scanner.
 

@@ -1,5 +1,5 @@
 //! TypeScript and JavaScript call candidates and syntax-tree seeds, end to end. There is no
-//! Python reference for these: the expected values are derived from docs/rust-port-plan.md
+//! Python reference for these: the expected values are derived from docs/archive/rust-port-plan.md
 //! (Phase 6, decisions D5 to D7). Paths in expectations are repository-relative with `/`.
 
 mod common;

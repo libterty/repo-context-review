@@ -1,10 +1,10 @@
 # repo-context-review
 
-[English](README.md) · **繁體中文**
+[English](README.md) · **繁體中文** · [文件索引](docs/README.zh-TW.md)
 
 從一段 diff 追到真正受影響的功能。你可以在既有 Git 專案裡用 Claude Code 或 Codex 審查變更、追呼叫鏈，並查證當初的設計決策。
 
-例如，一行換算把 `200` 分改成 `2.0`，結帳端卻仍把結果當成 `amount_cents` 送給金流。這套 Skill 會沿著匯入別名追到結帳端，核對金流契約，再說明為什麼只測空購物車抓不到問題。[查看完整案例](docs/research.zh-TW.md#實測一行改動如何影響金流)
+例如，一行換算把 `200` 分改成 `2.0`，結帳端卻仍把結果當成 `amount_cents` 送給金流。這套 Skill 會沿著匯入別名追到結帳端，核對金流契約，再說明為什麼只測空購物車抓不到問題。[查看完整案例](docs/guides/review-workflow.zh-TW.md#實測一行改動如何影響金流)
 
 ## 安裝
 
@@ -87,7 +87,7 @@ Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 sessi
 
 ## 審查流程
 
-![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/review-flow.zh-TW.svg)
+![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/assets/review-flow.zh-TW.svg)
 
 ## 專案辨識與資安審查
 
@@ -172,7 +172,7 @@ repo-context-review review --worktree --focus services/orders --term order_id
 
 ## 限制與資料處理
 
-Python、TypeScript、JavaScript、Go、Rust 用 tree-sitter 找呼叫候選，最多追兩層（`call_candidates_hop_1`、`call_candidates_hop_2`）。其他語言以文字和宣告位置為主。Rust 會解析 `use` 別名和 `crate::`、`self::`、`super::`、`Self::` 路徑；巨集裡的呼叫（`println!`、`assert_eq!`）和透過泛型或 `dyn` 的 trait 派發不會追。無法解析的檔案會計入 `parse_errors`。匯入別名、動態派發、事件綁定和實際環境設定都需要再確認。下結論前先看 `coverage`、`shallow` 與各項結果的 `total`。[研究筆記與掃描上限](docs/research.zh-TW.md)。JSON 欄位和參數遵守有版本政策的[契約](docs/research.zh-TW.md#json-與-cli-契約100)。
+Python、TypeScript、JavaScript、Go、Rust 用 tree-sitter 找呼叫候選，最多追兩層（`call_candidates_hop_1`、`call_candidates_hop_2`）。其他語言以文字和宣告位置為主。Rust 會解析 `use` 別名和 `crate::`、`self::`、`super::`、`Self::` 路徑；巨集裡的呼叫（`println!`、`assert_eq!`）和透過泛型或 `dyn` 的 trait 派發不會追。無法解析的檔案會計入 `parse_errors`。匯入別名、動態派發、事件綁定和實際環境設定都需要再確認。下結論前先看 `coverage`、`shallow` 與各項結果的 `total`。[研究筆記與掃描上限](docs/guides/review-workflow.zh-TW.md)。JSON 欄位和參數遵守有版本政策的[契約](docs/reference/json-and-cli.zh-TW.md)。
 
 分析程式在本機執行，不呼叫模型 API。請在信任的 Git 專案執行，Git 可能因為 filter 或缺少物件而呼叫外部程式或連線。Agent 讀取的內容（包括用 `--ticket` 開啟的 ticket 頁面）仍可能送到設定的模型。不要傳 query string 帶有 token 的 ticket 網址。檔名排除規則無法保證濾掉所有機密資訊。
 

@@ -808,26 +808,23 @@ fn the_documented_limits_match_the_code() {
 
 // --- the docs ------------------------------------------------------------------------------
 
-const DOCS: [(&str, &str); 2] = [
-    ("docs/research.md", "## JSON and CLI contract (1.0.0)"),
-    ("docs/research.zh-TW.md", "## JSON 與 CLI 契約（1.0.0）"),
+const DOCS: [&str; 2] = [
+    "docs/reference/json-and-cli.md",
+    "docs/reference/json-and-cli.zh-TW.md",
 ];
 
-/// The first-column keys of the contract section: rows that start with a back-quoted token.
-fn documented_keys(file: &str, heading: &str) -> Vec<String> {
-    let mut full = env!("CARGO_MANIFEST_DIR").to_owned();
-    for part in file.split('/') {
-        full.push(std::path::MAIN_SEPARATOR);
-        full.push_str(part);
-    }
+fn contract_text(file: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     // A Windows checkout may have CRLF line endings.
-    let text = std::fs::read_to_string(&full)
-        .unwrap_or_else(|err| panic!("{full}: {err}"))
-        .replace("\r\n", "\n");
-    let mut lines = text.lines().skip_while(|line| line.trim_end() != heading);
-    assert!(lines.next().is_some(), "{file} has no `{heading}` section");
-    lines
-        .take_while(|line| !line.starts_with("## "))
+    std::fs::read_to_string(path)
+        .unwrap_or_else(|err| panic!("{file}: {err}"))
+        .replace("\r\n", "\n")
+}
+
+/// The first-column keys of the contract tables.
+fn documented_keys(file: &str) -> Vec<String> {
+    contract_text(file)
+        .lines()
         .filter_map(|line| {
             let cell = line.strip_prefix("| `")?;
             let (key, rest) = cell.split_once('`')?;
@@ -836,8 +833,8 @@ fn documented_keys(file: &str, heading: &str) -> Vec<String> {
         .collect()
 }
 
-fn documented(file: &str, heading: &str) -> [BTreeSet<String>; 4] {
-    let keys = documented_keys(file, heading);
+fn documented(file: &str) -> [BTreeSet<String>; 4] {
+    let keys = documented_keys(file);
     let unique: BTreeSet<String> = keys.iter().cloned().collect();
     assert_eq!(unique.len(), keys.len(), "{file}: a key is listed twice");
     let mut top = BTreeSet::new();
@@ -862,15 +859,15 @@ fn documented(file: &str, heading: &str) -> [BTreeSet<String>; 4] {
 fn both_docs_list_the_frozen_top_level_keys() {
     let mut expected = set(&CONTRACT_KEYS);
     expected.extend(set(&INFORMATIVE_KEYS));
-    for (file, heading) in DOCS {
-        assert_eq!(documented(file, heading)[0], expected, "{file}");
+    for file in DOCS {
+        assert_eq!(documented(file)[0], expected, "{file}");
     }
 }
 
 #[test]
 fn both_docs_list_the_frozen_counters() {
-    for (file, heading) in DOCS {
-        let [_, counters, languages, _] = documented(file, heading);
+    for file in DOCS {
+        let [_, counters, languages, _] = documented(file);
         assert_eq!(counters, set(&COUNTER_KEYS), "{file}");
         assert_eq!(languages, set(&PARSE_ERROR_LANGUAGES), "{file}");
     }
@@ -878,34 +875,26 @@ fn both_docs_list_the_frozen_counters() {
 
 #[test]
 fn both_docs_list_the_flags() {
-    for (file, heading) in DOCS {
-        assert_eq!(documented(file, heading)[3], set(&FLAGS), "{file}");
+    for file in DOCS {
+        assert_eq!(documented(file)[3], set(&FLAGS), "{file}");
     }
 }
 
 #[test]
 fn both_docs_state_the_limits_and_exit_codes() {
-    for (file, heading) in DOCS {
-        let mut full = env!("CARGO_MANIFEST_DIR").to_owned();
-        for part in file.split('/') {
-            full.push(std::path::MAIN_SEPARATOR);
-            full.push_str(part);
-        }
-        let text = std::fs::read_to_string(full)
-            .expect("doc")
-            .replace("\r\n", "\n");
-        let section: String = text
-            .lines()
-            .skip_while(|line| line.trim_end() != heading)
-            .skip(1)
-            .take_while(|line| !line.starts_with("## "))
-            .collect::<Vec<_>>()
-            .join("\n");
+    for file in DOCS {
+        let section = contract_text(file);
         for needle in [
             "60", "32", "5,000", "512 KiB", "32 MiB", "100", "3,000", "200", "2048", "50", "1,000",
         ] {
             assert!(section.contains(needle), "{file}: no {needle}");
         }
         assert!(section.contains("call_candidates_hop_1"), "{file}");
+        // The diagram limits, written as 40, 50, 12 or 40、50、12.
+        assert!(section.contains("64 KiB"), "{file}: no diagram input limit");
+        assert!(
+            section.contains("40, 50, 12") || section.contains("40、50、12"),
+            "{file}: no flowchart limits"
+        );
     }
 }
