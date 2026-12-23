@@ -73,6 +73,7 @@ Take the lowest row that applies. Then cap the score at 4 when the evidence has 
 - A list's `total` is larger than its shown `items` and you did not expand it with `--limit` or check the rest.
 - Any of `changed_skipped`, `file_budget_skips`, `omitted_hits`, `omitted_terms`, `budget_skips`, `oversize`, `binary` or `parse_errors` in `coverage`, `before_scan` or `after_scan` is non-zero for a file or area the change reaches.
 - A consumer, ticket or security report you needed could not be read.
+- The review ran without the binary because the PR head commit was not in the local clone and was not fetched (see the snapshot rules in [SKILL.md](../SKILL.md)). There is no JSON to check coverage against.
 
 The reason names the main driver, for example `3/5: one P1 at the payment boundary; reports/ not traced`.
 
@@ -238,6 +239,7 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 - 某個清單的 `total` 比顯示的 `items` 多，而且沒用 `--limit` 展開或另外查過。
 - 變更會碰到的檔案或區域，在 `coverage`、`before_scan` 或 `after_scan` 裡的 `changed_skipped`、`file_budget_skips`、`omitted_hits`、`omitted_terms`、`budget_skips`、`oversize`、`binary` 或 `parse_errors` 不是 0。
 - 需要的使用端、ticket 或資安報告讀不到。
+- PR 的 head commit 不在本機、也沒有 fetch，所以這次沒有跑 binary（見 [SKILL.md](../SKILL.md) 固定比較範圍的規則），沒有 JSON 可以核對覆蓋範圍。
 
 理由寫主要原因，例如 `3/5：金流邊界有一個 P1；reports/ 沒追`。
 

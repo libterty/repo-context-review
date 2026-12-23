@@ -61,6 +61,16 @@ Use the actual target branch. For a local review, use `review --staged` or `revi
 
 When you review a PR or a branch (a PR link or `--base`), you get the review report first, then a review summary draft and one short draft comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. Nothing is posted. Copy the drafts yourself, or ask the agent to add them as a pending review. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
 
+When the PR's head commit is not in your clone (the usual case for someone else's PR), the agent asks before fetching it into a separate ref and runs the CLI on the pinned SHAs. You can also fetch it yourself first:
+
+```bash
+git fetch origin pull/<n>/head:refs/rcr/pr-<n>
+# after the review
+git update-ref -d refs/rcr/pr-<n>
+```
+
+If you decline, the agent reads the PR through `gh` instead. That review has no CLI JSON, its coverage line says so and its Confidence Score is at most 4.
+
 Every report includes a small Mermaid diagram of the verified path, with unverified edges dashed and marked `?`. A review opens with `Confidence Score: N/5` and a High, Medium or Low impact line, and labels each finding `P0`, `P1` or `P2`. The score drops with the severity of the findings and is capped at 4 when coverage shows unchecked areas. See [report format](references/report.md).
 
 Ask the agent to save a `map` when you plan to review the same repository again. It writes the map only to a path you pick, outside the reviewed repository by default. In a later `review --plan advanced`, point the agent to that file. It first checks which mapped paths changed since the map's revision, re-verifies those parts, and still cites the reviewed code for every claim. See [the map guide](references/map.md).

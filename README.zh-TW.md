@@ -61,6 +61,16 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附一段 review 總評草稿，並把每個問題各寫成一則短 comment 草稿，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。不會自動發出，可以自己貼上，或請 Agent 加成 pending review。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
 
+PR 的 head commit 不在你的 clone 裡時（審別人的 PR 通常是這樣），Agent 會先問你，同意才把它 fetch 到另一個 ref，再用固定的 SHA 執行 CLI。也可以先自己 fetch：
+
+```bash
+git fetch origin pull/<n>/head:refs/rcr/pr-<n>
+# 審完之後
+git update-ref -d refs/rcr/pr-<n>
+```
+
+不同意的話，Agent 改用 `gh` 讀 PR。這樣的審查沒有 CLI 的 JSON，查核範圍那一行會寫明，Confidence Score 最多給 4。
+
 每份報告都附一張小的 Mermaid 圖，畫出已查證的路徑，沒查證的邊用虛線標 `?`。review 最上方是 `Confidence Score: N/5` 和 High、Medium 或 Low 的影響分級，每個 finding 標 `P0`、`P1` 或 `P2`。分數依 finding 嚴重度往下扣，查核範圍有缺口時最多給 4。見[報告格式](references/report.md)。
 
 之後還會審查同一個 repo 時，可以請 Agent 把 `map` 的結果存起來。地圖只會寫到你指定的路徑，預設不放在受審的 repo 裡。之後跑 `review --plan advanced` 時告訴 Agent 地圖在哪，它會先檢查地圖建立後哪些涵蓋路徑有變動、重查那些部分，每項判斷仍引用受審版本的程式碼。見[地圖指引](references/map.md)。

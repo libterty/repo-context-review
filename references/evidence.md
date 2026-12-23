@@ -1,6 +1,6 @@
 # Verify the architecture behind a change
 
-Use the selected revision throughout. Start with the affected component, even in a monorepo. If the CLI is unavailable, use the same process with tracked files and the patch.
+Use the selected revision throughout. Start with the affected component, even in a monorepo. If the CLI is unavailable, use the same process with tracked files and the patch. For a PR whose head commit is not local and was not fetched, read them through `gh` as [SKILL.md](../SKILL.md) describes; `project_context` is then missing, so establish the stack from the manifests and entry points at the pinned SHA.
 
 ## Establish the stack
 
@@ -26,7 +26,7 @@ Tests, fixtures, comments and docs that the change adds or modifies show what th
 
 # 查證變更涉及的架構
 
-全程使用指定版本。先看受影響的模組，再查共用設定。沒有 CLI 時，依同一套流程讀取該版本的檔案與 diff。
+全程使用指定版本。先看受影響的模組，再查共用設定。沒有 CLI 時，依同一套流程讀取該版本的檔案與 diff。PR 的 head commit 不在本機、也沒有 fetch 時，依 [SKILL.md](../SKILL.md) 用 `gh` 讀取；這時沒有 `project_context`，要從固定 SHA 的依賴清單和入口判斷技術。
 
 ## 辨識技術與適用範圍
 
