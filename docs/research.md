@@ -203,7 +203,7 @@ A counter key either always appears or appears only once the event happened. A m
 
 ### CLI
 
-Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, and `sync-profiles [DIR]`. `--help` and `--version` print to stdout and exit 0.
+Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, and `diagram [FILE]`. `--help` and `--version` print to stdout and exit 0.
 
 | Flag | Meaning and rules |
 |---|---|
@@ -215,9 +215,10 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--ticket` | `review` only. A ticket URL, repeatable. At most 10 distinct URLs, each at most 2048 characters |
 | `--focus` | A directory to list and scan first |
 | `--limit` | Items per list, an integer from 1 to 200, default 24. It changes what is shown, not what is scanned |
+| `--ascii` | `diagram` only. Draw with ASCII characters instead of box-drawing characters |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install` and `sync-profiles` cannot be combined with any inspection flag, `--plan` included.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2.
 
 | Limit | Value |
 |---|---|
@@ -241,6 +242,22 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | 2 | Invalid arguments. A message goes to stderr and nothing to stdout |
 
 A term you give that is over 200 characters exits 2. An inferred term over 200 characters is dropped and counted in `coverage.long_terms_skipped`.
+
+#### `diagram`
+
+`diagram [FILE]` reads FILE, or standard input when FILE is omitted or `-`, and prints text. It prints no JSON and is outside the JSON contract; its flags, limits and exit codes are part of the CLI contract. The input is one bare Mermaid diagram or a Markdown file with fenced `mermaid` blocks (a fence opened by a line that is exactly three backticks and `mermaid`, closed by three backticks; an unclosed fence runs to the end of the input). With any fence present, only the fenced blocks are drawn, in order, separated by a blank line. A leading UTF-8 BOM is ignored. It reads only the input: no files are written, and there is no network access. Every failure exits 1 with a message on stderr and nothing on stdout, including an unreadable file, input that is not UTF-8, empty input, an unsupported kind, a diagram over a limit, and a renderer panic (caught, never shown as `panicked`). A limit rejects the whole input before any block is drawn.
+
+Only `flowchart`/`graph`, `sequenceDiagram` and `erDiagram` are drawn. Syntax is parsed leniently: what the renderer can draw is printed, even when Mermaid itself would reject it. Sequence diagrams ignore the terminal width and can be wide. Counts come from the renderer's own parser, before layout.
+
+| Limit | Value |
+|---|---|
+| Input size | 64 KiB (65,536 bytes) |
+| Mermaid blocks per input | 10 |
+| Flowchart nodes, edges, subgraphs | 40, 50, 12 |
+| Sequence participants, messages plus notes | 20, 100 |
+| ER entities, relationships | 30, 60 |
+
+Raising a `diagram` limit is a minor change; lowering one is a major change.
 
 ### Version policy
 

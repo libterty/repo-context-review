@@ -31,6 +31,7 @@ Rules:
 - Keep it small: about 12 nodes at most. Draw the path the report is about, not the whole system. Split a larger map into one diagram per flow.
 - Quote flowchart labels that contain parentheses, brackets, colons or non-ASCII text. Do not use HTML or click links.
 - Skip the diagram in a review only when the change is documentation, formatting or a single constant with no consumers to draw. Write one line instead: `No diagram: the change is too small to draw.` Never omit it silently.
+- Use only `flowchart`, `sequenceDiagram` or `erDiagram`: `repo-context-review diagram report.md` draws these as text in a terminal and rejects other kinds. It also rejects a flowchart over 40 nodes, 50 edges or 12 subgraphs, a sequence diagram over 20 participants or 100 messages and notes, an ER diagram over 30 entities or 60 relationships, and a report with more than 10 diagrams. The 12-node rule keeps you far below these.
 
 ## Finding severity
 
@@ -160,6 +161,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 - 圖要小，大約 12 個節點以內。只畫報告在講的那條路徑，不畫整個系統。地圖比較大就一條流程一張圖。
 - flowchart 的標籤有括號、方括號、冒號或中文時加引號。不要用 HTML 或 click 連結。
 - review 只有在變更是文件、格式或單一常數，且沒有使用端可畫時才省略圖，並寫一行「變更太小，不附圖」，不能默默省略。
+- 只用 `flowchart`、`sequenceDiagram` 或 `erDiagram`：`repo-context-review diagram report.md` 能把這三種圖用文字畫在終端機，其他種類會被拒絕。flowchart 超過 40 個節點、50 條邊或 12 個 subgraph，sequence diagram 超過 20 個參與者或 100 則訊息加 note，ER 圖超過 30 個實體或 60 個關係，或一份報告超過 10 張圖，也會被拒絕。照 12 個節點的規則畫，離這些上限還很遠。
 
 ## Finding 嚴重度
 

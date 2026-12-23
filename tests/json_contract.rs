@@ -98,7 +98,7 @@ const REVERT_WORDS: [&str; 5] = [
 /// The languages `parse_errors` may name, written `parse_errors.<language>` in the docs.
 const PARSE_ERROR_LANGUAGES: [&str; 5] = ["python", "typescript", "javascript", "go", "rust"];
 
-const FLAGS: [&str; 9] = [
+const FLAGS: [&str; 10] = [
     "--base",
     "--staged",
     "--worktree",
@@ -108,6 +108,7 @@ const FLAGS: [&str; 9] = [
     "--focus",
     "--limit",
     "--plan",
+    "--ascii",
 ];
 
 fn set(items: &[&str]) -> BTreeSet<String> {
@@ -795,6 +796,14 @@ fn the_documented_limits_match_the_code() {
     assert_eq!(tickets::MAX_LENGTH, 2048);
     assert_eq!(repo_context_review::cli::TERM_LENGTH, 200);
     assert_eq!(repo_context_review::git::REVERT_SCAN, 1000);
+    use repo_context_review::diagram as d;
+    assert_eq!(d::MAX_INPUT, 64 * 1024);
+    assert_eq!(
+        [d::MAX_BLOCKS, d::MAX_NODES, d::MAX_EDGES, d::MAX_SUBGRAPHS],
+        [10, 40, 50, 12]
+    );
+    assert_eq!([d::MAX_PARTICIPANTS, d::MAX_MESSAGES], [20, 100]);
+    assert_eq!([d::MAX_ENTITIES, d::MAX_RELATIONSHIPS], [30, 60]);
 }
 
 // --- the docs ------------------------------------------------------------------------------

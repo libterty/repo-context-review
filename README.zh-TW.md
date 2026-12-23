@@ -118,6 +118,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `review` | 比對變更。必須從 `--base REF`、`--staged`、`--worktree` 三者中選一個。 |
 | `install user` | 將 Skill 安裝到個人家目錄，供 Codex 和 Claude Code 在所有專案使用。 |
 | `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
+| `diagram [FILE]` | 把報告裡的 Mermaid 圖用文字畫在終端機。見[畫出圖表](#畫出圖表)。 |
 | `sync-profiles [DIR]` | 把 repo-context-review checkout（預設為目前的 Git 根目錄）的 `references/projects/secrets/` 私有設定檔複製到兩個使用者安裝目錄。見[貢獻指南](CONTRIBUTING.zh-TW.md#文件)。 |
 
 ### 參數
@@ -133,10 +134,22 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `--head REF` | `map`、`trace`、`review --base` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。 |
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
+| `--ascii` | `diagram` | 只用 ASCII 字元繪圖，不用框線字元。 |
 | `-h`、`--help` | 所有指令 | 顯示用法後結束。 |
 | `-V`、`--version` | 所有指令 | 顯示版本後結束。 |
 
 `--head` 不能和 `--staged` 或 `--worktree` 一起用。工具不分析未追蹤檔案的內容，也不會自動更新遠端分支。每個搜尋詞最長 200 個字元。合併 `trace` 名稱、手動指定的詞和從 diff 擷取的詞後，會依序取前 32 個不重複的詞。
+
+### 畫出圖表
+
+`diagram` 把報告裡的 Mermaid 圖用文字畫出來，不需要 Markdown 預覽器就能在終端機看。它讀 FILE；省略 FILE 或寫 `-` 時讀標準輸入。輸入可以是單一一張圖的原始碼，也可以是含有 `mermaid` 程式碼區塊的 Markdown 檔，所有區塊會依序畫出。它只讀輸入、只輸出，不寫檔，不需要網路或 Git 專案。
+
+```bash
+repo-context-review diagram report.md
+printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
+```
+
+只畫 `flowchart`/`graph`、`sequenceDiagram`、`erDiagram`，其他種類以 exit 1 結束。圖一大，繪圖引擎會明顯變慢，所以 CLI 會先計數，超過下列上限就在 stderr 印出訊息並以 exit 1 結束：flowchart 超過 40 個節點、50 條邊或 12 個 subgraph；sequence diagram 超過 20 個參與者，或訊息加 note 超過 100 則；ER 圖超過 30 個實體或 60 個關係；輸入超過 64 KiB；`mermaid` 區塊超過 10 個。語法採寬鬆解析：只要繪圖引擎畫得出來就輸出，即使 Mermaid 本身會拒絕。Sequence diagram 不受終端機寬度限制，可能很寬，窄的終端機會折行。
 
 ### 其他範例
 

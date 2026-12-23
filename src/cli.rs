@@ -18,6 +18,7 @@ pub enum Mode {
     Review,
     Install,
     SyncProfiles,
+    Diagram,
 }
 
 /// How much the inspection does. Each level only adds to the one before it.
@@ -38,7 +39,8 @@ pub struct Cli {
     #[arg(value_enum)]
     mode: Mode,
     /// Symbol or event for `trace`; `user` or `project` for `install`; the checkout for
-    /// `sync-profiles` (default: the current Git root).
+    /// `sync-profiles` (default: the current Git root); the file for `diagram` (default:
+    /// standard input, also `-`).
     name: Option<String>,
     /// Review the commits since the merge base with REF.
     #[arg(long, value_name = "REF", conflicts_with_all = ["staged", "worktree"])]
@@ -72,6 +74,9 @@ pub struct Cli {
     /// Inspection plan for map, trace and review (default basic).
     #[arg(long, value_enum, value_name = "PLAN")]
     plan: Option<Plan>,
+    /// Draw `diagram` with ASCII characters only.
+    #[arg(long)]
+    ascii: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +115,11 @@ pub enum Command {
     Install(Target),
     /// Mirror `<checkout>/references/projects/secrets` into both user installs.
     SyncProfiles(Option<PathBuf>),
+    /// Render Mermaid from a file or standard input.
+    Diagram {
+        path: Option<String>,
+        ascii: bool,
+    },
     Inspect(Inspect),
 }
 
@@ -164,7 +174,13 @@ impl Cli {
         let base = non_empty(self.base);
         let head = non_empty(self.head);
         let name = self.name.filter(|n| !n.is_empty());
-        let maintenance = matches!(self.mode, Mode::Install | Mode::SyncProfiles);
+        if self.ascii && self.mode != Mode::Diagram {
+            return Err("--ascii applies only to diagram.".to_owned());
+        }
+        let maintenance = matches!(
+            self.mode,
+            Mode::Install | Mode::SyncProfiles | Mode::Diagram
+        );
         if maintenance {
             if base.is_some()
                 || head.is_some()
@@ -175,14 +191,20 @@ impl Cli {
                 || !self.ticket.is_empty()
                 || self.plan.is_some()
             {
-                let command = if self.mode == Mode::Install {
-                    "install"
-                } else {
-                    "sync-profiles"
+                let command = match self.mode {
+                    Mode::Install => "install",
+                    Mode::Diagram => "diagram",
+                    _ => "sync-profiles",
                 };
                 return Err(format!(
                     "Do not combine {command} with inspection arguments."
                 ));
+            }
+            if self.mode == Mode::Diagram {
+                return Ok(Command::Diagram {
+                    path: name,
+                    ascii: self.ascii,
+                });
             }
             if self.mode == Mode::SyncProfiles {
                 return Ok(Command::SyncProfiles(name.map(PathBuf::from)));
