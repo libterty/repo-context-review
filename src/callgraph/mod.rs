@@ -353,8 +353,9 @@ fn is_test_code(edge: &Edge) -> bool {
 /// that stands for no known definition falls back to its last segment. Hop 2 looks for the
 /// names hop 1 found in the same way. Each hop lists production code first, then tests and
 /// fixtures, each in the order found; the 200 edges that name the next hop are taken before
-/// that. An edge that neither its callee nor (in hop 1) its caller matched by full path is
-/// also in `by_name`.
+/// that. Within each of those two groups, hop 2 lists the edges matched by full path before
+/// those matched by their last segment only. An edge that neither its callee nor (in hop 1) its
+/// caller matched by full path is also in `by_name`.
 pub fn expand<'d, 'a: 'd>(
     edges: &'a [Edge],
     terms: &'d [String],
@@ -411,9 +412,9 @@ pub fn expand<'d, 'a: 'd>(
         }
         active = Active::new(names, full);
     }
-    for hop in &mut hops {
-        hop.sort_by_key(|edge| is_test_code(edge));
-    }
+    let [first, second] = &mut hops;
+    first.sort_by_key(|edge| is_test_code(edge));
+    second.sort_by_key(|edge| (is_test_code(edge), by_name.contains(edge)));
     Expansion { hops, by_name }
 }
 
@@ -742,6 +743,35 @@ mod tests {
                 vec!["z.q -> m.a @2", "z.s -> obj.a @4"]
             ]
         );
+    }
+
+    #[test]
+    fn hop_two_lists_full_path_matches_before_last_segment_matches() {
+        // Hop 1 names `m.a` by full path and `go` from a call on an unknown receiver. In hop 2
+        // the callers of `m.a` come first, then the edges that only matched `go`, each kind in
+        // the order found and production code before tests.
+        let at = |caller: &str, callee: &str, path: &str, line: usize| Edge {
+            path: Arc::from(path),
+            ..edge(caller, callee, line)
+        };
+        let edges = [
+            at("m.a", "pricing.pay", "m.py", 1),
+            at("pricing.pay", "obj.go", "m.py", 2),
+            at("z.s", "w.go", "z.py", 3),
+            at("tests.t.check", "m.a", "tests/t.py", 4),
+            at("z.t", "v.go", "z.py", 5),
+            at("z.q", "m.a", "z.py", 6),
+            at("tests.t.run", "u.go", "tests/t.py", 7),
+            at("z.r", "m.a", "z.py", 8),
+        ];
+        let words = terms(&["pay"]);
+        let defs = Definitions {
+            changed: set(&["pricing.pay"]),
+            all: set(&["pricing.pay", "m.a", "z.q", "z.r", "z.s", "z.t"]),
+        };
+        let found = expand(&edges, &words, &defs);
+        let lines: Vec<usize> = found.hops[1].iter().map(|e| e.line).collect();
+        assert_eq!(lines, [6, 8, 3, 5, 4, 7]);
     }
 
     #[test]
