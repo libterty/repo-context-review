@@ -39,10 +39,11 @@ make check
 
 ### PR 自動化
 
-- **每個 PR 都要連結 issue。** 在 PR 說明加上 `Closes #N`（或 `Fixes #N`、`Resolves #N`），`#N` 是這個 repo 的 issue；也可以在 PR 右側欄的 Development 連結 issue。沒有連結前，必要檢查 `linked-issue` 會失敗。從右側欄連結不會重跑檢查，連結後請編輯一下 PR 說明或手動重跑檢查。Dependabot 的 PR 不用連結。
-- **Reviewer 和 assignee 會自動設定。** 系統會請 code owner 當 reviewer，並把 PR 作者和每個 commit 作者設為 assignee。
+- **每個 PR 都要連結 issue。** 在 PR 說明加上 `Closes #N`（或 `Fixes #N`、`Resolves #N`），`#N` 是這個 repo 的 issue。PR 說明裡沒有這一行，必要檢查 `linked-issue` 就會失敗；編輯 PR 說明會重跑檢查。只在 PR 右側欄 Development 連結的 issue 不算，寫在程式碼區塊裡的也不算。Dependabot 的 PR 不用連結。
+- **Reviewer 和 assignee 會自動設定。** 系統會請 code owner 當 reviewer，並把 PR 作者和每個 commit 作者設為 assignee。fork 來的 PR 拿到的 token 是唯讀的，所以不會自動設定。
 - **Code owner 核准後才跑 Qodo。** PR 開啟時 Qodo 只寫 PR 摘要，code review 要等 code owner 核准 PR 才開始。
-- **Code owner 自己開的 PR，或 fork 來的 PR：** 由 code owner 加上 `qodo-review` label 來啟動 Qodo。在 PR 頁面右側欄點 Labels 旁的齒輪，選 `qodo-review`；或執行 `gh pr edit <N> --add-label qodo-review`。送出請求後 label 會自動移除，有新 commit 想再跑一次就重新加上。同一個 commit 只會請 Qodo 審一次。
+- **Code owner 自己開的 PR：** 由 code owner 加上 `qodo-review` label 來啟動 Qodo。在 PR 頁面右側欄點 Labels 旁的齒輪，選 `qodo-review`；或執行 `gh pr edit <N> --add-label qodo-review`。送出請求後 label 會自動移除，有新 commit 想再跑一次就重新加上。同一個 commit 只會請 Qodo 審一次。
+- **fork 來的 PR：** fork 的 token 不能留言，所以核准和加 label 都不會啟動 Qodo。請 code owner 直接在 PR 留言 `/qodo-review`。
 
 ## 修改 JSON 或 CLI
 

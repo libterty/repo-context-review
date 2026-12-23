@@ -1,13 +1,19 @@
 name: Linked issue
 
-# Every PR must close at least one issue in this repository: "Closes #N" (or Fixes/Resolves) in the
-# PR description, or an issue linked under Development in the PR sidebar.
+# Every PR must close at least one issue in this repository with a closing keyword in the PR
+# description: "Closes #N" (or Close/Closed, Fix/Fixes/Fixed, Resolve/Resolves/Resolved, any case,
+# optional colon). "owner/repo#N" and full issue URLs count when they name this repository.
+# Issues linked only under Development in the PR sidebar do not count: unlinking one sends no PR
+# event, so the check could stay green after the last issue is removed. Editing the description
+# re-runs the check.
+# Text inside fenced code blocks, inline code and HTML comments is ignored.
 # The linked-issue job is a required status check; keep its name stable.
-# pull_request_target runs this file from the default branch and only reads PR metadata through the
-# API; it never checks out PR code. Linking an issue in the sidebar sends no PR event: edit the
-# description or re-run the job afterwards.
+#
+# Security: pull_request runs this file from the PR's merge ref, so a PR can change it. That is
+# accepted (decision in #114): the token is read-only, nothing from the PR is checked out or run,
+# and a change to this file still needs code owner review before it merges.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 concurrency:
@@ -38,30 +44,45 @@ jobs:
               return;
             }
 
-            // closingIssuesReferences holds issues only (never PRs), from closing keywords in the
-            // description and from the sidebar. It is filled only for PRs into the default branch.
-            const result = await github.graphql(
-              `query($owner: String!, $repo: String!, $number: Int!) {
-                repository(owner: $owner, name: $repo) {
-                  pullRequest(number: $number) {
-                    closingIssuesReferences(first: 50) {
-                      nodes { number repository { nameWithOwner } }
-                    }
-                  }
-                }
-              }`,
-              { owner, repo, number: pr.number },
-            );
+            // Drop text GitHub would not treat as a closing reference: HTML comments, fenced code
+            // blocks (an unclosed fence runs to the end) and inline code spans.
+            const body = (pr.body || '')
+              .replace(/\r\n?/g, '\n')
+              .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+              .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, ' ')
+              .replace(/(`+)[^\n]*?\1/g, ' ');
+
             const here = `${owner}/${repo}`.toLowerCase();
-            const issues = result.repository.pullRequest.closingIssuesReferences.nodes
-              .filter((n) => n.repository.nameWithOwner.toLowerCase() === here)
-              .map((n) => `#${n.number}`);
-            if (issues.length > 0) {
-              core.info(`Closes ${issues.join(', ')}.`);
-              return;
+            const name = '[A-Za-z0-9_.-]+';
+            const keyword = String.raw`(?<![\w/#-])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?::[ \t]*|[ \t]+)`;
+            const target = String.raw`(?:https?://github\.com/(${name})/(${name})/issues/|(?:(${name})/(${name}))?#)(\d+)(?![\w-])`;
+            const pattern = new RegExp(keyword + target, 'gi');
+            const candidates = new Set();
+            for (const m of body.matchAll(pattern)) {
+              const refOwner = m[1] ?? m[3];
+              const refRepo = m[2] ?? m[4];
+              if (refOwner && `${refOwner}/${refRepo}`.toLowerCase() !== here) continue;
+              candidates.add(Number(m[5]));
+            }
+
+            // Each candidate must be an issue (not a PR) that exists in this repository.
+            for (const number of [...candidates].slice(0, 20)) {
+              try {
+                const { data } = await github.rest.issues.get({ owner, repo, issue_number: number });
+                // A transferred issue redirects to its new repository; it no longer counts here.
+                const inRepo = data.repository_url.toLowerCase().endsWith(`/repos/${here}`);
+                if (inRepo && !data.pull_request) {
+                  core.info(`Closes #${number}.`);
+                  return;
+                }
+                core.info(`#${number} is ${data.pull_request ? 'a pull request' : 'not in this repository'}.`);
+              } catch (error) {
+                if (![404, 410].includes(error.status)) throw error;
+                core.info(`#${number} does not exist in this repository.`);
+              }
             }
             core.setFailed(
               'This PR does not close an issue in this repository. Add a line such as "Closes #123" ' +
-              '(the issue number) to the PR description, or link the issue under Development in the PR ' +
-              'sidebar and re-run this check. No issue yet? Open one first.',
+              '(the issue number) to the PR description. Issues linked under Development in the PR ' +
+              'sidebar do not count. No issue yet? Open one first.',
             );

@@ -77,23 +77,24 @@ For the diagram in a PR body:
 - Label edges with words the author understands, such as "no evidence" or "points to a removed clause". The report's `?` label means unverified to you; the author cannot read it.
 - Open the rendered page and check the diagram before you call the summary done.
 
+Create the pending review with its body in the same request. GitHub cannot add a body later to a pending review created without one, so you would have to delete it and create it again.
+
 ### Links to evidence
 
-In the review summary and the inline comment drafts, write every file:line the author should open as a permalink pinned to the reviewed commit. Plain `checkout.py:41` cannot be clicked on GitHub, and a branch link moves when someone pushes.
+In the review summary and the inline comment drafts, write every file:line the author should open as a permalink pinned to a commit. Plain `checkout.py:41` cannot be clicked on GitHub, and a branch link moves when someone pushes.
 
 ```text
 https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 ```
 
 - Use `#L<n>` for a single line, and the full 40-character SHA, not a short SHA or a branch name.
-- Files the PR changes link to the PR head SHA. Files outside the diff, such as a caller you checked, link to the base SHA, or to the commit you actually read if it differs. A deleted line links to the base SHA, where it still exists.
-- Say once in the summary which commit each kind of link points at, such as `Changed files link to head 3f1c9a7; other files link to base 9e8d7c6.`
+- A deleted line links to the base SHA, where it still exists. This wins over the next rule, even when the file is one the PR changes.
+- Other lines in files the PR changes link to the PR head SHA. Files outside the diff, such as a caller you checked, link to the base SHA, or to the commit you actually read if it differs.
+- Say once in the summary which commit each kind of link points at, up to three kinds, such as `Changed lines link to head 3f1c9a7; deleted lines and other files link to base 9e8d7c6.`
 - Use the file:line as the link text, such as `[checkout.py:41](https://github.com/…/checkout.py#L41)`, so the summary reads like the report.
 - Keep plain file:line in the requester's report and in Mermaid labels. The requester has the checkout open; the link is for the author on GitHub. On another host, use its permalink to a commit.
 
 See the [payment example](report.md#example) for a summary with links.
-
-Create the pending review with its body in the same request. GitHub cannot add a body later to a pending review created without one, so you would have to delete it and create it again.
 
 ## Tone
 
@@ -191,23 +192,24 @@ PR 裡的 Mermaid 圖：
 - 連線的標籤寫作者看得懂的字，例如「缺證據」「引用已刪的條文」。報告裡的 `?` 是寫給自己的「還沒查證」，作者看不懂。
 - 交差前打開 PR 頁面，確認圖有完整顯示。
 
+建立 pending review 時就要帶總評。沒有總評的 pending review，GitHub 事後不能補，只能刪掉重建。
+
 ### 證據連結
 
-總評和 inline comment 草稿裡，作者需要點開看的 file:line 都寫成固定在這次審查 commit 的 permalink。純文字的 `checkout.py:41` 在 GitHub 上點不了，連到分支的連結也會在有人 push 之後跑掉。
+總評和 inline comment 草稿裡，作者需要點開看的 file:line 都寫成固定在某個 commit 的 permalink。純文字的 `checkout.py:41` 在 GitHub 上點不了，連到分支的連結也會在有人 push 之後跑掉。
 
 ```text
 https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 ```
 
 - 只有一行就寫 `#L<n>`。SHA 要寫完整 40 個字元，不要用短 SHA 或分支名稱。
-- PR 有改到的檔案連到 PR head SHA。diff 以外的檔案，例如你查過的呼叫端，連到 base SHA；實際讀的是別的 commit，就連到那個 commit。被刪掉的行連到 base SHA，那一行在那裡還找得到。
-- 在總評裡說一次每種連結指向哪個 commit，例如 `有改到的檔案連到 head 3f1c9a7，其他檔案連到 base 9e8d7c6。`
+- 被刪掉的行連到 base SHA，那一行在那裡還找得到。這條優先於下一條，就算檔案是 PR 有改到的也一樣。
+- PR 有改到的檔案，其他行連到 PR head SHA。diff 以外的檔案，例如你查過的呼叫端，連到 base SHA；實際讀的是別的 commit，就連到那個 commit。
+- 在總評裡說一次每種連結指向哪個 commit，最多三種，例如 `改到的行連到 head 3f1c9a7，刪掉的行和其他檔案連到 base 9e8d7c6。`
 - 連結文字就用 file:line，例如 `[checkout.py:41](https://github.com/…/checkout.py#L41)`，讀起來跟報告一樣。
 - 給要求審查的人的報告和 Mermaid 標籤維持純文字 file:line。要求審查的人手上就有程式碼，連結是給在 GitHub 上看的作者用的。不是 GitHub 的平台，就用該平台固定到 commit 的連結。
 
 有連結的總評範例見[金流案例](report.md#example)。
-
-建立 pending review 時就要帶總評。沒有總評的 pending review，GitHub 事後不能補，只能刪掉重建。
 
 ## 語氣
 
