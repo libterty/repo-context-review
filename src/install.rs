@@ -15,7 +15,7 @@ pub(crate) const SKILL_DIR: [&str; 2] = ["skills", "repo-context-review"];
 pub(crate) const AGENT_DIRS: [&str; 2] = [".agents", ".claude"];
 
 /// Relative path inside the skill directory and the embedded bytes.
-const DOCS: [(&str, &[u8]); 6] = [
+const DOCS: [(&str, &[u8]); 7] = [
     ("SKILL.md", include_bytes!("../SKILL.md")),
     (
         "references/evidence.md",
@@ -32,6 +32,10 @@ const DOCS: [(&str, &[u8]); 6] = [
     (
         "references/tickets.md",
         include_bytes!("../references/tickets.md"),
+    ),
+    (
+        "references/report.md",
+        include_bytes!("../references/report.md"),
     ),
     (
         "references/projects/floci.md",
