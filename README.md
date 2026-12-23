@@ -59,7 +59,7 @@ $repo-context-review review --base origin/main Check whether unchanged callers s
 
 Use the actual target branch. For a local review, use `review --staged` or `review --worktree`.
 
-When you review a PR or a branch (a PR link or `--base`), you get the review report first, then one short draft comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. Nothing is posted. Copy the drafts yourself, or ask the agent to add them as a pending review. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
+When you review a PR or a branch (a PR link or `--base`), you get the review report first, then a review summary draft and one short draft comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. Nothing is posted. Copy the drafts yourself, or ask the agent to add them as a pending review. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
 
 Every report includes a small Mermaid diagram of the verified path, with unverified edges dashed and marked `?`. A review opens with `Confidence Score: N/5` and a High, Medium or Low impact line, and labels each finding `P0`, `P1` or `P2`. The score drops with the severity of the findings and is capped at 4 when coverage shows unchecked areas. See [report format](references/report.md).
 
