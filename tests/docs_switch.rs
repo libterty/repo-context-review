@@ -48,7 +48,7 @@ fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn user_documents() -> Vec<String> {
     let mut found: Vec<PathBuf> = Vec::new();
-    for dir in ["references", ".github/ISSUE_TEMPLATE"] {
+    for dir in ["references", ".github/ISSUE_TEMPLATE", "docs"] {
         files_under(&Path::new(ROOT).join(dir), &mut found);
     }
     let mut names: Vec<String> = found
@@ -60,6 +60,11 @@ fn user_documents() -> Vec<String> {
                 .replace('\\', "/")
         })
         .collect();
+    // The port plan records the retired Python implementation.
+    names.retain(|name| {
+        !name.starts_with("docs/")
+            || (name.ends_with(".md") && name != "docs/archive/rust-port-plan.md")
+    });
     for name in [
         "SKILL.md",
         "README.md",
@@ -71,18 +76,7 @@ fn user_documents() -> Vec<String> {
     ] {
         names.push(name.to_owned());
     }
-    for entry in std::fs::read_dir(Path::new(ROOT).join("docs")).expect("docs") {
-        let path = entry.expect("entry").path();
-        let name = path
-            .file_name()
-            .expect("name")
-            .to_string_lossy()
-            .into_owned();
-        // The port plan is the historical record of the Python version.
-        if name.ends_with(".md") && name != "rust-port-plan.md" {
-            names.push(format!("docs/{name}"));
-        }
-    }
+
     names
 }
 

@@ -79,7 +79,7 @@ The reason names the main driver, for example `3/5: one P1 at the payment bounda
 
 ## Example
 
-A review of the [payment example](../docs/research.md#the-payment-example). Paths are illustrative.
+A review of the [payment example](../docs/guides/review-workflow.md#the-payment-example). Paths are illustrative.
 
 ````markdown
 ## Confidence Score: 2/5
@@ -245,7 +245,7 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 
 ## 範例
 
-格式同上面英文段落的範例，案例是[金流案例](../docs/research.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查發到 PR 上的 [review 總評](writing.md#review-總評)版本：報告維持純文字 file:line，總評把每個 file:line 連到固定的 commit。`example-org/shop` 和兩個 SHA 都是虛構的，所以這些連結只是示意，點了打不開。
+格式同上面英文段落的範例，案例是[金流案例](../docs/guides/review-workflow.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查發到 PR 上的 [review 總評](writing.md#review-總評)版本：報告維持純文字 file:line，總評把每個 file:line 連到固定的 commit。`example-org/shop` 和兩個 SHA 都是虛構的，所以這些連結只是示意，點了打不開。
 
 ## Sources / 參考依據
 

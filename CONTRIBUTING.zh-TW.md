@@ -47,13 +47,13 @@ make check
 
 ## 修改 JSON 或 CLI
 
-欄位、參數、上限和 exit code 都是契約。修改時遵守 [docs/research.zh-TW.md](docs/research.zh-TW.md#json-與-cli-契約100) 的版本政策，並在同一個 PR 更新中英文的契約表和 `tests/json_contract.rs`。
+欄位、參數、上限和 exit code 都是契約。修改時遵守 [JSON 與 CLI 契約](docs/reference/json-and-cli.zh-TW.md#版本政策) 的版本政策，並在同一個 PR 更新中英文的契約表和 `tests/json_contract.rs`。
 
 ## 文件
 
 英文是正本，繁體中文要在同一個 PR 一起改。
 
-- `README.md`、`CONTRIBUTING.md` 和 `docs/research.md` 的翻譯是另一個檔案：`*.zh-TW.md`。
+- 根目錄的 README、貢獻指南、文件索引、操作指南和契約文件都有獨立的繁體中文版（`*.zh-TW.md`）。
 - `SKILL.md` 和 `references/*.md` 是單檔雙語，英文在前、繁體中文在後，兩半要一起改。
 - 繁體中文用台灣的用語和寫法。
 - `references/projects/secrets/` 放私有 repo 的本機專用設定檔。git 會忽略它，binary 不會打包它，測試也會跳過它。不要把它加進 `src/install.rs` 的 `DOCS`。在 checkout 裡執行 `repo-context-review sync-profiles` 可以把它複製到兩個使用者安裝目錄；如果目的地在某個 Git repo 裡（例如放 `~/.claude` 的 dotfiles repo）而且會被 commit，它會拒絕。升級腳本會把設定檔搬到新安裝。

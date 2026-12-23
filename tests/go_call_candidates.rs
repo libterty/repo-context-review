@@ -1,5 +1,5 @@
 //! Go call candidates and syntax-tree seeds, end to end. No Python counterpart exists, so the
-//! expected values are written by hand from the rules in docs/rust-port-plan.md (Phase 6).
+//! expected values are written by hand from the rules in docs/archive/rust-port-plan.md (Phase 6).
 
 mod common;
 

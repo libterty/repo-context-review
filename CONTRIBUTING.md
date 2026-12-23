@@ -47,13 +47,13 @@ CI runs the tests on Linux and Windows for every pull request. The macOS arm64 t
 
 ## Changing the JSON or the CLI
 
-The keys, flags, limits and exit codes are a contract. Follow the version policy in [docs/research.md](docs/research.md#json-and-cli-contract-100). In the same PR, update the contract tables in both languages and `tests/json_contract.rs`.
+The keys, flags, limits and exit codes are a contract. Follow the version policy in [JSON and CLI contract](docs/reference/json-and-cli.md#version-policy). In the same PR, update the contract tables in both languages and `tests/json_contract.rs`.
 
 ## Documentation
 
 English is the source. Update the Traditional Chinese text in the same PR.
 
-- `README.md`, `CONTRIBUTING.md` and `docs/research.md` have separate translations: `*.zh-TW.md`.
+- The root README, contributing guide, documentation index, review guide and contract each have a separate `*.zh-TW.md` translation.
 - `SKILL.md` and `references/*.md` are single bilingual files, English first and Traditional Chinese after. Change both halves together.
 - Traditional Chinese follows Taiwan usage.
 - `references/projects/secrets/` is for local-only profiles of private repositories. Git ignores it, the binary never embeds it and tests skip it. Don't add it to `DOCS` in `src/install.rs`. Run `repo-context-review sync-profiles` in your checkout to copy it into both user installs; it refuses a target that a Git repository (for example a dotfiles repository holding `~/.claude`) would commit, and the upgrade script carries the profiles over.
