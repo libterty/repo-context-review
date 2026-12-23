@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::blobs::{self, Source};
 use crate::callgraph::{self, Edge, Lang};
-use crate::cli::{self, Command, Inspect, Mode, Scope};
+use crate::cli::{self, Command, Inspect, Mode, Plan, Scope};
 use crate::context::{self, Entry};
 use crate::git::{Edits, Git, Span};
 use crate::install;
@@ -157,6 +157,9 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
         _ => Snapshot::Commit(head.clone()),
     };
     let mut report = Report::new(snapshot.label().to_owned(), head.clone(), git.is_shallow()?);
+    if inspect.plan != Plan::Basic {
+        report.plan = Some(inspect.plan);
+    }
     if snapshot == Snapshot::Worktree {
         report.untracked_count = Some(git.untracked_count()?);
     }

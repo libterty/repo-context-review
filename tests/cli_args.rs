@@ -3,6 +3,7 @@ mod common;
 use common::Fixture;
 
 const NOT_COMBINABLE: &str = "Do not combine install with inspection arguments.";
+const SYNC_NOT_COMBINABLE: &str = "Do not combine sync-profiles with inspection arguments.";
 const INSTALL_USAGE: &str = "install user | install project";
 const NEEDS_NAME: &str = "trace needs a name. map and review take no name.";
 const MIXED_SNAPSHOT: &str = "Do not mix a mutable snapshot and --head.";
@@ -25,6 +26,24 @@ fn invalid_arguments_exit_2() {
             NOT_COMBINABLE,
         ),
         (vec!["install", "user", "--staged"], NOT_COMBINABLE),
+        (vec!["install", "user", "--plan", "basic"], NOT_COMBINABLE),
+        (
+            vec!["install", "user", "--plan", "advanced"],
+            NOT_COMBINABLE,
+        ),
+        (
+            vec!["sync-profiles", "--plan", "basic"],
+            SYNC_NOT_COMBINABLE,
+        ),
+        (
+            vec!["sync-profiles", "--plan", "advanced"],
+            SYNC_NOT_COMBINABLE,
+        ),
+        (vec!["map", "--plan", "pro"], "--plan"),
+        (vec!["map", "--plan", ""], "--plan"),
+        (vec!["map", "--plan", "Advanced"], "--plan"),
+        (vec!["map", "--plan"], "--plan"),
+        (vec!["review", "--staged", "--plan", "max"], "--plan"),
         (vec!["install", "foo"], INSTALL_USAGE),
         (vec!["install"], INSTALL_USAGE),
         (vec!["trace"], NEEDS_NAME),

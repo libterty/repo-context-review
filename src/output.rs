@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::callgraph::Edge;
+use crate::cli::Plan;
 use crate::context::ProjectContext;
 use crate::git::Span;
 use crate::paths::RepoPath;
@@ -147,6 +148,9 @@ pub struct Report {
     pub snapshot: String,
     pub head: String,
     pub shallow: bool,
+    /// Written only when the plan is not basic, so a basic report is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Plan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub untracked_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -204,6 +208,7 @@ impl Report {
             snapshot,
             head,
             shallow,
+            plan: None,
             untracked_count: None,
             base_tip: None,
             old: None,

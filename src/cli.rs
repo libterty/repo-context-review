@@ -20,6 +20,17 @@ pub enum Mode {
     SyncProfiles,
 }
 
+/// How much the inspection does. Each level only adds to the one before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Plan {
+    /// The default report.
+    #[default]
+    Basic,
+    /// Adds a top-level `plan` key; later releases add more local-only keys.
+    Advanced,
+}
+
 /// Inspect a Git snapshot locally, or install the command adapters.
 #[derive(Debug, Parser)]
 #[command(name = PROGRAM, version, args_override_self = true)]
@@ -58,6 +69,9 @@ pub struct Cli {
         value_parser = clap::value_parser!(u16).range(1..=200)
     )]
     limit: u16,
+    /// Inspection plan for map, trace and review (default basic).
+    #[arg(long, value_enum, value_name = "PLAN")]
+    plan: Option<Plan>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +99,8 @@ pub struct Inspect {
     /// `--focus`: listed first; empty when not given.
     pub focus: String,
     pub limit: usize,
+    /// `--plan`, `Basic` when not given.
+    pub plan: Plan,
     /// The `trace` name, if any, then every `--term`, as typed.
     pub terms: Vec<String>,
 }
@@ -157,6 +173,7 @@ impl Cli {
                 || !self.term.is_empty()
                 || !self.focus.is_empty()
                 || !self.ticket.is_empty()
+                || self.plan.is_some()
             {
                 let command = if self.mode == Mode::Install {
                     "install"
@@ -219,6 +236,7 @@ impl Cli {
             tickets,
             focus: self.focus,
             limit: usize::from(self.limit),
+            plan: self.plan.unwrap_or_default(),
             terms: name.into_iter().chain(self.term).collect(),
         }))
     }
@@ -256,6 +274,29 @@ mod tests {
         assert_eq!(got.mode, Mode::Map);
         assert_eq!(got.scope, Scope::Default);
         assert_eq!((got.head, got.tickets, got.limit), (None, None, 24));
+        assert_eq!(got.plan, Plan::Basic);
+    }
+
+    #[test]
+    fn plans() {
+        assert_eq!(inspect(&["map", "--plan", "basic"]).plan, Plan::Basic);
+        assert_eq!(
+            inspect(&["trace", "x", "--plan", "advanced"]).plan,
+            Plan::Advanced
+        );
+        assert_eq!(
+            inspect(&["review", "--staged", "--plan", "advanced"]).plan,
+            Plan::Advanced
+        );
+        assert!(usage_message(&["map", "--plan", "pro"]).contains("--plan"));
+        assert!(
+            usage_message(&["install", "user", "--plan", "basic"])
+                .contains("Do not combine install with inspection arguments.")
+        );
+        assert!(
+            usage_message(&["sync-profiles", "--plan", "advanced"])
+                .contains("Do not combine sync-profiles with inspection arguments.")
+        );
     }
 
     #[test]

@@ -82,6 +82,7 @@ repo-context-review review --worktree --focus services/orders --term order_id --
 | `head` | string | 一定出現。`--head`（預設 HEAD）的 commit ID | 契約 |
 | `old` | string | 只有 `review`。`--base` 是 merge base，其他情況是 head 的 commit | 契約 |
 | `shallow` | boolean | 一定出現 | 契約 |
+| `plan` | string | `--plan` 不是 `basic` 時。目前只有 `advanced`。沒有這個 key 代表 `basic` | 契約 |
 | `untracked_count` | integer | snapshot 是 `WORKTREE`：沒帶 `--head` 的 `map` 與 `trace`，以及 `review --worktree` | 契約 |
 | `changed` | 路徑清單 | 只有 `review`。`--limit` 低於 50 時仍至少顯示 50 筆 | 契約 |
 | `tickets` | object | `review` 且帶 `--ticket` | 契約 |
@@ -188,8 +189,9 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--ticket` | 只有 `review`。票證網址，可重複。最多 10 個不重複的網址，每個最多 2048 字元 |
 | `--focus` | 優先列出與掃描的目錄 |
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
+| `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前只多一個 `plan` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install` 不能與任何檢查用的 flag 並用。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install` 和 `sync-profiles` 不能與任何檢查用的 flag 並用，包括 `--plan`。
 
 | 上限 | 值 |
 |---|---|
@@ -215,8 +217,8 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### 版本政策
 
-- **Major。** 移除或改名 key；改變 hit 或 edge 的欄位順序，或任何型別；改變 exit code；移除 flag 或改變其語意；降低上限。
-- **Minor。** 新增 key、計數器、flag 或語言；提高上限。
+- **Major。** 移除或改名 key；改變 hit 或 edge 的欄位順序，或任何型別；改變 exit code；移除 flag 或改變其語意；移除或改名 `--plan` 等級；降低上限。
+- **Minor。** 新增 key、計數器、flag、`--plan` 等級或語言；提高上限。
 - **Patch。** 不改變以上任何一項的修正。
 
 不屬於契約的有：空白與縮排、key 的順序、非 ASCII 字元的跳脫方式，以及資訊性的 `areas` 和 `base_tip`。請以 JSON 解析輸出，依名稱讀取 key。

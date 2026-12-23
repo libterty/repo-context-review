@@ -11,11 +11,12 @@ use common::Fixture;
 use serde_json::{Map, Value};
 
 /// Top-level keys that are part of the contract.
-const CONTRACT_KEYS: [&str; 22] = [
+const CONTRACT_KEYS: [&str; 23] = [
     "snapshot",
     "head",
     "old",
     "shallow",
+    "plan",
     "untracked_count",
     "changed",
     "tickets",
@@ -85,7 +86,7 @@ const COUNTER_KEYS: [&str; 39] = [
 /// The languages `parse_errors` may name, written `parse_errors.<language>` in the docs.
 const PARSE_ERROR_LANGUAGES: [&str; 4] = ["python", "typescript", "javascript", "go"];
 
-const FLAGS: [&str; 8] = [
+const FLAGS: [&str; 9] = [
     "--base",
     "--staged",
     "--worktree",
@@ -94,6 +95,7 @@ const FLAGS: [&str; 8] = [
     "--ticket",
     "--focus",
     "--limit",
+    "--plan",
 ];
 
 fn set(items: &[&str]) -> BTreeSet<String> {
@@ -235,6 +237,10 @@ fn check(report: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
     assert!(object["shallow"].is_boolean());
     if let Some(old) = object.get("old") {
         assert!(old.is_string());
+    }
+    // Written only when the plan is not basic.
+    if let Some(plan) = object.get("plan") {
+        assert_eq!(plan, "advanced");
     }
     if let Some(count) = object.get("untracked_count") {
         assert!(is_int(count));
@@ -558,12 +564,84 @@ fn every_top_level_key_shows_up_in_some_report() {
         &["map"][..],
         &["review", "--base", "main"],
         &["review", "--staged", "--ticket", "https://example.com/1"],
+        &["map", "--plan", "advanced"],
     ] {
         seen.extend(check(&fx.call(args)).0);
     }
     let mut all = set(&CONTRACT_KEYS);
     all.extend(set(&INFORMATIVE_KEYS));
     assert_eq!(seen, all);
+}
+
+// --- plans ---------------------------------------------------------------------------------
+
+fn stdout_of(fx: &Fixture, args: &[&str]) -> String {
+    let out = fx.run(args);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).expect("utf8 stdout")
+}
+
+const PLAN_LINE: &str = "\"plan\": \"advanced\",";
+
+#[test]
+fn basic_is_the_default_plan_and_prints_the_same_bytes() {
+    let fx = Fixture::payment();
+    for args in [
+        &["map"][..],
+        &["trace", "payable_cents", "--head", "main"],
+        &["review", "--base", "main"],
+        &["review", "--base", "HEAD"],
+        &["review", "--staged", "--ticket", "https://example.com/1"],
+        &["review", "--worktree"],
+    ] {
+        let default = stdout_of(&fx, args);
+        let basic = stdout_of(&fx, &[args, &["--plan", "basic"]].concat());
+        assert_eq!(default, basic, "{args:?}");
+        assert!(!default.contains("\"plan\""), "{args:?}: {default}");
+    }
+}
+
+#[test]
+fn the_advanced_plan_only_adds_the_plan_key() {
+    let fx = Fixture::payment();
+    for args in [
+        &["map"][..],
+        &["trace", "payable_cents", "--head", "main"],
+        &["review", "--base", "main"],
+        // An empty review stops early; the plan key is still written.
+        &["review", "--base", "HEAD"],
+        &["review", "--worktree"],
+    ] {
+        let basic = stdout_of(&fx, args);
+        let advanced = stdout_of(&fx, &[args, &["--plan", "advanced"]].concat());
+        let report: Value = serde_json::from_str(&advanced).expect("JSON");
+        check(&report);
+        assert_eq!(report["plan"], "advanced", "{args:?}");
+        let marked: Vec<&str> = advanced
+            .lines()
+            .filter(|line| line.trim() == PLAN_LINE)
+            .collect();
+        assert_eq!(marked.len(), 1, "{args:?}: {advanced}");
+        let without: String = advanced
+            .split_inclusive('\n')
+            .filter(|line| line.trim() != PLAN_LINE)
+            .collect();
+        assert_eq!(without, basic, "{args:?}");
+    }
+}
+
+#[test]
+fn the_last_plan_given_wins() {
+    let fx = Fixture::minimal();
+    let report = fx.call(&["map", "--plan", "basic", "--plan", "advanced"]);
+    assert_eq!(report["plan"], "advanced");
+    let report = fx.call(&["map", "--plan", "advanced", "--plan", "basic"]);
+    assert!(report.get("plan").is_none());
 }
 
 // --- CLI -----------------------------------------------------------------------------------
