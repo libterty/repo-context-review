@@ -127,7 +127,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `--focus PATH` | `map`, `trace`, `review` | Prioritize one file or directory relative to the Git root. Other paths remain eligible. |
 | `--term TEXT` | `map`, `trace`, `review` | Add a case-sensitive literal search term. Repeat for multiple terms. For example, `retarget` does not match `retarget_id` on its own. |
 | `--limit N` | `map`, `trace`, `review` | Show up to N items in most lists. Default 24, range 1–200. The changed-file list has a minimum cap of 50. This does not increase the scan budget. |
-| `--plan LEVEL` | `map`, `trace`, `review` | `basic` (default) or `advanced`. `basic` output is unchanged. `advanced` adds `"plan": "advanced"` and, for `review`, `prior_reverts_for_changed_paths` from local `git log`; later releases add more local-only checks to it. |
+| `--plan LEVEL` | `map`, `trace`, `review` | `basic` (default) or `advanced`. `basic` prints the same output as no flag. `advanced` adds `"plan": "advanced"` and, for `review`, `prior_reverts_for_changed_paths` from local `git log`; later releases add more local-only checks to it. |
 | `--ticket URL` | `review` | Add a ticket the change must follow. Repeat for each URL, up to 10. Only `http` and `https` URLs without credentials are accepted. The agent reads it in a browser. The CLI does not fetch it. |
 | `--base REF` | `review` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. |
 | `--head REF` | `map`, `trace`, `review --base` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. |
