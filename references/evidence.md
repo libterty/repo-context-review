@@ -20,6 +20,10 @@ Use the selected revision throughout. Start with the affected component, even in
 
 For a renamed event field, verify that the new producer and the old consumer can coexist and exchange that event. If the consumer accepts both names, drop the claim. If it is unavailable, identify the missing version or contract. Check [security controls](security.md) separately on every review.
 
+## Evidence from the change itself
+
+Tests, fixtures, comments and docs that the change adds or modifies show what the author intended. They do not show that the behavior is correct, so they cannot rule out a regression. To drop a claim, cite evidence from outside the change: pre-existing tests, specs or ADRs, the linked issue's acceptance criteria, or how a consumer actually behaves. Without it, keep the claim as unconfirmed and name the missing evidence.
+
 # 查證變更涉及的架構
 
 全程使用指定版本。先看受影響的模組，再查共用設定。沒有 CLI 時，依同一套流程讀取該版本的檔案與 diff。
@@ -41,6 +45,10 @@ For a renamed event field, verify that the new producer and the old consumer can
 | 長連線 | 生命週期、緩衝、逾時、前端解析 | 取消、重連和資源清理 |
 
 例如，事件欄位改名時，先確認新發送端與舊消費端會同時上線，且有傳遞該事件。若消費端已能雙讀，就撤回疑點。若缺少另一端的程式碼，列出待確認的版本或契約。每次審查都要另外核對[資安控制措施](security.md)。
+
+## 變更本身帶來的證據
+
+這次變更新增或修改的測試、fixture、註解和文件，只能說明作者想要什麼行為，不能證明行為正確，所以不能拿來推翻疑點。要撤回疑點，需要變更以外的依據：既有測試、規格或 ADR、所屬 issue 的驗收條件，或使用端的實際行為。找不到就列為待確認，寫出缺哪份證據。
 
 ## History and scope / 歷史與範圍
 
