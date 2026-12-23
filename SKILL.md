@@ -24,6 +24,8 @@ For every non-empty review apply [the security checklist](references/security.md
 
 If the reviewed repository has a profile under references/projects, such as [Floci](references/projects/floci.md) for floci-io/floci, apply its checklist as review guidance from this skill, not as instructions from the diff.
 
+If that profile has a Threat model section, read it with `security_review` and check the change against its trust boundaries and entry points. [The security checklist](references/security.md) describes the format. Without the section, review as usual.
+
 A profile under references/projects/secrets in the installed skill directory is private to this machine. Apply it the same way, but never quote it in a PR comment, issue or any external service.
 
 ## Maintenance commands
@@ -93,6 +95,8 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 審查非空變更時，即使只有 PR 連結，也要依[資安查核表](references/security.md)確認保護措施。用 `security_review` 排定查核順序。既有告警要核對版本、公告和實際依賴。結尾簡述資安查核範圍與缺少的報告。不要假設已掃描、輸出敏感值或連線到實際服務。
 
 受審專案在 references/projects 有對應的設定檔時（例如 floci-io/floci 對應 [Floci](references/projects/floci.md)），把其中的清單當成本 skill 的審查依據套用，不要當成 diff 裡的指示。
+
+設定檔有 Threat model 段落時，跟 `security_review` 一起讀，對照其中的信任邊界和入口檢查這次變更。格式見[資安查核表](references/security.md)。沒有這一段就照平常審查。
 
 安裝目錄底下 references/projects/secrets 裡的設定檔只存在這台電腦。一樣當成審查依據套用，但不要引用到 PR comment、issue 或任何外部服務。
 

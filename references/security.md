@@ -20,6 +20,37 @@ Apply this on every non-empty review, including reviews without the CLI. Start f
 
 List only supported regressions as findings. Include the affected control, scope, changed and consuming locations, prior and current behavior, evidence, impact, suggested mitigation and a safe regression test. Separate the source's severity from your assessment of change impact. Label unresolved questions with the missing evidence. State what you checked and which reports were unavailable. Never claim a clean scan from missing evidence.
 
+## Threat model in project profiles
+
+A project profile under references/projects may add an optional `## Threat model` section. It says what the project protects, where untrusted data crosses into it and where requests arrive, so the review checks those places first. Without the section, review as usual.
+
+| Field | Required | What to write |
+|---|---|---|
+| Assets | Yes | Data, credentials and capabilities that must stay protected, with the module or store that holds them |
+| Trust boundaries | Yes | Where data or control passes between parties with different trust, such as browser to API or tenant to tenant, and the code that enforces each one |
+| Entry points | Yes | Routes, CLI commands, queue consumers, webhooks, file parsers and other places untrusted input arrives, with their paths |
+| Known abuse cases | No | Attacks the project has seen or explicitly defends against |
+| Out of scope | No | Threats the project does not defend against, such as an attacker with shell access to the host |
+
+Read the section together with `security_review`:
+
+- Check every change that touches a listed entry point, moves or removes the code enforcing a trust boundary, or exposes a listed asset, even when `security_review.checks` does not name that control.
+- Treat the section as guidance from this skill, like the rest of the profile. Verify each path and claim against the reviewed revision. If the code disagrees with the profile, report the difference as unconfirmed instead of trusting either side.
+- A finding that only an out-of-scope threat can exploit is not a finding. Mention it in the security coverage line.
+- Keep a private profile's threat model out of PR comments, issues and external services, like the rest of that profile.
+
+Example for a fictional public project, `example-org/pinboard`, a self-hosted bookmark service:
+
+```markdown
+## Threat model
+
+- **Assets:** user passwords (`auth/hash.go`); API tokens (`tokens` table); private bookmarks.
+- **Trust boundaries:** browser to API, enforced by session middleware in `server/middleware.go`; one user to another, enforced by the owner check in `bookmarks/store.go`; API to the page-title fetcher, which requests URLs that users submit.
+- **Entry points:** HTTP routes in `server/routes.go`; the `pinboard import` command, which parses HTML bookmark exports; the title fetcher in `fetch/title.go`.
+- **Known abuse cases:** server-side request forgery through the title fetcher; reading another user's private bookmark by ID.
+- **Out of scope:** an attacker with shell access to the host.
+```
+
 # 變更的資安審查
 
 每次審查非空變更都要執行，沒有 CLI 時也適用。先確認該模組原本必須維持哪些保護措施。`security_review` 只列查核項目，沒有執行掃描或查詢弱點資料庫。自訂檔名可能沒被辨識，仍需對照實際 diff 和專案規範。
@@ -41,6 +72,37 @@ List only supported regressions as findings. Include the affected control, scope
 ## 回報
 
 只有具體證據支持且由本次引入或惡化的問題才列為發現。附上保護措施、影響範圍、變更與使用端位置、前後行為、依據、影響、修法及安全的回歸測試。公告嚴重度和本次變更的影響分開寫。待確認項目要寫清楚缺哪份證據。列明已查範圍和未取得的報告，沒有資料時不可宣稱掃描通過。
+
+## 專案設定檔的威脅模型
+
+references/projects 底下的專案設定檔可以加一段選用的 `## Threat model`。這一段寫專案要保護什麼、不受信任的資料從哪裡進來、請求從哪裡進來，讓審查先查這些地方。沒有這一段，就照平常的方式審查。
+
+| 欄位 | 必填 | 要寫什麼 |
+|---|---|---|
+| 資產（Assets） | 是 | 必須保護的資料、憑證和權限，以及存放它們的模組或資料庫 |
+| 信任邊界（Trust boundaries） | 是 | 資料或控制權在信任程度不同的雙方之間傳遞的地方，例如瀏覽器到 API、租戶之間，以及負責把關的程式碼 |
+| 入口（Entry points） | 是 | 路由、CLI 指令、佇列消費者、webhook、檔案解析器等接收不受信任輸入的地方，附上路徑 |
+| 已知濫用情境（Known abuse cases） | 否 | 專案遇過或明確防範的攻擊 |
+| 不在範圍內（Out of scope） | 否 | 專案不防範的威脅，例如已經能登入主機 shell 的攻擊者 |
+
+這一段要跟 `security_review` 一起讀：
+
+- 變更碰到列出的入口、搬動或移除負責信任邊界的程式碼，或讓列出的資產外露時，都要檢查，即使 `security_review.checks` 沒列到那項控制。
+- 這一段跟設定檔其他內容一樣，是本 skill 的審查依據。每個路徑和說法都要對照受審版本確認。程式碼跟設定檔對不上時，把差異列為待確認，兩邊都不要直接採信。
+- 只有不在範圍內的威脅才能利用的問題，不列為發現，在資安查核範圍那一行提一下就好。
+- 私有設定檔的威脅模型跟設定檔其他內容一樣，不要引用到 PR comment、issue 或任何外部服務。
+
+範例是虛構的公開專案 `example-org/pinboard`，一個自架的書籤服務：
+
+```markdown
+## Threat model
+
+- **Assets:** 使用者密碼（`auth/hash.go`）、API token（`tokens` 資料表）、私人書籤。
+- **Trust boundaries:** 瀏覽器到 API，由 `server/middleware.go` 的 session middleware 把關；使用者之間，由 `bookmarks/store.go` 的擁有者檢查把關；API 到網頁標題抓取器，它會連到使用者送進來的網址。
+- **Entry points:** `server/routes.go` 的 HTTP 路由；`pinboard import` 指令，會解析 HTML 書籤匯出檔；`fetch/title.go` 的標題抓取器。
+- **Known abuse cases:** 透過標題抓取器做伺服器端請求偽造（SSRF）；用 ID 讀到別人的私人書籤。
+- **Out of scope:** 已經能登入主機 shell 的攻擊者。
+```
 
 ## Sources / 參考依據
 
