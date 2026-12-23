@@ -167,12 +167,13 @@ fn production_calls_come_before_test_calls() {
 fn hop_two_finds_the_callers_of_the_callers_through_imports_and_methods() {
     let fx = shop();
     let review = fx.call(&["review", "--base", "main"]);
+    // `cart.total` on a variable matches by its last segment only, so it comes last.
     assert_eq!(
         review["call_candidates_hop_2"],
         json!({"total": 3, "items": [
             ["crate.api.submit", "crate.checkout.checkout", "src/api.rs", 5],
-            ["crate.api.build", "cart.total", "src/api.rs", 10],
             ["crate.cart.Cart.checkout_total", "crate.cart.Cart.total", "src/cart.rs", 13],
+            ["crate.api.build", "cart.total", "src/api.rs", 10],
         ]})
     );
 }
