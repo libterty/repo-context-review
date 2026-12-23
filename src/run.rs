@@ -263,9 +263,13 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
             changed: terms.definitions.iter().cloned().collect(),
             all: found.defined,
         };
-        let [first, second] = callgraph::expand(&found.edges, &terms.items, &defs);
-        report.call_candidates_hop_1 = Some(shown_edges(&first, limit));
-        report.call_candidates_hop_2 = Some(shown_edges(&second, limit));
+        let expansion = callgraph::expand(&found.edges, &terms.items, &defs);
+        let [first, second] = &expansion.hops;
+        let by_name = |hop| shown_by_name(hop, &expansion.by_name, limit);
+        report.call_candidates_hop_1 = Some(shown_edges(first, limit));
+        report.call_candidates_hop_2 = Some(shown_edges(second, limit));
+        report.call_candidates_hop_1_name_matched = Some(by_name(first));
+        report.call_candidates_hop_2_name_matched = Some(by_name(second));
     }
     report.terms = Some(terms.items);
     report.coverage = Some(coverage);
@@ -480,6 +484,17 @@ fn shown_edges(hop: &[&Edge], limit: usize) -> Shown<Edge> {
         total: hop.len(),
         items: hop.iter().take(limit).map(|edge| (*edge).clone()).collect(),
     }
+}
+
+/// The edges of `hop` that are in `by_name`, in the hop's order. Every marked edge among the
+/// first `limit` of the hop is then among the first `limit` here.
+fn shown_by_name(hop: &[&Edge], by_name: &HashSet<&Edge>, limit: usize) -> Shown<Edge> {
+    let marked: Vec<&Edge> = hop
+        .iter()
+        .copied()
+        .filter(|edge| by_name.contains(edge))
+        .collect();
+    shown_edges(&marked, limit)
 }
 
 /// Searches up to 5000 files, the ones closest to the change first: the focus, the changed

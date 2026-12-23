@@ -237,7 +237,10 @@ fn report_keys_keep_the_script_order() {
             "tests_or_docs",
             "changed_file_hits",
             "call_candidates_hop_1",
-            "call_candidates_hop_2"
+            "call_candidates_hop_2",
+            // Added after the script; they come last so the keys before them keep their order.
+            "call_candidates_hop_1_name_matched",
+            "call_candidates_hop_2_name_matched"
         ]
     );
 }

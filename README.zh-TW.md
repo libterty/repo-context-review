@@ -127,7 +127,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `--focus PATH` | `map`、`trace`、`review` | 優先檢查一個檔案或目錄。路徑從 Git 根目錄算起，其他路徑仍會納入搜尋。 |
 | `--term TEXT` | `map`、`trace`、`review` | 加入區分大小寫的搜尋詞，按字面比對。可重複指定。只搜 `retarget` 不會命中 `retarget_id`，想查兩者就各加一次。 |
 | `--limit N` | `map`、`trace`、`review` | 多數清單最多顯示 N 筆，預設 24，可填 1–200。變更檔案清單的顯示上限最低為 50 筆。調高此值不會擴大掃描範圍。 |
-| `--plan LEVEL` | `map`、`trace`、`review` | `basic`（預設）或 `advanced`。`basic` 的輸出不變。`advanced` 會在 JSON 加上 `"plan": "advanced"`，`review` 另外加上從本機 `git log` 找出的 `prior_reverts_for_changed_paths`；之後的版本會再加入只用本機資料的檢查。 |
+| `--plan LEVEL` | `map`、`trace`、`review` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 時完全相同。`advanced` 會在 JSON 加上 `"plan": "advanced"`，`review` 另外加上從本機 `git log` 找出的 `prior_reverts_for_changed_paths`；之後的版本會再加入只用本機資料的檢查。 |
 | `--ticket URL` | `review` | 加入這次變更要符合的 ticket。每個網址各加一次，最多 10 個。只接受不含帳密的 `http`、`https` 網址。由 Agent 用瀏覽器讀取，CLI 不會去抓。 |
 | `--base REF` | `review` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。 |
 | `--head REF` | `map`、`trace`、`review --base` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。 |

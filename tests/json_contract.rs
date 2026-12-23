@@ -11,7 +11,7 @@ use common::Fixture;
 use serde_json::{Map, Value};
 
 /// Top-level keys that are part of the contract.
-const CONTRACT_KEYS: [&str; 24] = [
+const CONTRACT_KEYS: [&str; 26] = [
     "snapshot",
     "head",
     "old",
@@ -36,6 +36,8 @@ const CONTRACT_KEYS: [&str; 24] = [
     "changed_file_hits",
     "call_candidates_hop_1",
     "call_candidates_hop_2",
+    "call_candidates_hop_1_name_matched",
+    "call_candidates_hop_2_name_matched",
 ];
 
 /// Top-level keys that are informational: present, but not promised.
@@ -378,8 +380,18 @@ fn check(report: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
         }
     }
     for key in ["call_candidates_hop_1", "call_candidates_hop_2"] {
+        let marked = format!("{key}_name_matched");
+        assert_eq!(
+            object.contains_key(key),
+            object.contains_key(&marked),
+            "{marked}"
+        );
         if let Some(value) = object.get(key) {
-            shown(value, key, edge);
+            let edges = shown(value, key, edge);
+            // Every marked edge is one of the hop's edges, so no more are found or shown.
+            let names = shown(&object[&marked], &marked, edge);
+            assert!(object[&marked]["total"].as_u64() <= value["total"].as_u64());
+            assert!(names.len() <= edges.len(), "{marked}");
         }
     }
     (top, counters)
