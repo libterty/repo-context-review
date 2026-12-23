@@ -125,6 +125,12 @@ fn skill_md_has_the_missing_pr_head_fallback_in_both_languages() {
             "review --base <base-sha> --head <head-sha>",
             "git update-ref -d refs/rcr/pr-<n>",
             "gh pr diff <n>",
+            "git rev-parse --verify --quiet refs/rcr/pr-<n>",
+            "+pull/<n>/head:refs/rcr/pr-<n>",
+            "gh api --paginate repos/<owner>/<repo>/pulls/<n>/files",
+            "`changedFiles`",
+            "ref=<base-sha>",
+            ".merge_base_commit.sha",
             "`prior_reverts_for_changed_paths`",
             cap,
         ] {
