@@ -17,7 +17,7 @@ The [public Greptile skills](https://github.com/greptileai/skills) invoke review
 
 ## Install and use
 
-Requires Git 2.30+. Download the archive for your platform from [GitHub Releases](https://github.com/libterty/repo-context-review/releases), verify it with `SHA256SUMS` and `gh attestation verify`, unpack it and run `repo-context-review install user`. Or build it with `cargo install --git https://github.com/libterty/repo-context-review --tag v1.2.0 --locked`, which needs a Rust toolchain and a C compiler. The [README](../README.md#install) has the exact commands. Pick one of the two install scopes, so the same project does not end up with two copies of the skill.
+Requires Git 2.30+. Download the archive for your platform from [GitHub Releases](https://github.com/libterty/repo-context-review/releases), verify it with `SHA256SUMS` and `gh attestation verify`, unpack it and run `repo-context-review install user`. Or build it with `cargo install --git https://github.com/libterty/repo-context-review --tag v1.3.0 --locked`, which needs a Rust toolchain and a C compiler. The [README](../README.md#install) has the exact commands. Pick one of the two install scopes, so the same project does not end up with two copies of the skill.
 
 ```bash
 # For you, in every project. Run it from any directory.

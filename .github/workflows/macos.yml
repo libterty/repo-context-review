@@ -6,7 +6,8 @@ name: macOS
 # `gh workflow run macos.yml --ref main`.
 # It runs on pushes to main that can change the build, and on demand. Pull requests do not run it, and
 # ci-ok does not wait for it. The release workflow cross-compiles macOS and cannot run the binary, so
-# before tagging a release, check that this workflow passed on the release commit.
+# before tagging a release, check that this workflow passed on the release commit. `make check` on the
+# release commit on a local arm64 Mac can stand in for it when the runner pool does not pick the job up.
 on:
   push:
     branches: [main]
