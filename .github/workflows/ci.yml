@@ -5,7 +5,7 @@ name: CI
 # A draft PR runs nothing; marking it ready for review triggers a full run through ready_for_review.
 # Every change runs the whole suite, except that a pull request runs the macOS tests only when it
 # changes Rust code, the toolchain or this file (see `changes`). GitHub's macOS arm64 pool often never
-# picks the job up (#58): on a pull request, ci-ok lets a macOS job through only when GitHub cancelled it
+# picks the job up (#58): on a pull request, ci-ok lets a macOS job through only when GitHub gave up on it
 # before any step ran. Pushes to main always require macOS. The release workflow cross-compiles macOS,
 # so main is the last place the macOS tests run before a release.
 on:
@@ -154,14 +154,15 @@ jobs:
           if [ "$MACOS" = skipped ] && [ "$CHANGES" = success ] && [ "$RUST" = false ]; then
             RESULTS=${RESULTS/skipped/success}
           fi
-          # Allowed on a pull request only: GitHub cancelled the macOS job before any step ran, because
+          # Allowed on a pull request only: GitHub gave up on the macOS job before any step ran, because
           # no hosted runner picked it up. A cancel after a step started still fails.
-          if [ "$MACOS" = cancelled ] && [ "$EVENT" = pull_request ]; then
+          # needs.*.result reports such a job as `abandoned` (seen on #60), the UI as cancelled.
+          if { [ "$MACOS" = cancelled ] || [ "$MACOS" = abandoned ]; } && [ "$EVENT" = pull_request ]; then
             steps=$(gh api "$JOBS_URL" --paginate \
               --jq '.jobs[] | select(.name == "rust-test (aarch64-apple-darwin)") | .steps | length')
             if [ "$steps" = 0 ]; then
               echo "::warning::No macOS runner picked up rust-test (aarch64-apple-darwin); not blocking this pull request. main still runs it."
-              RESULTS=${RESULTS/cancelled/success}
+              RESULTS=${RESULTS/$MACOS/success}
             fi
           fi
           for result in $RESULTS; do
