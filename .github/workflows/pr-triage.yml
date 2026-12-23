@@ -1,0 +1,98 @@
+name: PR triage
+
+# Assigns the PR author and every commit author, and requests the code owners as reviewers.
+# pull_request_target runs this file from the default branch with a write token, so it must never
+# check out or run code from the PR. It only reads PR metadata through the API.
+# CODEOWNERS already requests reviewers; this is a safety net for when it does not.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+concurrency:
+  group: pr-triage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            const isBot = (login) => !login || login.endsWith('[bot]');
+            const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+            // Assignees: the author and the commit authors, never removing anyone. GitHub allows 10.
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner, repo, pull_number: pr.number, per_page: 100,
+            });
+            const current = pr.assignees.map((a) => a.login);
+            const wanted = [];
+            for (const login of [author, ...commits.map((c) => c.author?.login)]) {
+              if (isBot(login)) continue;
+              if ([...current, ...wanted].some((l) => same(l, login))) continue;
+              wanted.push(login);
+            }
+            const toAdd = wanted.slice(0, Math.max(0, 10 - current.length));
+            if (toAdd.length > 0) {
+              const { data } = await github.rest.issues.addAssignees({
+                owner, repo, issue_number: pr.number, assignees: toAdd,
+              });
+              // GitHub silently drops users it cannot assign (no access to the repository).
+              const added = data.assignees.map((a) => a.login);
+              core.info(`Assignees now: ${added.join(', ')}`);
+              const dropped = toAdd.filter((l) => !added.some((a) => same(a, l)));
+              if (dropped.length > 0) core.info(`Could not assign: ${dropped.join(', ')}`);
+            } else {
+              core.info('No assignees to add.');
+            }
+
+            // Code owners: the "*" line of .github/CODEOWNERS on the default branch, never the PR's copy.
+            // Only @user entries count; @org/team entries and email addresses are ignored.
+            let owners = [];
+            try {
+              const { data } = await github.rest.repos.getContent({
+                owner, repo, path: '.github/CODEOWNERS', ref: context.payload.repository.default_branch,
+              });
+              const text = Buffer.from(data.content, 'base64').toString('utf8');
+              for (const line of text.split('\n')) {
+                const fields = line.replace(/#.*/, '').trim().split(/\s+/);
+                // The last matching line wins in CODEOWNERS, so a later "*" line replaces an earlier one.
+                if (fields[0] === '*') {
+                  owners = fields.slice(1).filter((f) => /^@[A-Za-z0-9-]+$/.test(f)).map((f) => f.slice(1));
+                }
+              }
+            } catch (error) {
+              core.warning(`Could not read .github/CODEOWNERS: ${error.message}`);
+            }
+            core.info(`Code owners: ${owners.join(', ') || '(none)'}`);
+
+            // GitHub refuses to request the author as a reviewer of their own PR, so skip them.
+            if (pr.draft) {
+              core.info('Draft PR: reviewers are requested when it is marked ready for review.');
+              return;
+            }
+            const reviewers = owners.filter((o) => !same(o, author));
+            if (reviewers.length === 0) {
+              core.info(`${author} is the only code owner: no reviewer to request.`);
+              return;
+            }
+            try {
+              await github.rest.pulls.requestReviewers({
+                owner, repo, pull_number: pr.number, reviewers,
+              });
+              core.info(`Requested reviewers: ${reviewers.join(', ')}`);
+            } catch (error) {
+              // 422 covers "already requested" and users who cannot review; neither should fail the PR.
+              if (error.status !== 422) throw error;
+              core.info(`Reviewer request not applied: ${error.message}`);
+            }

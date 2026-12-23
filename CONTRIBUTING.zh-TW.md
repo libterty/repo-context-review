@@ -37,6 +37,13 @@ make check
 - 照 PR 範本填寫：改了什麼、怎麼驗證、勾選清單。
 - 不要把私有程式碼、真的 token 或內部路徑放進 issue、PR、測試資料，或你貼上的指令輸出。
 
+### PR 自動化
+
+- **每個 PR 都要連結 issue。** 在 PR 說明加上 `Closes #N`（或 `Fixes #N`、`Resolves #N`），`#N` 是這個 repo 的 issue；也可以在 PR 右側欄的 Development 連結 issue。沒有連結前，必要檢查 `linked-issue` 會失敗。從右側欄連結不會重跑檢查，連結後請編輯一下 PR 說明或手動重跑檢查。Dependabot 的 PR 不用連結。
+- **Reviewer 和 assignee 會自動設定。** 系統會請 code owner 當 reviewer，並把 PR 作者和每個 commit 作者設為 assignee。
+- **Code owner 核准後才跑 Qodo。** PR 開啟時 Qodo 只寫 PR 摘要，code review 要等 code owner 核准 PR 才開始。
+- **Code owner 自己開的 PR，或 fork 來的 PR：** 由 code owner 加上 `qodo-review` label 來啟動 Qodo。在 PR 頁面右側欄點 Labels 旁的齒輪，選 `qodo-review`；或執行 `gh pr edit <N> --add-label qodo-review`。送出請求後 label 會自動移除，有新 commit 想再跑一次就重新加上。同一個 commit 只會請 Qodo 審一次。
+
 ## 修改 JSON 或 CLI
 
 欄位、參數、上限和 exit code 都是契約。修改時遵守 [docs/research.zh-TW.md](docs/research.zh-TW.md#json-與-cli-契約100) 的版本政策，並在同一個 PR 更新中英文的契約表和 `tests/json_contract.rs`。

@@ -1,0 +1,67 @@
+name: Linked issue
+
+# Every PR must close at least one issue in this repository: "Closes #N" (or Fixes/Resolves) in the
+# PR description, or an issue linked under Development in the PR sidebar.
+# The linked-issue job is a required status check; keep its name stable.
+# pull_request_target runs this file from the default branch and only reads PR metadata through the
+# API; it never checks out PR code. Linking an issue in the sidebar sends no PR event: edit the
+# description or re-run the job afterwards.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: linked-issue-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  linked-issue:
+    name: linked-issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            const exempt = ['dependabot[bot]', 'github-actions[bot]'];
+            if (exempt.includes(author)) {
+              core.info(`${author} PRs do not need a linked issue.`);
+              return;
+            }
+
+            // closingIssuesReferences holds issues only (never PRs), from closing keywords in the
+            // description and from the sidebar. It is filled only for PRs into the default branch.
+            const result = await github.graphql(
+              `query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    closingIssuesReferences(first: 50) {
+                      nodes { number repository { nameWithOwner } }
+                    }
+                  }
+                }
+              }`,
+              { owner, repo, number: pr.number },
+            );
+            const here = `${owner}/${repo}`.toLowerCase();
+            const issues = result.repository.pullRequest.closingIssuesReferences.nodes
+              .filter((n) => n.repository.nameWithOwner.toLowerCase() === here)
+              .map((n) => `#${n.number}`);
+            if (issues.length > 0) {
+              core.info(`Closes ${issues.join(', ')}.`);
+              return;
+            }
+            core.setFailed(
+              'This PR does not close an issue in this repository. Add a line such as "Closes #123" ' +
+              '(the issue number) to the PR description, or link the issue under Development in the PR ' +
+              'sidebar and re-run this check. No issue yet? Open one first.',
+            );

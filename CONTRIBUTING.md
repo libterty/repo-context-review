@@ -37,6 +37,13 @@ CI runs the tests on Linux and Windows for every pull request. The macOS arm64 t
 - Fill in the PR template: what changed, how you verified it, and the checklist.
 - Do not put private code, real tokens or internal paths in issues, PRs, test data or command output you paste.
 
+### PR automation
+
+- **Every PR needs a linked issue.** Add `Closes #N` (or `Fixes #N`, `Resolves #N`) to the PR description, where `#N` is an issue in this repository, or link the issue under Development in the PR sidebar. The required `linked-issue` check fails until one is linked. Linking in the sidebar does not re-run the check: edit the description or re-run the check. Dependabot PRs are exempt.
+- **Reviewers and assignees are set for you.** The code owners are requested as reviewers, and the PR author and every commit author are assigned.
+- **Qodo reviews after a code owner approves.** Qodo writes the PR summary when the PR opens, but its code review starts only when a code owner approves the PR.
+- **A PR the code owner opened, or a fork PR:** a code owner starts Qodo by adding the `qodo-review` label. On the PR page, click the gear next to Labels in the right sidebar and pick `qodo-review`, or run `gh pr edit <N> --add-label qodo-review`. The label is removed automatically once Qodo is asked, so add it again to ask for another review after new commits. Qodo is asked once per commit.
+
 ## Changing the JSON or the CLI
 
 The keys, flags, limits and exit codes are a contract. Follow the version policy in [docs/research.md](docs/research.md#json-and-cli-contract-100). In the same PR, update the contract tables in both languages and `tests/json_contract.rs`.
