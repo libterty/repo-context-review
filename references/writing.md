@@ -1,6 +1,20 @@
-# Write PR comments people can act on
+# Write reports and PR comments people can act on
+
+This guide covers the map, trace and review reports and the PR comment drafts that follow a review. The first section applies to both. The sections after it add rules for PR comments only.
 
 The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review ends with these drafts by default. Local reviews of staged or worktree changes get them only on request. Never post a draft unless the user says to.
+
+## Rules for reports and comments
+
+- Give each paragraph one point and state it in the first sentence. Later sentences add new information. Do not say the same thing again in other words.
+- Shorter is not a reason to drop conditions, exceptions, defaults or file:line locations. Cut repetition instead.
+- Every number, threshold and rule needs a source the reader can find: a setting, constant, file:line or document. Write `RETRY_LIMIT` (default 3), not "after 3 tries". If you cannot find the source, list the item as unconfirmed. Do not fill in a value yourself.
+- Match the wording to what you checked. A consequence you inferred is not an observation: write "this should fail to deploy" or name what is unverified. Do not present an untested chain, such as "the check fails, so the task is replaced", as fact.
+- Keep normative words as strong as the source wrote them. If a spec says MAY, do not report it as MUST, and do not soften MUST or MUST NOT into "should".
+- Leave out promotional and guarantee language, such as "just follow these steps", "in minutes", "always works" or "of course". Leave out empty intensifiers such as "critical", "comprehensive" or "it is worth noting that". Say what happens instead.
+- Describe actions with plain verbs: reload the config, build the image. Keep API names, identifiers, commands, quoted text and terms with no common equivalent in their original form.
+- When you need someone to act, say who does what and by when, or what the next checkpoint is.
+- Write reports in the user's language and comments in the language the team uses for reviews. Compose in that language instead of translating an English draft. When the output is Chinese, use Taiwan Traditional Chinese and Taiwan usage. Sentences that keep English word order cost the reader a second pass, and loan vocabulary from another variant of the same language reads as foreign.
 
 ## One finding, one comment
 
@@ -13,18 +27,15 @@ The review report and the PR comment have different readers. The report goes to 
 
 ## Make it readable without the reviewer
 
-- Name the source of every number: `RETRY_LIMIT` (default 3), not "after 3 tries". Name the setting, constant or document the number comes from.
 - Write the reproduction as a command or input block with names from the project domain, such as `/srv/app/conf` and `conf.new`. Never use placeholders like `a`, `x` or `foo`. The reader should recognize the scenario from the names alone.
 - When you refer to the PR description, a spec or a doc, quote the exact wording and say where it appears. Do not paraphrase it into a term the author never wrote.
 - State the result, not how you checked it. Write "writes to `conf/app.yaml` produce no event". Do not write "I verified this with a real kernel". If something is unverified, say what.
-- Match the wording to what you checked. A consequence you inferred is not an observation: write "this should fail to deploy" or name what is unverified. Do not present an untested chain, such as "the check fails, so the task is replaced", as fact.
 - When you cite an external document, quote the deciding sentence next to the link. Do not attach a screenshot: it cannot be searched or copied, and it stops matching the page once the docs change.
 
 ## Tone
 
 - When you suggest removing or rewriting someone's work, ask instead of ordering. Leave room for a reason you may not know about: "Would it be simpler to …? If there is another constraint, let me know."
 - Treat missing tests as a request, not a bug. Name the exact case that is not covered.
-- Write in the language the team uses for reviews, and compose in that language instead of translating an English draft. Keep identifiers, commands and quoted text in their original form. Sentences that keep English word order cost the reader a second pass, and loan vocabulary from another variant of the same language reads as foreign.
 
 ## Check before showing the draft
 
@@ -35,9 +46,25 @@ The review report and the PR comment have different readers. The report goes to 
 5. Would the comment still make sense if it were read alone, out of order?
 6. Does each claim go only as far as what you verified?
 
-# 寫出讓人看得懂、能直接動手改的 PR comment
+# 寫出讓人看得懂、能直接動手的報告和 PR comment
+
+這份指引適用於 map、trace、review 的報告，以及審查後附上的 PR comment 草稿。第一節兩者都適用，後面幾節是 PR comment 另外要守的規則。
 
 審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面預設就附上 comment 草稿。審查本機的暫存或工作區修改時，使用者要求才寫。使用者沒說要發，就不要發出去。
+
+## 報告和 comment 共用的規則
+
+- 一段只講一件事，第一句就講結論。後面的句子只補新的資訊，不要換個說法再講一次。
+- 精簡不是刪掉條件、例外、預設值或 file:line 的理由。要刪就刪重複的話。
+- 每個數字、門檻和規則都要讓讀者找得到出處：設定、常數、file:line 或文件。寫 `RETRY_LIMIT`（預設 3），不要只寫「重試 3 次後」。找不到出處就列為待確認，不要自己補一個值。
+- 說法要跟查證的程度一致。推論出來的後果不是觀察到的結果：寫「應該會部署不上去」，或寫明哪裡沒驗證，不要把沒測過的連鎖反應（「檢查失敗，所以 task 被換掉」）寫成事實。
+- 必須、不得、可（MUST、MUST NOT、MAY）這類規範用語，來源寫多強就寫多強。規格寫「可」，不要寫成「必須」；規格寫「必須」，也不要放寬成「建議」。
+- 不用宣傳語和保證語，例如「照做就能」「幾分鐘內」「一定」「當然」。不用空泛的強調詞，例如「關鍵」「全面」「值得注意的是」。直接講會發生什麼事。
+- 中文說得清楚的動作就寫中文，例如重載設定、建立映像檔。API、識別字、指令、引用的原文和沒有通用中文說法的術語維持原文。
+- 需要對方動手時，寫清楚誰、做什麼、什麼時候前完成，或下一個檢查點是什麼。
+- 報告用使用者的語言寫，comment 用團隊平常 review 的語言寫。直接用那個語言想、直接寫，不要先寫英文再翻。輸出中文時，用台灣繁體中文和台灣用語。
+- 中文常見的翻譯腔：被動句（「欄位會被丟掉」）、英文關係子句直譯成一長串定語（「這份規格說不該走的 NAT 路徑」）、把 any 翻成「任何」、把 guard 翻成「守」（「有測試在守這件事」）。用詞也要是台灣的說法：限制不是約束、資料不是數據、預設不是默認、設定不是配置。
+- 另一種常見的翻譯腔是把英文的 when 子句壓成「X 時沒 Y」，再用頓號串起結果，因果關係要讀的人自己補：「寫入失敗時沒更新時間，每次呼叫都會重寫一次、多印一行」。改成把連接詞講出來：「寫入失敗的時候，時間不會更新，所以每次呼叫都會再寫一次，也再印一次」。
 
 ## 一個問題一則 comment
 
@@ -50,20 +77,15 @@ The review report and the PR comment have different readers. The report goes to 
 
 ## 不靠審查者解釋也看得懂
 
-- 數字要交代來源：寫 `RETRY_LIMIT`（預設 3），不要只寫「重試 3 次後」。說清楚數字來自哪個設定、常數或文件。
 - 重現步驟寫成指令或輸入區塊，名稱用專案實際會出現的，例如 `/srv/app/conf`、`conf.new`。不要用 `a`、`x`、`foo` 這種代號，讀者光看名稱就要能認出是哪種情境。
 - 引用 PR 描述、規格或文件時，照原文引用並說明出處，不要自己換成作者沒寫過的詞。
 - 寫結果，不寫自己怎麼驗證：寫「改 `conf/app.yaml` 不會產生事件」，不要寫「我用真的 kernel 測過」。沒驗證到的部分直接說哪裡沒驗證。
-- 說法要跟查證的程度一致。推論出來的後果不是觀察到的結果：寫「應該會部署不上去」，或寫明哪裡沒驗證，不要把沒測過的連鎖反應（「檢查失敗，所以 task 被換掉」）寫成事實。
 - 引用外部文件時，在連結旁邊貼上關鍵的那一句原文，不要放截圖：截圖不能搜尋、不能複製，文件改版後也對不上。
 
 ## 語氣
 
 - 建議刪掉或重寫別人的實作時，用問的，不用命令句，並留空間給你可能不知道的考量：「不知道改成……會不會比較單純？如果有其他考量再跟我說一下，謝謝～」
 - 缺測試是請求，不是 bug。具體寫出哪個情境沒測到。
-- 用團隊平常 review 的語言直接想、直接寫，不要先寫英文再翻。識別字、指令和引用的原文維持原樣。
-- 中文常見的翻譯腔：被動句（「欄位會被丟掉」）、英文關係子句直譯成一長串定語（「這份規格說不該走的 NAT 路徑」）、把 any 翻成「任何」、把 guard 翻成「守」（「有測試在守這件事」）。用詞也要是台灣的說法：限制不是約束、資料不是數據、預設不是默認、設定不是配置。
-- 另一種常見的翻譯腔是把英文的 when 子句壓成「X 時沒 Y」，再用頓號串起結果，因果關係要讀的人自己補：「寫入失敗時沒更新時間，每次呼叫都會重寫一次、多印一行」。改成把連接詞講出來：「寫入失敗的時候，時間不會更新，所以每次呼叫都會再寫一次，也再印一次」。
 
 ## 給草稿前自己檢查
 
