@@ -112,7 +112,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | Command | Purpose |
 |---|---|
 | `map` | List top-level areas, likely entry points and documents. |
-| `trace NAME` | Find references to a symbol, event or field and potential callers in Python, TypeScript, JavaScript and Go. |
+| `trace NAME` | Find references to a symbol, event or field and potential callers in Python, TypeScript, JavaScript, Go and Rust. |
 | `review` | Compare changes. Choose exactly one of `--base REF`, `--staged` or `--worktree`. |
 | `install user` | Install for both Codex and Claude Code under your home directory. |
 | `install project` | Install for both tools under the current Git root. |
@@ -147,7 +147,7 @@ repo-context-review review --worktree --focus services/orders --term order_id
 
 ## Limits and data handling
 
-Python, TypeScript, JavaScript and Go use tree-sitter to find call candidates, up to two hops (`call_candidates_hop_1` and `call_candidates_hop_2`). Other languages use text and declaration hints. Files that fail to parse are counted in `parse_errors`. Verify aliases, dynamic dispatch, event bindings and runtime configuration before reporting impact. Look at `coverage`, `shallow` and each result's `total` before drawing conclusions. [Research notes and scan limits](docs/research.md). The JSON keys and flags follow the [versioned contract](docs/research.md#json-and-cli-contract-100).
+Python, TypeScript, JavaScript, Go and Rust use tree-sitter to find call candidates, up to two hops (`call_candidates_hop_1` and `call_candidates_hop_2`). Other languages use text and declaration hints. Rust paths resolve `use` aliases and `crate::`, `self::`, `super::` and `Self::`; calls inside macros (`println!`, `assert_eq!`) and trait dispatch through generics or `dyn` are not followed. Files that fail to parse are counted in `parse_errors`. Verify aliases, dynamic dispatch, event bindings and runtime configuration before reporting impact. Look at `coverage`, `shallow` and each result's `total` before drawing conclusions. [Research notes and scan limits](docs/research.md). The JSON keys and flags follow the [versioned contract](docs/research.md#json-and-cli-contract-100).
 
 The analyzer runs locally without a model API. Use a trusted Git checkout. Git filters or missing objects can involve external programs or network access. Your agent may send the context it reads, including ticket pages opened with `--ticket`, to its configured model. Do not pass ticket URLs that carry tokens in the query string. Treat the filename exclusions as a convenience, not a secret scanner.
 

@@ -37,9 +37,14 @@ fn go_grammar_parses() {
 }
 
 #[test]
+fn rust_grammar_parses() {
+    assert_parses_cleanly("rs", "fn f() { g(); }\n");
+}
+
+#[test]
 fn every_supported_extension_maps_to_a_language() {
     for ext in [
-        "py", "js", "jsx", "mjs", "cjs", "ts", "mts", "cts", "tsx", "go",
+        "py", "js", "jsx", "mjs", "cjs", "ts", "mts", "cts", "tsx", "go", "rs",
     ] {
         assert!(language_for(ext).is_some(), "{ext} should be supported");
     }
@@ -47,7 +52,7 @@ fn every_supported_extension_maps_to_a_language() {
 
 #[test]
 fn unknown_extensions_return_none() {
-    for ext in ["rb", "", "PY", "py ", "rs"] {
+    for ext in ["rb", "", "PY", "py ", "RS", "rlib"] {
         assert!(language_for(ext).is_none(), "{ext:?} should be unsupported");
     }
 }
