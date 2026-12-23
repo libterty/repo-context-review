@@ -14,7 +14,7 @@ use crate::blobs::{self, Source};
 use crate::callgraph::{self, Edge, Lang};
 use crate::cli::{self, Command, Inspect, Mode, Plan, Scope};
 use crate::context::{self, Entry};
-use crate::git::{Edits, Git, Span};
+use crate::git::{Edits, Git, Revert, Span};
 use crate::install;
 use crate::output::{self, Counter, Hit, Hunks, Report, Shown, TicketsReport};
 use crate::paths::{self, RepoPath};
@@ -232,12 +232,14 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
             before: &before,
             focus: &focus,
             limit: inspect.limit,
+            plan: inspect.plan,
         };
         let seen = read.changes(&changed, &mut coverage, &mut terms)?;
         report.hunks_old_new = Some(seen.hunks);
         report.before_scan = Some(seen.before_scan);
         report.after_scan = Some(seen.after_scan);
         report.prior_commits_for_changed_paths = seen.prior_commits;
+        report.prior_reverts_for_changed_paths = seen.prior_reverts;
     }
     let terms = terms.finish();
     coverage.set("omitted_terms", terms.omitted);
@@ -316,6 +318,8 @@ struct Changes {
     before_scan: Counter,
     after_scan: Counter,
     prior_commits: Option<Vec<String>>,
+    /// `--plan advanced` only.
+    prior_reverts: Option<Shown<Revert>>,
 }
 
 /// The two sides of a review and where to read them.
@@ -330,6 +334,7 @@ struct Reading<'a> {
     before: &'a [Entry],
     focus: &'a Focus,
     limit: usize,
+    plan: Plan,
 }
 
 impl Reading<'_> {
@@ -374,17 +379,26 @@ impl Reading<'_> {
         for path in &selected {
             terms.infer_stem(path);
         }
-        let prior_commits = if selected.is_empty() {
+        let paths: Vec<RepoPath> = selected.iter().map(|path| (*path).clone()).collect();
+        let prior_commits = if paths.is_empty() {
             None
         } else {
-            let paths: Vec<RepoPath> = selected.iter().map(|path| (*path).clone()).collect();
             Some(self.git.prior_commits(self.old, &paths)?)
+        };
+        let prior_reverts = if paths.is_empty() || self.plan == Plan::Basic {
+            None
+        } else {
+            Some(Shown::new(
+                self.git.prior_reverts(self.old, &paths)?,
+                self.limit,
+            ))
         };
         Ok(Changes {
             hunks,
             before_scan,
             after_scan,
             prior_commits,
+            prior_reverts,
         })
     }
 }

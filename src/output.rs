@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::callgraph::Edge;
 use crate::cli::Plan;
 use crate::context::ProjectContext;
-use crate::git::Span;
+use crate::git::{Revert, Span};
 use crate::paths::RepoPath;
 use crate::security::SecurityReview;
 
@@ -184,6 +184,9 @@ pub struct Report {
     /// `<short id> <date>`; present when a file was read, even if no commit touched it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prior_commits_for_changed_paths: Option<Vec<String>>,
+    /// `--plan advanced` only, when a file was read: `[short id, date, match]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prior_reverts_for_changed_paths: Option<Shown<Revert>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terms: Option<Vec<String>>,
     /// Present when there is at least one term.
@@ -224,6 +227,7 @@ impl Report {
             before_scan: None,
             after_scan: None,
             prior_commits_for_changed_paths: None,
+            prior_reverts_for_changed_paths: None,
             terms: None,
             other_file_hits: None,
             tests_or_docs: None,

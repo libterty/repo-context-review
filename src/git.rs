@@ -113,6 +113,59 @@ pub fn log_args(old: &str, paths: &[RepoPath]) -> Vec<OsString> {
         .collect()
 }
 
+/// How many of the newest commits that touched the changed paths are searched for revert and
+/// incident words. A longer history is not searched further back.
+pub const REVERT_SCAN: usize = 1000;
+
+/// `git log` of the newest `REVERT_SCAN` commits at or before `old` that touched any of
+/// `paths`: short ID, committer date and full message, separated by U+001F, one commit per NUL.
+pub fn revert_log_args(old: &str, paths: &[RepoPath]) -> Vec<OsString> {
+    let fixed = [
+        "log",
+        &format!("-{REVERT_SCAN}"),
+        "-z",
+        "--format=%h%x1f%cs%x1f%B",
+        "--end-of-options",
+        old,
+        "--",
+    ]
+    .map(OsString::from);
+    fixed
+        .into_iter()
+        .chain(paths.iter().map(|path| literal_pathspec(path.as_bytes())))
+        .collect()
+}
+
+/// A commit whose message names a revert or an incident: `[short id, date, match]`, where the
+/// match is the word or phrase found first, lowercased.
+pub type Revert = (String, String, String);
+
+/// Whole words only, any case: `hotfixes`, `reverted` and `_rollback_` do not match, so a
+/// message that names a `hotfixes/` branch or a `001_rollback_users` file is not listed. A
+/// `hotfix/x` branch or a `rollback.sql` file still is; the Agent reads each commit.
+#[allow(clippy::expect_used)] // A literal pattern; the revert tests exercise it.
+static REVERT_WORD: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\b(?:this reverts commit|revert|rollback|incident|hotfix)\b")
+        .expect("literal pattern")
+});
+
+/// The commits in `revert_log_args` output whose message has a revert or incident word.
+pub fn parse_reverts(out: &[u8]) -> Result<Vec<Revert>, String> {
+    let text = String::from_utf8_lossy(out);
+    let mut found = Vec::new();
+    for record in text.split_terminator('\0') {
+        let mut fields = record.splitn(3, '\u{1f}');
+        let (Some(id), Some(date), Some(message)) = (fields.next(), fields.next(), fields.next())
+        else {
+            return Err(MALFORMED.to_owned());
+        };
+        if let Some(word) = REVERT_WORD.find(message) {
+            found.push((id.to_owned(), date.to_owned(), word.as_str().to_lowercase()));
+        }
+    }
+    Ok(found)
+}
+
 /// A pathspec that matches exactly this path: no glob, no magic.
 pub fn literal_pathspec(path: &[u8]) -> OsString {
     let mut spec = b":(literal)".to_vec();
@@ -314,6 +367,12 @@ impl Git {
             .split_terminator('\n')
             .map(str::to_owned)
             .collect())
+    }
+
+    /// The newest commits at or before `old` that touched `paths` and whose message names a
+    /// revert, rollback, incident or hotfix, newest first. Only `REVERT_SCAN` commits are read.
+    pub fn prior_reverts(&self, old: &str, paths: &[RepoPath]) -> Result<Vec<Revert>, String> {
+        parse_reverts(&self.run(&revert_log_args(old, paths))?)
     }
 
     /// Regular files with blob ids: the index for `WORKTREE` and `INDEX`, a tree for a commit.
@@ -519,6 +578,54 @@ mod tests {
 
     fn os(parts: &[&str]) -> Vec<OsString> {
         parts.iter().map(OsString::from).collect()
+    }
+
+    fn matched(message: &str) -> Option<String> {
+        let out = format!("abc1234\u{1f}2026-01-02\u{1f}{message}\0");
+        let found = parse_reverts(out.as_bytes()).expect("well formed");
+        found.into_iter().next().map(|(_, _, word)| word)
+    }
+
+    #[test]
+    fn revert_words_match_whole_words_in_any_case() {
+        assert_eq!(
+            matched("Revert \"x\"\n\nThis reverts commit abc.\n").as_deref(),
+            Some("revert")
+        );
+        assert_eq!(
+            matched("Undo x\n\nthis Reverts Commit abc.\n").as_deref(),
+            Some("this reverts commit")
+        );
+        assert_eq!(matched("ROLLBACK the deploy").as_deref(), Some("rollback"));
+        assert_eq!(
+            matched("Fix\n\nSee incident #4.").as_deref(),
+            Some("incident")
+        );
+        assert_eq!(matched("hotfix/cart: guard").as_deref(), Some("hotfix"));
+        for quiet in [
+            "Merge hotfixes/cart",
+            "Add 001_rollback_users.sql",
+            "Reverted the copy",
+            "incidental cleanup",
+            "Nothing to see",
+        ] {
+            assert_eq!(matched(quiet), None, "{quiet}");
+        }
+    }
+
+    #[test]
+    fn revert_log_output_keeps_the_order_and_rejects_bad_records() {
+        let out = b"a1\x1f2026-01-03\x1fRevert y\n\0b2\x1f2026-01-02\x1fplain\n\0c3\x1f2026-01-01\x1fhotfix\n\0";
+        let got = parse_reverts(out).expect("well formed");
+        assert_eq!(
+            got,
+            vec![
+                ("a1".into(), "2026-01-03".into(), "revert".into()),
+                ("c3".into(), "2026-01-01".into(), "hotfix".into()),
+            ]
+        );
+        assert_eq!(parse_reverts(b""), Ok(Vec::new()));
+        assert!(parse_reverts(b"a1 no fields\0").is_err());
     }
 
     #[test]
