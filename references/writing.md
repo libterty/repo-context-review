@@ -17,6 +17,8 @@ The review report and the PR comment have different readers. The report goes to 
 - Write the reproduction as a command or input block with names from the project domain, such as `/srv/app/conf` and `conf.new`. Never use placeholders like `a`, `x` or `foo`. The reader should recognize the scenario from the names alone.
 - When you refer to the PR description, a spec or a doc, quote the exact wording and say where it appears. Do not paraphrase it into a term the author never wrote.
 - State the result, not how you checked it. Write "writes to `conf/app.yaml` produce no event". Do not write "I verified this with a real kernel". If something is unverified, say what.
+- Match the wording to what you checked. A consequence you inferred is not an observation: write "this should fail to deploy" or name what is unverified. Do not present an untested chain, such as "the check fails, so the task is replaced", as fact.
+- When you cite an external document, quote the deciding sentence next to the link. Do not attach a screenshot: it cannot be searched or copied, and it stops matching the page once the docs change.
 
 ## Tone
 
@@ -31,6 +33,7 @@ The review report and the PR comment have different readers. The report goes to 
 3. Could someone run the reproduction as written?
 4. Is anything left that only explains how the reviewer worked?
 5. Would the comment still make sense if it were read alone, out of order?
+6. Does each claim go only as far as what you verified?
 
 # 寫出讓人看得懂、能直接動手改的 PR comment
 
@@ -51,6 +54,8 @@ The review report and the PR comment have different readers. The report goes to 
 - 重現步驟寫成指令或輸入區塊，名稱用專案實際會出現的，例如 `/srv/app/conf`、`conf.new`。不要用 `a`、`x`、`foo` 這種代號，讀者光看名稱就要能認出是哪種情境。
 - 引用 PR 描述、規格或文件時，照原文引用並說明出處，不要自己換成作者沒寫過的詞。
 - 寫結果，不寫自己怎麼驗證：寫「改 `conf/app.yaml` 不會產生事件」，不要寫「我用真的 kernel 測過」。沒驗證到的部分直接說哪裡沒驗證。
+- 說法要跟查證的程度一致。推論出來的後果不是觀察到的結果：寫「應該會部署不上去」，或寫明哪裡沒驗證，不要把沒測過的連鎖反應（「檢查失敗，所以 task 被換掉」）寫成事實。
+- 引用外部文件時，在連結旁邊貼上關鍵的那一句原文，不要放截圖：截圖不能搜尋、不能複製，文件改版後也對不上。
 
 ## 語氣
 
@@ -58,6 +63,7 @@ The review report and the PR comment have different readers. The report goes to 
 - 缺測試是請求，不是 bug。具體寫出哪個情境沒測到。
 - 用團隊平常 review 的語言直接想、直接寫，不要先寫英文再翻。識別字、指令和引用的原文維持原樣。
 - 中文常見的翻譯腔：被動句（「欄位會被丟掉」）、英文關係子句直譯成一長串定語（「這份規格說不該走的 NAT 路徑」）、把 any 翻成「任何」、把 guard 翻成「守」（「有測試在守這件事」）。用詞也要是台灣的說法：限制不是約束、資料不是數據、預設不是默認、設定不是配置。
+- 另一種常見的翻譯腔是把英文的 when 子句壓成「X 時沒 Y」，再用頓號串起結果，因果關係要讀的人自己補：「寫入失敗時沒更新時間，每次呼叫都會重寫一次、多印一行」。改成把連接詞講出來：「寫入失敗的時候，時間不會更新，所以每次呼叫都會再寫一次，也再印一次」。
 
 ## 給草稿前自己檢查
 
@@ -66,6 +72,7 @@ The review report and the PR comment have different readers. The report goes to 
 3. 重現步驟照著打就能跑嗎？
 4. 還有沒有只是在交代審查者怎麼做事的句子？
 5. 這則 comment 單獨拿出來看、不照順序看，還讀得懂嗎？
+6. 每個說法都只講到自己查證過的程度嗎？
 
 ## 範例
 
