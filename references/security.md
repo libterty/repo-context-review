@@ -8,7 +8,34 @@ Apply this on every non-empty review, including reviews without the CLI. Start f
 | Input and output | Documented schema, validation, parameter binding and encoding appropriate to the output | Unit tests cover valid and invalid data and the expected serialized form |
 | Data handling | Field allowlists, logs, errors, retention, secret references and transport settings | Synthetic data stays redacted in responses and logs |
 | Dependencies | Manifest, resolved lockfile or SBOM and existing advisory or approved scanner report | Confirm the affected release was replaced in the actual build |
-| Build and deployment | Job identity, token scope, third-party action or artifact provenance, environment gates and network defaults | Existing policy checks confirm only required permissions and approvals |
+| Build and deployment | Job identity, token scope, third-party action or artifact provenance, environment gates, the platform settings behind an environment, branch or tag that a trust policy names, and network defaults | Existing policy checks confirm only required permissions and approvals. A read-only API call shows that each [named gate](#gates-behind-trust-policies) exists and is protected |
+
+## Gates behind trust policies
+
+A cloud trust policy, deploy key or secret scope that depends on a CI environment, branch or tag is only as strict as the platform setting behind that name. Check the gate, not only the policy text.
+
+- Before the change takes effect, check that each gate it depends on exists and is protected by a deployment branch or tag policy or by required reviewers. A missing environment counts as unprotected. On GitHub, a workflow that references a missing environment creates it, and that environment "will not have any protection rules or secrets configured" ([Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)). For a branch or tag, check the branch protection or ruleset that limits who can push or create it.
+- Read platform settings read-only, for example `gh api repos/<owner>/<repo>/environments`, `gh api repos/<owner>/<repo>/environments/<name>/deployment-branch-policies` or `gh api repos/<owner>/<repo>/rules/branches/<branch>`. If they cannot be read, list the gate as unverified. Do not create an environment, change a setting or trigger a workflow to test the gate.
+- Report it as a finding only when the change makes the gap reachable, for example a new trust policy that names an environment that does not exist yet. A gap the change does not reach is not a finding. Mention it in the security coverage line.
+
+Example for a fictional repository, `example-org/payments-api`. The change adds a deploy role with admin permissions whose trust policy accepts only this subject:
+
+```json
+"Condition": {
+  "StringEquals": {
+    "token.actions.githubusercontent.com:sub": "repo:example-org/payments-api:environment:production"
+  }
+}
+```
+
+The read-only check shows that `production` does not exist yet:
+
+```bash
+gh api repos/example-org/payments-api/environments --jq '.environments[].name'
+# staging
+```
+
+Once the policy is applied, anyone who can push a branch can add a job with `environment: production`. That run creates the environment with no protection rules, and its token should match the policy. Report it on the trust policy line and ask the owner to create `production` with required reviewers and a deployment branch policy for `main` before the policy is applied.
 
 ## Triage existing reports
 
@@ -61,7 +88,34 @@ Example for a fictional public project, `example-org/pinboard`, a self-hosted bo
 | 輸入與輸出 | 資料格式、輸入驗證、參數綁定、輸出編碼 | 單元測試涵蓋有效與無效資料、預期的輸出格式 |
 | 資料保護 | 允許輸出的欄位、日誌、錯誤訊息、保存期限、密鑰引用與傳輸設定 | 用合成資料驗證回應與日誌有遮罩 |
 | 套件弱點 | 依賴清單、鎖版檔或軟體物料清單（SBOM）、既有弱點公告或核准的掃描報告 | 核對實際建置產物已改用修正版本 |
-| 建置與部署 | 工作身分、權杖範圍、第三方元件來源、部署核准與網路預設值 | 用既有政策檢查確認權限與核准範圍 |
+| 建置與部署 | 工作身分、權杖範圍、第三方元件來源、部署核准、信任政策指定的環境、分支或標籤在平台上的設定，以及網路預設值 | 用既有政策檢查確認權限與核准範圍。用唯讀 API 確認每個[被指定的關卡](#信任政策背後的部署關卡)存在而且有保護 |
+
+## 信任政策背後的部署關卡
+
+雲端信任政策、deploy key 或密鑰範圍如果依賴某個 CI 環境、分支或標籤，實際有多嚴格，要看平台上那個名稱的設定。除了政策內容，也要查背後的關卡。
+
+- 變更生效前，確認它依賴的每個關卡都存在，而且有部署分支或標籤政策，或有指定審核者（required reviewers）保護。環境不存在就當作沒有保護。在 GitHub 上，workflow 引用不存在的環境時會自動建立，而這個環境「will not have any protection rules or secrets configured」（[Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)）。分支或標籤則要看分支保護或 ruleset 有沒有限制誰能推送或建立。
+- 平台設定只用唯讀方式讀取，例如 `gh api repos/<owner>/<repo>/environments`、`gh api repos/<owner>/<repo>/environments/<name>/deployment-branch-policies` 或 `gh api repos/<owner>/<repo>/rules/branches/<branch>`。讀不到就把這個關卡列為待確認。不要為了測試關卡去建立環境、修改設定或觸發 workflow。
+- 只有本次變更讓這個缺口可以被利用時，才列為發現，例如新的信任政策指定了還不存在的環境。變更碰不到的缺口不列為發現，在資安查核範圍那一行提一下就好。
+
+範例是虛構的專案 `example-org/payments-api`。這次變更新增一個有管理員權限的部署角色，信任政策只接受這個 subject：
+
+```json
+"Condition": {
+  "StringEquals": {
+    "token.actions.githubusercontent.com:sub": "repo:example-org/payments-api:environment:production"
+  }
+}
+```
+
+唯讀查詢的結果顯示 `production` 還不存在：
+
+```bash
+gh api repos/example-org/payments-api/environments --jq '.environments[].name'
+# staging
+```
+
+政策套用後，能推送分支的人都可以加一個 `environment: production` 的 job。這次執行會建立一個沒有任何保護規則的環境，它拿到的 token 應該會符合政策。把這個發現標在信任政策那一行，請負責人在套用政策前先建立 `production`，設定指定審核者，並把部署分支政策限定在 `main`。
 
 ## 判讀既有報告
 
@@ -108,5 +162,6 @@ references/projects 底下的專案設定檔可以加一段選用的 `## Threat 
 
 - [OWASP ASVS](https://asvs.owasp.org/) — web application controls / Web 應用程式控制措施
 - [GitHub Dependabot alerts](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-alerts) — dependency advisories / 套件弱點告警
+- [GitHub Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) — environment protection rules / 環境保護規則
 
 These are references for the checklist, not an ASVS certification or a live integration. 這份清單參考上述資料，沒有執行合規認證或串接即時告警。
