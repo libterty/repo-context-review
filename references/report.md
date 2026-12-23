@@ -114,6 +114,41 @@ sequenceDiagram
 Coverage: all changed files read; `shallow` false; `analytics/` not traced.
 ````
 
+The review summary for the same review, as posted on the PR (see [Review summary](writing.md#review-summary)). The report keeps plain file:line; the summary links each one to a pinned commit. `example-org/shop` and both SHAs are fictional.
+
+````markdown
+## Review summary
+
+This PR changes `payable_cents()` to return units instead of cents. Checkout still sends the result to the gateway as `amount_cents`, so an order of 200 cents goes out as `2.0`. It should not merge until the gateway receives cents again.
+
+**Confidence Score: 2/5**
+
+- [`billing.py:7`](https://github.com/example-org/shop/blob/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3/billing.py#L7) returns `2.0` for `[125, 75]` instead of `200`, and [`checkout.py:41`](https://github.com/example-org/shop/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/checkout.py#L41) passes it on as `amount_cents`. A strict gateway could reject the call; a permissive one could charge 1% of the amount.
+
+### Important files changed
+
+| File | Change |
+|------|--------|
+| [`billing.py`](https://github.com/example-org/shop/blob/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3/billing.py#L7) | `payable_cents()` divides by 100 and rounds, so it returns units. Checkout and the gateway still expect cents |
+
+### Flow
+
+Solid edges work as before; the dashed edge is where the amount goes wrong.
+
+```mermaid
+flowchart LR
+  API["POST /checkout"] --> Checkout["place_order()"]
+  Checkout --> Billing["payable_cents() changed"]
+  Checkout -.->|"2.0, not 200"| Gateway["gateway charge()"]
+```
+
+`analytics/` defines its own `payable_cents()`. Should it change with this one?
+
+Changed files link to head `3f1c9a7`; other files link to base `9e8d7c6`.
+
+<sub>Reviewed 1 file, 1 inline comment</sub>
+````
+
 A map diagram:
 
 ```mermaid
@@ -208,7 +243,7 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 
 ## 範例
 
-格式同上面英文段落的範例，案例是[金流案例](../docs/research.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。
+格式同上面英文段落的範例，案例是[金流案例](../docs/research.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查發到 PR 上的 [review 總評](writing.md#review-總評)版本：報告維持純文字 file:line，總評把每個 file:line 連到固定的 commit。`example-org/shop` 和兩個 SHA 都是虛構的。
 
 ## Sources / 參考依據
 
