@@ -35,3 +35,7 @@ strip = true
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# Vendored without chrono's clock feature; see vendor/mermaid-text/VENDOR.md.
+[patch.crates-io]
+mermaid-text = { path = "vendor/mermaid-text" }
