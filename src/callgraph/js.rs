@@ -431,6 +431,7 @@ impl<'s, 't> Walker<'s, 't> {
                 outer.start_byte(),
                 FunctionSpan {
                     name: name.to_owned(),
+                    qualified: format!("{}.{name}", self.caller),
                     start: first + 1,
                     end: outer.end_position().row + 1,
                 },

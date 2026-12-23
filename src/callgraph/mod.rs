@@ -114,6 +114,8 @@ impl Serialize for Edge {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionSpan {
     pub name: String,
+    /// The full path, written like the caller of the calls made inside it.
+    pub qualified: String,
     pub start: usize,
     pub end: usize,
 }
@@ -207,9 +209,12 @@ fn parse(lang: Lang, source: &str, limits: &Limits) -> Result<Tree, ParseFailure
     Ok(tree)
 }
 
-/// Names of the functions and classes that cover a changed line: `regions` are 1-based
-/// inclusive line ranges.
-pub fn enclosing(functions: &[FunctionSpan], regions: &[(u64, u64)]) -> Vec<String> {
+/// The functions and classes that cover a changed line: `regions` are 1-based inclusive line
+/// ranges.
+pub fn enclosing<'a>(
+    functions: &'a [FunctionSpan],
+    regions: &[(u64, u64)],
+) -> Vec<&'a FunctionSpan> {
     let line = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
     functions
         .iter()
@@ -218,7 +223,6 @@ pub fn enclosing(functions: &[FunctionSpan], regions: &[(u64, u64)]) -> Vec<Stri
                 .iter()
                 .any(|&(lo, hi)| lo <= line(f.end) && hi >= line(f.start))
         })
-        .map(|f| f.name.clone())
         .collect()
 }
 
@@ -232,35 +236,153 @@ fn is_identifier(text: &str) -> bool {
 }
 
 /// The part after the last dot.
-fn last_segment(name: &str) -> &str {
+pub(crate) fn last_segment(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
+}
+
+/// Full paths of definitions, written like callers.
+#[derive(Debug, Default)]
+pub struct Definitions {
+    /// The functions and classes that cover a changed line, whose name is an inferred term.
+    pub changed: HashSet<String>,
+    /// Every function and class in the files that were read.
+    pub all: HashSet<String>,
+}
+
+impl Definitions {
+    /// The definition a name stands for, if it can be told: the name itself, or for a plain
+    /// name the innermost scope around the caller that defines it (a changed one first).
+    fn resolve<'a>(&'a self, name: &'a str, caller: &str) -> Option<&'a str> {
+        if self.all.contains(name) {
+            return Some(name);
+        }
+        if name.contains('.') {
+            return None;
+        }
+        let scopes = || {
+            std::iter::successors(Some(caller), |scope| {
+                scope.rsplit_once('.').map(|(up, _)| up)
+            })
+            .map(|scope| format!("{scope}.{name}"))
+        };
+        scopes()
+            .find_map(|path| self.changed.get(&path))
+            .or_else(|| scopes().find_map(|path| self.all.get(&path)))
+            .map(String::as_str)
+    }
+}
+
+/// The names one hop looks for. A name in `full` is matched by its full path, a name in
+/// `names` by itself or as the last segment of a longer name.
+#[derive(Default)]
+struct Active<'a> {
+    names: HashSet<&'a str>,
+    full: HashSet<&'a str>,
+    /// The last segments of `full`.
+    covered: HashSet<&'a str>,
+}
+
+impl<'a> Active<'a> {
+    fn new(names: HashSet<&'a str>, full: HashSet<&'a str>) -> Self {
+        let covered: HashSet<&str> = full.iter().map(|path| last_segment(path)).collect();
+        let names = names.into_iter().filter(|n| !covered.contains(n)).collect();
+        Active {
+            names,
+            full,
+            covered,
+        }
+    }
+
+    /// A name that stands for a known definition matches only by its full path; any other
+    /// name falls back to its last segment.
+    fn hit(&self, defs: &Definitions, name: &str, caller: &str) -> bool {
+        let segment = last_segment(name);
+        if self.names.contains(name) || self.names.contains(segment) {
+            return true;
+        }
+        if !self.covered.contains(segment) {
+            return false;
+        }
+        defs.resolve(name, caller)
+            .is_none_or(|path| self.full.contains(path))
+    }
+}
+
+/// Test code: a test or fixture path, or a caller inside a `tests` or `test` module.
+fn is_test_code(edge: &Edge) -> bool {
+    const FIXTURE_DIRS: [&str; 5] = [
+        "fixture",
+        "fixtures",
+        "__fixtures__",
+        "__mocks__",
+        "testdata",
+    ];
+    crate::rules::is_test(edge.path.as_bytes())
+        || edge.path.split('/').any(|dir| FIXTURE_DIRS.contains(&dir))
+        || edge
+            .caller
+            .split('.')
+            .any(|scope| matches!(scope, "tests" | "test"))
 }
 
 /// The edges that mention a term, then those that mention a name the first hop found.
 /// Hop 1 matches an edge whose callee or caller is a term or ends in one; hop 2 only the
 /// callee, against the names the first 200 edges of hop 1 hold that are not terms already. An
 /// edge is listed once.
-pub fn expand<'a>(edges: &'a [Edge], terms: &'a [String]) -> [Vec<&'a Edge>; 2] {
-    let mut active: HashSet<&str> = terms.iter().map(String::as_str).collect();
+///
+/// A term that a changed definition has as its last segment matches by full path: a name that
+/// stands for another known definition (`Definitions::resolve`) is no match, and only a name
+/// that stands for no known definition falls back to its last segment. Hop 2 looks for the
+/// names hop 1 found in the same way. Each hop lists production code first, then tests and
+/// fixtures, each in the order found; the 200 edges that name the next hop are taken before
+/// that.
+pub fn expand<'d, 'a: 'd>(
+    edges: &'a [Edge],
+    terms: &'d [String],
+    defs: &'d Definitions,
+) -> [Vec<&'a Edge>; 2] {
+    let mut active = Active::new(
+        terms.iter().map(String::as_str).collect(),
+        defs.changed.iter().map(String::as_str).collect(),
+    );
     let mut seen: HashSet<&Edge> = HashSet::new();
     let mut hops: [Vec<&Edge>; 2] = [Vec::new(), Vec::new()];
     for (depth, hop) in hops.iter_mut().enumerate() {
-        let names = |name: &str| active.contains(name) || active.contains(last_segment(name));
         for edge in edges {
-            let hit = names(&edge.callee) || (depth == 0 && names(&edge.caller));
+            let hit = active.hit(defs, &edge.callee, &edge.caller)
+                || (depth == 0 && active.hit(defs, &edge.caller, &edge.caller));
             if hit && seen.insert(edge) {
                 hop.push(edge);
             }
         }
-        let next: HashSet<&str> = hop
-            .iter()
-            .take(HOP_CARRY)
-            .flat_map(|edge| [edge.caller.as_str(), edge.callee.as_str()])
-            .filter(|name| name.contains('.') || is_identifier(name))
-            .map(last_segment)
-            .filter(|name| !active.contains(name))
-            .collect();
-        active = next;
+        let mut names: HashSet<&str> = HashSet::new();
+        let mut full: HashSet<&str> = HashSet::new();
+        for edge in hop.iter().take(HOP_CARRY) {
+            for name in [edge.caller.as_str(), edge.callee.as_str()] {
+                if !(name.contains('.') || is_identifier(name)) {
+                    continue;
+                }
+                match defs.resolve(name, &edge.caller) {
+                    Some(path) => {
+                        // Hop 1 already holds every edge that names a term.
+                        if !active.full.contains(path) && !active.names.contains(last_segment(path))
+                        {
+                            full.insert(path);
+                        }
+                    }
+                    None => {
+                        let segment = last_segment(name);
+                        if !active.names.contains(segment) && !active.covered.contains(segment) {
+                            names.insert(segment);
+                        }
+                    }
+                }
+            }
+        }
+        active = Active::new(names, full);
+    }
+    for hop in &mut hops {
+        hop.sort_by_key(|edge| is_test_code(edge));
     }
     hops
 }
@@ -285,7 +407,7 @@ mod tests {
     /// `caller -> callee @line` of each edge in each hop.
     fn hops(edges: &[Edge], words: &[&str]) -> [Vec<String>; 2] {
         let words = terms(words);
-        let found = expand(edges, &words);
+        let found = expand(edges, &words, &Definitions::default());
         found.map(|hop| {
             hop.iter()
                 .map(|e| format!("{} -> {} @{}", e.caller, e.callee, e.line))
@@ -338,7 +460,7 @@ mod tests {
     fn hop_one_matches_the_last_segment_of_the_callee_and_hop_two_follows_the_callers() {
         let edges = payment_edges();
         let words = terms(&["payable_cents", "pricing"]);
-        let found = expand(&edges, &words);
+        let found = expand(&edges, &words, &Definitions::default());
         let first: Vec<_> = found[0]
             .iter()
             .map(|e| (&*e.caller, &*e.callee, &*e.path, e.line))
@@ -467,6 +589,124 @@ mod tests {
         assert_eq!(hops(&[edge("m", "x", 1)], &[]), none);
     }
 
+    fn set(names: &[&str]) -> HashSet<String> {
+        names.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    /// Like `hops`, with the full paths of the changed definitions and of every definition.
+    fn hops_with(
+        edges: &[Edge],
+        words: &[&str],
+        changed: &[&str],
+        all: &[&str],
+    ) -> [Vec<String>; 2] {
+        let words = terms(words);
+        let defs = Definitions {
+            changed: set(changed),
+            all: set(all),
+        };
+        expand(edges, &words, &defs).map(|hop| {
+            hop.iter()
+                .map(|e| format!("{} -> {} @{}", e.caller, e.callee, e.line))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_same_named_definition_in_another_module_is_not_in_hop_one() {
+        let edges = [
+            edge("m.a", "pricing.pay", 1),
+            edge("legacy.old", "legacy.pay", 2),
+            edge("legacy.pay", "x", 3),
+            edge("pricing.pay", "y", 4),
+        ];
+        let all = ["pricing.pay", "legacy.pay", "legacy.old", "m.a"];
+        assert_eq!(
+            hops_with(&edges, &["pay"], &["pricing.pay"], &all),
+            [vec!["m.a -> pricing.pay @1", "pricing.pay -> y @4"], vec![]]
+        );
+    }
+
+    #[test]
+    fn a_name_that_names_no_known_definition_falls_back_to_its_last_segment() {
+        // `obj.pay` has a receiver nobody resolved, and no file read defines `lib.pay`.
+        let edges = [edge("m.a", "obj.pay", 1), edge("m.b", "lib.pay", 2)];
+        let all = ["pricing.pay", "m.a", "m.b"];
+        assert_eq!(
+            hops_with(&edges, &["pay"], &["pricing.pay"], &all),
+            [vec!["m.a -> obj.pay @1", "m.b -> lib.pay @2"], vec![]]
+        );
+    }
+
+    #[test]
+    fn a_plain_callee_resolves_against_the_scopes_around_its_caller() {
+        // `report.f` calls its own module's `pay`, `pricing.g` the changed one, and no scope
+        // around `n.h` defines a `pay`.
+        let edges = [
+            edge("report.f", "pay", 1),
+            edge("pricing.g", "pay", 2),
+            edge("n.h", "pay", 3),
+        ];
+        let all = ["pricing.pay", "report.pay", "report.f", "pricing.g", "n.h"];
+        assert_eq!(
+            hops_with(&edges, &["pay"], &["pricing.pay"], &all),
+            [vec!["pricing.g -> pay @2", "n.h -> pay @3"], vec![]]
+        );
+    }
+
+    #[test]
+    fn a_term_without_a_changed_definition_still_matches_every_last_segment() {
+        let edges = [edge("m.a", "pricing.pay", 1), edge("m.b", "legacy.pay", 2)];
+        let all = ["pricing.pay", "legacy.pay", "m.a", "m.b"];
+        assert_eq!(
+            hops_with(&edges, &["pay"], &[], &all),
+            [
+                vec!["m.a -> pricing.pay @1", "m.b -> legacy.pay @2"],
+                vec![]
+            ]
+        );
+    }
+
+    #[test]
+    fn hop_two_follows_the_full_paths_that_hop_one_found() {
+        // Hop 1 holds `m.a`. Hop 2 lists its callers and a call on an unknown receiver, not
+        // the callers of `other.a`.
+        let edges = [
+            edge("m.a", "pricing.pay", 1),
+            edge("z.q", "m.a", 2),
+            edge("z.r", "other.a", 3),
+            edge("z.s", "obj.a", 4),
+        ];
+        let all = ["pricing.pay", "m.a", "other.a", "z.q", "z.r", "z.s"];
+        assert_eq!(
+            hops_with(&edges, &["pay"], &["pricing.pay"], &all),
+            [
+                vec!["m.a -> pricing.pay @1"],
+                vec!["z.q -> m.a @2", "z.s -> obj.a @4"]
+            ]
+        );
+    }
+
+    #[test]
+    fn production_code_comes_before_tests_and_fixtures() {
+        let at = |caller: &str, path: &str, line: usize| Edge {
+            path: Arc::from(path),
+            ..edge(caller, "x", line)
+        };
+        let edges = [
+            at("tests.t.check", "tests/t.rs", 1),
+            at("crate.m.tests.check", "src/m.rs", 2),
+            at("f.run", "spec/fixtures/f.py", 3),
+            at("crate.m.run", "src/m.rs", 4),
+            at("pkg.helper", "pkg/testdata/a.go", 5),
+            at("crate.n.go", "src/n.rs", 6),
+        ];
+        let words = terms(&["x"]);
+        let found = expand(&edges, &words, &Definitions::default());
+        let lines: Vec<usize> = found[0].iter().map(|e| e.line).collect();
+        assert_eq!(lines, [4, 6, 1, 2, 3, 5]);
+    }
+
     #[test]
     fn identifiers_follow_python_rules() {
         for ok in ["a", "_", "_x1", "é", "名前", "A_b"] {
@@ -509,13 +749,20 @@ mod tests {
     fn spans_that_cover_a_changed_line_are_named_in_order() {
         let span = |name: &str, start, end| FunctionSpan {
             name: name.to_owned(),
+            qualified: format!("mod.{name}"),
             start,
             end,
         };
         let all = [span("C", 1, 10), span("m", 3, 5), span("n", 7, 10)];
-        assert_eq!(enclosing(&all, &[(4, 4)]), ["C", "m"]);
-        assert_eq!(enclosing(&all, &[(5, 7)]), ["C", "m", "n"]);
-        assert_eq!(enclosing(&all, &[(11, 20), (6, 6)]), ["C"]);
+        let names = |regions: &[(u64, u64)]| -> Vec<String> {
+            enclosing(&all, regions)
+                .into_iter()
+                .map(|f| f.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&[(4, 4)]), ["C", "m"]);
+        assert_eq!(names(&[(5, 7)]), ["C", "m", "n"]);
+        assert_eq!(names(&[(11, 20), (6, 6)]), ["C"]);
         assert!(enclosing(&all, &[]).is_empty());
     }
 

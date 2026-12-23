@@ -126,6 +126,8 @@ A `review` whose diff is empty stops after `changed`, with `tickets` if requeste
 
 `prior_reverts_for_changed_paths` comes from local `git log` only. It reads the same paths as `prior_commits_for_changed_paths`: a deleted file and both names of a renamed file are searched at `old`, without following renames further back. A message matches when it has `revert`, `rollback`, `incident`, `hotfix` or `This reverts commit` as a whole word in any case, so `hotfixes`, `reverted` and `001_rollback_users` do not match, while a `hotfix/cart` branch name or a `rollback.sql` file name does. A match is a lead, not a finding: read each commit. In a shallow clone (`shallow` is true) only the commits that are present are searched.
 
+`call_candidates_hop_1` lists the calls whose callee or caller matches a term, and `call_candidates_hop_2` the calls whose callee matches a name from the first 200 edges of hop 1. A term that is the name of a changed function or class is matched by its full path, such as `crate.git.Git.run` or `orders.pricing.payable_cents`, so a function of the same name in another module is not listed. A plain callee is resolved against the scopes around its caller. A name that stands for no function or class in the files read, such as a method call on a variable (`cart.total`) or a call into another package, is matched by its last segment. The output does not mark which edges matched this way. A term you give with `--term` or `trace`, and any other term, is matched by its last segment. Hop 2 matches the names that hop 1 found in the same way. In each list, calls from production code come first, then calls from tests and fixtures (a test path, a `fixtures`, `__fixtures__`, `__mocks__` or `testdata` directory, or a caller inside a `tests` or `test` module). `total` counts both.
+
 `project_context` has `languages` (a list of `{name: string, files: integer, example: string}`), `manifests` (a list of paths), `signals` (a list of objects with the strings `kind`, `name`, `path` and `evidence`, plus an optional integer `line`) and `coverage` (counters). `security_review` has `status` (string), `checks` (a list of strings), `dependency_changes` and `deployment_changes` (lists of paths). `tickets` has `status` and `source` (strings), `checks` (a list of strings) and `items` (the ticket URLs).
 
 ### Shapes
@@ -240,11 +242,11 @@ A term you give that is over 200 characters exits 2. An inferred term over 200 c
 
 ### Version policy
 
-- **Major.** Remove or rename a key. Change the order or type of a hit or edge, or any other type. Change an exit code. Remove a flag or change what it means. Remove or rename a `--plan` level. Lower a limit.
+- **Major.** Remove or rename a key. Change the field order or the type of a hit or edge, or any other type. Change an exit code. Remove a flag or change what it means. Remove or rename a `--plan` level. Lower a limit.
 - **Minor.** Add a key, a counter, a flag, a `--plan` level or a language. Raise a limit.
 - **Patch.** Fixes that change none of the above.
 
-Not part of the contract: whitespace and indentation, key order, ASCII escaping of non-ASCII characters, and the informational keys `areas` and `base_tip`. Parse the output as JSON and read keys by name.
+Not part of the contract: whitespace and indentation, key order, ASCII escaping of non-ASCII characters, and the informational keys `areas` and `base_tip`. The order of the items within a list is not part of the contract either, unless the key's row in the table above states an order; the field order inside each hit and edge always is. Parse the output as JSON and read keys by name.
 
 ## An example from a deployment configuration
 

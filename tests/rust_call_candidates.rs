@@ -45,10 +45,10 @@ fn shop() -> Fixture {
              }\n\
          }\n",
     );
-    // A function of the same name in another module, called through `self::`.
+    // A function of the same name in another module, called through `self::` and by name.
     fx.write(
         "src/legacy.rs",
-        "pub fn payable_cents() -> u32 {\n    0\n}\n\npub fn old() -> u32 {\n    self::payable_cents()\n}\n",
+        "pub fn payable_cents() -> u32 {\n    0\n}\n\npub fn old() -> u32 {\n    self::payable_cents()\n}\n\npub fn older() -> u32 {\n    payable_cents()\n}\n",
     );
     // Hop two: a caller of `checkout`, an associated function and a method call.
     fx.write(
@@ -90,10 +90,9 @@ fn module_paths_aliases_and_super_lead_to_the_changed_function() {
     let review = fx.call(&["review", "--base", "main"]);
     assert_eq!(
         review["call_candidates_hop_1"],
-        json!({"total": 4, "items": [
+        json!({"total": 3, "items": [
             ["crate.cart.Cart.total", "crate.pricing.payable_cents", "src/cart.rs", 9],
             ["crate.checkout.checkout", "crate.pricing.payable_cents", "src/checkout.rs", 4],
-            ["crate.legacy.old", "crate.legacy.payable_cents", "src/legacy.rs", 6],
             ["crate.report.report", "crate.pricing.payable_cents", "src/report.rs", 4],
         ]})
     );
@@ -102,25 +101,66 @@ fn module_paths_aliases_and_super_lead_to_the_changed_function() {
 }
 
 #[test]
-fn a_same_named_function_in_another_module_is_not_resolved_to_the_changed_one() {
+fn a_same_named_function_in_another_module_is_not_in_hop_one() {
     let fx = shop();
     let review = fx.call(&["review", "--base", "main"]);
     let items = review["call_candidates_hop_1"]["items"]
         .as_array()
         .expect("items");
-    // Hop one matches on the last name in every language, so the call is a candidate, but its
-    // callee is `legacy`'s function and no edge says `legacy` calls `pricing`.
-    for edge in items {
-        if edge[2] == "src/legacy.rs" {
-            assert_eq!(edge[1], "crate.legacy.payable_cents", "{edge}");
-        }
+    // `legacy` calls its own `payable_cents`, through `self::` and by its plain name. The
+    // changed function is `crate.pricing.payable_cents`, so neither call is a candidate.
+    assert!(!items.iter().any(|e| e[2] == "src/legacy.rs"), "{items:?}");
+    // A term you give has no changed definition to compare with: it matches every function
+    // of that name.
+    let trace = fx.call(&["trace", "payable_cents", "--head", "feature"]);
+    let traced = trace["call_candidates_hop_1"]["items"]
+        .as_array()
+        .expect("items");
+    for edge in [
+        json!([
+            "crate.legacy.old",
+            "crate.legacy.payable_cents",
+            "src/legacy.rs",
+            6
+        ]),
+        json!(["crate.legacy.older", "payable_cents", "src/legacy.rs", 10]),
+    ] {
+        assert!(traced.contains(&edge), "{traced:?}");
     }
-    assert!(
-        !items
-            .iter()
-            .any(|e| e[2] == "src/legacy.rs" && e[1] == "crate.pricing.payable_cents"),
-        "{items:?}"
+}
+
+#[test]
+fn production_calls_come_before_test_calls() {
+    let fx = Fixture::init("order");
+    fx.write("src/lib.rs", "pub mod pricing;\npub mod shop;\n");
+    fx.write("src/pricing.rs", "pub fn due(c: u32) -> u32 {\n    c\n}\n");
+    // Read after the test file: it is neither changed nor next to a changed file.
+    fx.write("src/shop/mod.rs", "pub mod cart;\n");
+    fx.write(
+        "src/shop/cart.rs",
+        "use crate::pricing::due;\n\npub fn total() -> u32 {\n    due(1)\n}\n",
     );
+    fx.write(
+        "tests/pricing.rs",
+        "use shop::pricing::due;\n\n#[test]\nfn due_is_cents() {\n    due(2);\n}\n",
+    );
+    fx.commit("Base");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write(
+        "src/pricing.rs",
+        "pub fn due(c: u32) -> u32 {\n    c * 100\n}\n",
+    );
+    fx.commit("Change");
+    let review = fx.call(&["review", "--base", "main"]);
+    let hop = &review["call_candidates_hop_1"];
+    let paths: Vec<&str> = hop["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| e[2].as_str().expect("path"))
+        .collect();
+    assert_eq!(paths, ["src/shop/cart.rs", "tests/pricing.rs"], "{hop}");
+    assert_eq!(hop["total"], 2);
 }
 
 #[test]

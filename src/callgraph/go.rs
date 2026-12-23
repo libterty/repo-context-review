@@ -195,11 +195,6 @@ impl<'s> Walker<'s> {
             .child_by_field_name("name")
             .map(|n| self.text(n))
             .unwrap_or_default();
-        self.functions.push(FunctionSpan {
-            name: name.to_owned(),
-            start: node.start_position().row + 1,
-            end: node.end_position().row + 1,
-        });
         let receiver = node
             .child_by_field_name("receiver")
             .and_then(|list| self.receiver_type(list));
@@ -210,6 +205,12 @@ impl<'s> Walker<'s> {
             }
             caller.push_str(part);
         }
+        self.functions.push(FunctionSpan {
+            name: name.to_owned(),
+            qualified: caller.clone(),
+            start: node.start_position().row + 1,
+            end: node.end_position().row + 1,
+        });
         self.caller = caller;
     }
 
