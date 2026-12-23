@@ -535,3 +535,49 @@ fn a_hostile_js_file_does_not_hide_the_calls_of_its_neighbours() {
         serde_json::json!({"total": 1, "items": [["z_good.run", "target", "z_good.js", 2]]})
     );
 }
+
+// Hostile Rust sources: the same bounds as for the other languages.
+
+fn assert_one_rust_parse_error(source: &str) {
+    assert!(source.len() < 512 * 1024, "{} bytes", source.len());
+    assert_one_parse_error_in("hostile.rs", "rust", source.as_bytes());
+}
+
+#[test]
+fn deeply_nested_rust_closures_are_a_parse_error() {
+    let source = format!(
+        "fn f() {{\n{}x(){}\n}}\n",
+        "(|| {".repeat(5_000),
+        "})();".repeat(5_000)
+    );
+    assert_one_rust_parse_error(&source);
+}
+
+#[test]
+fn deeply_nested_rust_parentheses_are_a_parse_error() {
+    let source = format!(
+        "const X: u8 = {}1{};\n",
+        "(".repeat(20_000),
+        ")".repeat(20_000)
+    );
+    assert_one_rust_parse_error(&source);
+}
+
+#[test]
+fn a_file_of_512_kib_of_open_braces_is_a_rust_parse_error() {
+    assert_one_rust_parse_error(&format!("fn f() {}", "{".repeat(500 * 1024)));
+}
+
+#[test]
+fn a_bad_rust_file_does_not_hide_the_calls_of_its_neighbours() {
+    let fx = Fixture::init("hostile");
+    std::fs::write(fx.repo.join("a_bad.rs"), "(".repeat(10_000)).expect("write");
+    fx.write("z_good.rs", "fn run() {\n    target();\n}\n");
+    fx.commit("One bad file, one good");
+    let value = fx.call(&["trace", "target", "--head", "HEAD"]);
+    assert_eq!(value["coverage"]["parse_errors"]["rust"], 1);
+    assert_eq!(
+        value["call_candidates_hop_1"],
+        serde_json::json!({"total": 1, "items": [["z_good.run", "target", "z_good.rs", 2]]})
+    );
+}

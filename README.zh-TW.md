@@ -112,7 +112,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | 指令 | 用途 |
 |---|---|
 | `map` | 列出主要目錄、可能的程式入口與文件。 |
-| `trace NAME` | 找出符號、事件或欄位的引用位置，以及 Python、TypeScript、JavaScript、Go 可能的呼叫端。 |
+| `trace NAME` | 找出符號、事件或欄位的引用位置，以及 Python、TypeScript、JavaScript、Go、Rust 可能的呼叫端。 |
 | `review` | 比對變更。必須從 `--base REF`、`--staged`、`--worktree` 三者中選一個。 |
 | `install user` | 將 Skill 安裝到個人家目錄，供 Codex 和 Claude Code 在所有專案使用。 |
 | `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
@@ -147,7 +147,7 @@ repo-context-review review --worktree --focus services/orders --term order_id
 
 ## 限制與資料處理
 
-Python、TypeScript、JavaScript、Go 用 tree-sitter 找呼叫候選，最多追兩層（`call_candidates_hop_1`、`call_candidates_hop_2`）。其他語言以文字和宣告位置為主。無法解析的檔案會計入 `parse_errors`。匯入別名、動態派發、事件綁定和實際環境設定都需要再確認。下結論前先看 `coverage`、`shallow` 與各項結果的 `total`。[研究筆記與掃描上限](docs/research.zh-TW.md)。JSON 欄位和參數遵守有版本政策的[契約](docs/research.zh-TW.md#json-與-cli-契約100)。
+Python、TypeScript、JavaScript、Go、Rust 用 tree-sitter 找呼叫候選，最多追兩層（`call_candidates_hop_1`、`call_candidates_hop_2`）。其他語言以文字和宣告位置為主。Rust 會解析 `use` 別名和 `crate::`、`self::`、`super::`、`Self::` 路徑；巨集裡的呼叫（`println!`、`assert_eq!`）和透過泛型或 `dyn` 的 trait 派發不會追。無法解析的檔案會計入 `parse_errors`。匯入別名、動態派發、事件綁定和實際環境設定都需要再確認。下結論前先看 `coverage`、`shallow` 與各項結果的 `total`。[研究筆記與掃描上限](docs/research.zh-TW.md)。JSON 欄位和參數遵守有版本政策的[契約](docs/research.zh-TW.md#json-與-cli-契約100)。
 
 分析程式在本機執行，不呼叫模型 API。請在信任的 Git 專案執行，Git 可能因為 filter 或缺少物件而呼叫外部程式或連線。Agent 讀取的內容（包括用 `--ticket` 開啟的 ticket 頁面）仍可能送到設定的模型。不要傳 query string 帶有 token 的 ticket 網址。檔名排除規則無法保證濾掉所有機密資訊。
 

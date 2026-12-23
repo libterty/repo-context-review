@@ -8,7 +8,7 @@ Ask which consumers rely on the old behavior. Then determine whether they can ac
 
 | Source | Publicly described technique | Local implementation |
 |---|---|---|
-| [Codebase graph](https://www.greptile.com/docs/how-greptile-works/graph-based-codebase-context) | A prebuilt graph connects definitions, references, imports and callers. | Start at diff hunks. Extract identifiers and tree-sitter call candidates for Python, TypeScript/JavaScript and Go. Check each link against imports and code. |
+| [Codebase graph](https://www.greptile.com/docs/how-greptile-works/graph-based-codebase-context) | A prebuilt graph connects definitions, references, imports and callers. | Start at diff hunks. Extract identifiers and tree-sitter call candidates for Python, TypeScript/JavaScript, Go and Rust. Check each link against imports and code. |
 | [Knowledge base](https://www.greptile.com/docs/how-greptile-works/knowledge-bases) | Maintained descriptions of architecture, flows and past reverts. | Look for ADRs, tests, runbooks and relevant history. Recheck documents against the reviewed revision. |
 | [Learning from feedback](https://www.greptile.com/docs/how-greptile-works/memory-and-learning) | Review discussions and reactions inform team preferences. | Use documented rules and visible discussion. No persistent learning or automatic preference tracking. |
 | [Review agent](https://www.greptile.com/blog/how-to-build-a-code-review-agent) | Agents gather context and validate potential defects. | Check guards and adapters. Default to read-only review. Run tests separately only when authorized. |
@@ -195,6 +195,7 @@ A counter key either always appears or appears only once the event happened. A m
 | `parse_errors.typescript` | `.ts`, `.tsx`, `.mts`, `.cts` |
 | `parse_errors.javascript` | `.js`, `.jsx`, `.mjs`, `.cjs` |
 | `parse_errors.go` | `.go` |
+| `parse_errors.rust` | `.rs` |
 
 `coverage`, `before_scan` and `after_scan` count on their own. `project_context.coverage` never has `parse_errors`. A file that fails to parse yields no call candidates and no symbols from its syntax tree.
 

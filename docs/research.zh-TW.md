@@ -10,7 +10,7 @@
 
 | 公開機制 | 解決的問題 | 本機怎麼做 |
 |---|---|---|
-| [程式關係圖](https://www.greptile.com/docs/how-greptile-works/graph-based-codebase-context) | 哪些函式、型別、變數或模組依賴這段程式？ | 以 diff 的新舊行號找變更符號。Python、TypeScript/JavaScript、Go 用 tree-sitter 找呼叫候選，其他語言搭配搜尋、型別與專案既有的語言服務查證。 |
+| [程式關係圖](https://www.greptile.com/docs/how-greptile-works/graph-based-codebase-context) | 哪些函式、型別、變數或模組依賴這段程式？ | 以 diff 的新舊行號找變更符號。Python、TypeScript/JavaScript、Go、Rust 用 tree-sitter 找呼叫候選，其他語言搭配搜尋、型別與專案既有的語言服務查證。 |
 | [專案知識庫](https://www.greptile.com/docs/how-greptile-works/knowledge-bases) | 模組負責什麼？過去哪次 rollback 或事故跟這段流程有關？ | 找 README、ADR、規格、runbook 和測試。以對應版本的程式驗證文件，從相關提交往回查。 |
 | [團隊回饋](https://www.greptile.com/docs/how-greptile-works/memory-and-learning) | 團隊哪些 Review 意見曾經採納、反駁或修正？ | 只依明文規則或可讀取的討論判斷。沒有可靠紀錄就留白，不把單次留言當成永久規範。 |
 | [Agent 查證](https://www.greptile.com/blog/how-to-build-a-code-review-agent) | 最初看到的可疑邏輯，是否真的會執行？ | 主動找會推翻疑點的條件，例如轉換層、fallback、feature flag。預設只讀原始碼，另外授權才執行測試。 |
@@ -176,6 +176,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `parse_errors.typescript` | `.ts`、`.tsx`、`.mts`、`.cts` |
 | `parse_errors.javascript` | `.js`、`.jsx`、`.mjs`、`.cjs` |
 | `parse_errors.go` | `.go` |
+| `parse_errors.rust` | `.rs` |
 
 `coverage`、`before_scan`、`after_scan` 各自獨立計數。`project_context.coverage` 沒有 `parse_errors`。無法解析的檔案不會產生呼叫候選，也不會從語法樹取出符號。
 

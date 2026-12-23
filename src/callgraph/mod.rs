@@ -17,6 +17,7 @@ use tree_sitter::{Language, ParseOptions, ParseState, Parser, Tree};
 mod go;
 mod js;
 mod python;
+mod rust;
 
 /// Returns the tree-sitter grammar for a file extension (without the dot), or `None`.
 pub fn language_for(ext: &str) -> Option<Language> {
@@ -26,6 +27,7 @@ pub fn language_for(ext: &str) -> Option<Language> {
         "ts" | "mts" | "cts" => Some(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()),
         "tsx" => Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
         "go" => Some(tree_sitter_go::LANGUAGE.into()),
+        "rs" => Some(tree_sitter_rust::LANGUAGE.into()),
         _ => None,
     }
 }
@@ -39,6 +41,7 @@ pub enum Lang {
     TypeScript,
     /// TypeScript with JSX: a different grammar, the same report key.
     Tsx,
+    Rust,
 }
 
 impl Lang {
@@ -51,6 +54,7 @@ impl Lang {
             b"ts" | b"mts" | b"cts" => Some(Lang::TypeScript),
             b"tsx" => Some(Lang::Tsx),
             b"go" => Some(Lang::Go),
+            b"rs" => Some(Lang::Rust),
             _ => None,
         }
     }
@@ -62,6 +66,7 @@ impl Lang {
             Lang::Go => "go",
             Lang::JavaScript => "javascript",
             Lang::TypeScript | Lang::Tsx => "typescript",
+            Lang::Rust => "rust",
         }
     }
 
@@ -72,6 +77,7 @@ impl Lang {
             Lang::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
             Lang::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
             Lang::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
+            Lang::Rust => tree_sitter_rust::LANGUAGE.into(),
         }
     }
 }
@@ -155,6 +161,7 @@ pub fn extract_with(
     guarded(|| match lang {
         Lang::Python => python::analyze(path, source, limits).map(|found| found.extract),
         Lang::Go => go::analyze(path, source, limits).map(|found| found.extract),
+        Lang::Rust => rust::analyze(path, source, limits).map(|found| found.extract),
         Lang::JavaScript | Lang::TypeScript | Lang::Tsx => {
             js::analyze(lang, path, source, limits).map(|found| found.extract)
         }
@@ -525,13 +532,16 @@ mod tests {
             ("a/b.cts", Lang::TypeScript, "typescript"),
             ("a/b.tsx", Lang::Tsx, "typescript"),
             ("a/b.go", Lang::Go, "go"),
+            ("src/b.rs", Lang::Rust, "rust"),
         ];
         for (path, lang, key) in rows {
             let found = Lang::of_path(path.as_bytes());
             assert_eq!(found, Some(lang), "{path}");
             assert_eq!(lang.name(), key, "{path}");
         }
-        for path in ["a/b.pyc", "b.PY", "b.json", "ts", "a.b/c", "a/b.gox", ""] {
+        for path in [
+            "a/b.pyc", "b.PY", "b.json", "ts", "a.b/c", "a/b.gox", "b.RS", "a/b.rlib", "",
+        ] {
             assert_eq!(Lang::of_path(path.as_bytes()), None, "{path}");
         }
     }
