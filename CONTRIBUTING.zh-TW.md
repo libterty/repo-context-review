@@ -28,6 +28,8 @@ make check
 
 執行 `make help` 可以列出所有目標。
 
+每個 pull request 的 CI 會在 Linux 和 Windows 上跑測試。macOS arm64 的測試另外放在 `macOS` workflow，等可能影響建置的變更進了 `main` 才跑。在 Mac 上開發的話，本機的 `make check` 就會涵蓋 macOS。
+
 ## Commit 與 PR
 
 - Commit message 和 PR 標題用 [Conventional Commits](https://www.conventionalcommits.org/)，英文祈使句，結尾不加句號，例如 `fix(review): keep staged renames in the diff`。

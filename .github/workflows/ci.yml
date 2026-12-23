@@ -3,11 +3,9 @@ name: CI
 # Each job runs the commands of one `make` target (rust-test adds --target for each platform),
 # so `make check` locally runs the same checks.
 # A draft PR runs nothing; marking it ready for review triggers a full run through ready_for_review.
-# Every change runs the whole suite, except that a pull request runs the macOS tests only when it
-# changes Rust code, the toolchain or this file (see `changes`). GitHub's macOS arm64 pool often never
-# picks the job up (#58): on a pull request, ci-ok lets a macOS job through only when GitHub gave up on it
-# before any step ran. Pushes to main always require macOS. The release workflow cross-compiles macOS,
-# so main is the last place the macOS tests run before a release.
+# The macOS tests run in macos.yml, not here. GitHub's macOS arm64 pool often never picks a job up
+# (#58), and a job GitHub gives up on marks the whole run failed and sends a failure alert, even when
+# ci-ok passes. Keeping macOS out of this workflow keeps CI and ci-ok independent of that pool.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -23,34 +21,6 @@ permissions:
   contents: read
 
 jobs:
-  # Whether the change can affect the build on macOS. Anything but a pull request counts as yes, and so
-  # does any error while computing the diff.
-  changes:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      rust: ${{ steps.diff.outputs.rust }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          rust=true
-          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" --); then
-            pattern='\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain\.toml$|^\.cargo/|^\.github/workflows/ci\.yml$'
-            if ! printf '%s\n' "$files" | grep -Eq "$pattern"; then
-              rust=false
-            fi
-          fi
-          echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
-
   rust-test:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: rust-test (${{ matrix.target }})
@@ -86,24 +56,6 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       - run: cargo test --locked --target ${{ matrix.target }}
 
-  # macOS on its own so a pull request that changes no Rust can skip it; same check name as before.
-  rust-test-macos:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    name: rust-test (aarch64-apple-darwin)
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: aarch64-apple-darwin
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: rustup target add aarch64-apple-darwin
-      - run: cargo test --locked --target aarch64-apple-darwin
-
   rust-lint:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -135,38 +87,15 @@ jobs:
   # The draft guard is the only exception: a draft cannot be merged.
   ci-ok:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [changes, rust-test, rust-test-macos, rust-lint, rust-deny]
+    needs: [rust-test, rust-lint, rust-deny]
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    permissions:
-      actions: read # read the macOS job's steps
     steps:
       - name: Require every job to succeed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-          CHANGES: ${{ needs.changes.result }}
-          RUST: ${{ needs.changes.outputs.rust }}
-          MACOS: ${{ needs.rust-test-macos.result }}
-          EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-          JOBS_URL: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs
         run: |
-          echo "Job results: $RESULTS (rust changes: $RUST, macOS: $MACOS)"
-          # Allowed skip: macOS, when `changes` ran and found no Rust change.
-          if [ "$MACOS" = skipped ] && [ "$CHANGES" = success ] && [ "$RUST" = false ]; then
-            RESULTS=${RESULTS/skipped/success}
-          fi
-          # Allowed on a pull request only: GitHub gave up on the macOS job before any step ran, because
-          # no hosted runner picked it up. A cancel after a step started still fails.
-          # needs.*.result reports such a job as `abandoned` (seen on #60), the UI as cancelled.
-          if { [ "$MACOS" = cancelled ] || [ "$MACOS" = abandoned ]; } && [ "$EVENT" = pull_request ]; then
-            steps=$(gh api "$JOBS_URL" --paginate \
-              --jq '.jobs[] | select(.name == "rust-test (aarch64-apple-darwin)") | .steps | length')
-            if [ "$steps" = 0 ]; then
-              echo "::warning::No macOS runner picked up rust-test (aarch64-apple-darwin); not blocking this pull request. main still runs it."
-              RESULTS=${RESULTS/$MACOS/success}
-            fi
-          fi
+          echo "Job results: $RESULTS"
           for result in $RESULTS; do
             if [ "$result" != "success" ]; then
               echo "ci-ok: a required job did not succeed ($result)."

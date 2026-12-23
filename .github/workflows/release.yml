@@ -34,7 +34,8 @@ jobs:
         include:
           # Same platforms as rust-test in ci.yml. Native runners, except macOS: GitHub's macOS arm64
           # pool often never picks the job up (#58), so it is cross-compiled on Linux with cargo-zigbuild.
-          # A cross-compiled binary cannot run here: ci.yml runs the macOS tests instead.
+          # A cross-compiled binary cannot run here: macos.yml runs the macOS tests on main instead.
+          # Before tagging, check that macos.yml passed on the release commit.
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             musl: true

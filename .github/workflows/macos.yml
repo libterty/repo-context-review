@@ -1,0 +1,43 @@
+name: macOS
+
+# The macOS arm64 tests, kept out of ci.yml. GitHub's macOS arm64 pool often never picks a job up (#58);
+# when that happens GitHub cancels the job before any step runs and marks this run failed. That alert
+# is about the runner pool, not the code: rerun it from the Actions tab or with
+# `gh workflow run macos.yml --ref main`.
+# It runs on pushes to main that can change the build, and on demand. Pull requests do not run it, and
+# ci-ok does not wait for it. The release workflow cross-compiles macOS and cannot run the binary, so
+# before tagging a release, check that this workflow passed on the release commit.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - ".github/workflows/macos.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rust-test-macos:
+    name: rust-test (aarch64-apple-darwin)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: aarch64-apple-darwin
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: rustup target add aarch64-apple-darwin
+      - run: cargo test --locked --target aarch64-apple-darwin

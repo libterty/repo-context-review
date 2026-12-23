@@ -28,6 +28,8 @@ make check
 
 Run `make help` to list the targets.
 
+CI runs the tests on Linux and Windows for every pull request. The macOS arm64 tests run separately, in the `macOS` workflow, after a change that can affect the build reaches `main`. If you work on a Mac, `make check` covers macOS locally.
+
 ## Commits and pull requests
 
 - Commit messages and PR titles use [Conventional Commits](https://www.conventionalcommits.org/) in English, imperative mood, no trailing period: `fix(review): keep staged renames in the diff`.
