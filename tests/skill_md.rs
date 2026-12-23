@@ -29,3 +29,37 @@ fn skill_md_points_both_languages_to_the_report_format() {
         }
     }
 }
+
+#[test]
+fn skill_md_has_the_plan_suggestion_rule_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, heading) in [
+        ("English", english, "## Suggest a deeper review"),
+        ("Chinese", chinese, "## 建議更深入的審查"),
+    ] {
+        let rule = half
+            .split_once(heading)
+            .unwrap_or_else(|| panic!("{language} section lacks {heading}"))
+            .1;
+        let rule = rule.split("\n## ").next().expect("section body");
+        for needle in [
+            "`changed.total`",
+            "30",
+            "`deployment_permissions`",
+            "`dependency_advisories`",
+            "`.github/workflows/`",
+            "`deploy/`",
+            "`infra/`",
+            "`migrations/`",
+            "`security_review.status`",
+            "`coverage.omitted_terms`",
+            "`--plan advanced`",
+            "`\"plan\": \"advanced\"`",
+        ] {
+            assert!(rule.contains(needle), "{language} rule lacks {needle}");
+        }
+    }
+}
