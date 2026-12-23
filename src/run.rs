@@ -14,6 +14,7 @@ use crate::blobs::{self, Source};
 use crate::callgraph::{self, Definitions, Edge, FunctionSpan, Lang};
 use crate::cli::{self, Command, Inspect, Mode, Plan, Scope};
 use crate::context::{self, Entry};
+use crate::diagram;
 use crate::git::{Edits, Git, Revert, Span};
 use crate::install;
 use crate::output::{self, Counter, Hit, Hunks, Report, Shown, TicketsReport};
@@ -108,6 +109,13 @@ where
                     .collect();
                 write_stdout(&lines, 0)
             }
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::from(1)
+            }
+        },
+        Command::Diagram { path, ascii } => match diagram::run(path.as_deref(), ascii) {
+            Ok(text) => write_stdout(&format!("{text}\n"), 0),
             Err(message) => {
                 eprintln!("{message}");
                 ExitCode::from(1)

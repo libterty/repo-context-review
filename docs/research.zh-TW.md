@@ -184,7 +184,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### CLI
 
-指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，以及 `sync-profiles [DIR]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
+指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`，以及 `diagram [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
 
 | Flag | 說明與規則 |
 |---|---|
@@ -196,9 +196,10 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--ticket` | 只有 `review`。票證網址，可重複。最多 10 個不重複的網址，每個最多 2048 字元 |
 | `--focus` | 優先列出與掃描的目錄 |
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
+| `--ascii` | 只有 `diagram`。用 ASCII 字元取代框線字元繪圖 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install` 和 `sync-profiles` 不能與任何檢查用的 flag 並用，包括 `--plan`。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -222,6 +223,22 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 2 | 參數錯誤。訊息輸出到 stderr，stdout 沒有內容 |
 
 使用者給的搜尋詞超過 200 字元時，以 exit 2 結束。推斷出的搜尋詞超過 200 字元時，會略過並計入 `coverage.long_terms_skipped`。
+
+#### `diagram`
+
+`diagram [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，輸出文字。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。輸入是單一一張 Mermaid 圖的原始碼，或含有 `mermaid` 程式碼區塊的 Markdown 檔（開頭行必須剛好是三個反引號加 `mermaid`，以三個反引號結束；沒有結束的區塊讀到輸入結尾；其他語言的程式碼區塊裡出現的 `mermaid` 開頭行只算文字，不算區塊）。只要有任何程式碼區塊，就只畫區塊裡的內容，依序輸出，區塊之間空一行。開頭的 UTF-8 BOM 會被忽略。它只讀輸入，不寫任何檔案，也不連網。所有失敗都以 exit 1 結束，訊息輸出到 stderr，stdout 沒有內容，包括：檔案無法讀取、輸入不是 UTF-8、輸入是空的、圖種類不支援、超過上限，以及繪圖引擎 panic（會被攔下，不會顯示 `panicked`）。超過上限時整份輸入都會被拒絕，不會先畫出其他區塊。
+
+只畫 `flowchart`/`graph`、`sequenceDiagram`、`erDiagram`。語法採寬鬆解析：繪圖引擎畫得出來就輸出，即使 Mermaid 本身會拒絕。Sequence diagram 不受終端機寬度限制，可能很寬。數量由繪圖引擎自己的 parser 在排版前計算。
+
+| 上限 | 值 |
+|---|---|
+| 輸入大小 | 64 KiB（65,536 bytes） |
+| 每份輸入的 mermaid 區塊 | 10 |
+| Flowchart 的節點、邊、subgraph | 40、50、12 |
+| Sequence 的參與者、訊息加 note | 20、100 |
+| ER 的實體、關係 | 30、60 |
+
+提高 `diagram` 的上限屬於 minor，調低屬於 major。
 
 ### 版本政策
 

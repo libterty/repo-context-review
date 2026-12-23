@@ -118,6 +118,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `review` | Compare changes. Choose exactly one of `--base REF`, `--staged` or `--worktree`. |
 | `install user` | Install for both Codex and Claude Code under your home directory. |
 | `install project` | Install for both tools under the current Git root. |
+| `diagram [FILE]` | Draw the Mermaid diagrams of a report as text in the terminal. See [Draw a diagram](#draw-a-diagram). |
 | `sync-profiles [DIR]` | Copy the private profiles in `references/projects/secrets/` of a repo-context-review checkout (default: the current Git root) into both user installs. See [Contributing](CONTRIBUTING.md#documentation). |
 
 ### Options
@@ -133,10 +134,22 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `--head REF` | `map`, `trace`, `review --base` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. |
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |
 | `--worktree` | `review` | Compare HEAD to tracked files on disk, including staged and unstaged edits. |
+| `--ascii` | `diagram` | Draw with plain ASCII characters instead of box-drawing characters. |
 | `-h`, `--help` | All commands | Print usage and exit. |
 | `-V`, `--version` | All commands | Print the version and exit. |
 
 Do not combine `--head` with `--staged` or `--worktree`. The CLI excludes untracked content and does not fetch remote refs. Each search term can contain up to 200 characters. The first 32 distinct terms are used, including the trace name, explicit terms and terms inferred from the diff.
+
+### Draw a diagram
+
+`diagram` draws the Mermaid diagrams of a report as text, so you can read them in a terminal without a Markdown previewer. It reads FILE, or standard input when FILE is omitted or `-`. The input is either one bare diagram or a Markdown file with fenced `mermaid` blocks; every block is drawn in order. It reads the input and prints; it writes no files and needs no network or Git repository.
+
+```bash
+repo-context-review diagram report.md
+printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
+```
+
+Only `flowchart`/`graph`, `sequenceDiagram` and `erDiagram` are drawn; any other kind exits 1. The renderer slows down sharply on large diagrams, so the CLI counts first and rejects anything above these limits with a message on stderr and exit 1: a flowchart of more than 40 nodes, 50 edges or 12 subgraphs; a sequence diagram of more than 20 participants or 100 messages and notes; an ER diagram of more than 30 entities or 60 relationships; input over 64 KiB; more than 10 mermaid blocks. Syntax is parsed leniently: whatever the renderer can draw is printed, even if Mermaid itself would reject it. Sequence diagrams ignore the terminal width and can be wide, so they wrap in a narrow terminal.
 
 ### More examples
 
