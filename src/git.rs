@@ -148,6 +148,34 @@ pub fn run(dir: Option<&Path>, args: &[OsString]) -> Result<Vec<u8>, String> {
     Err(format!("Git failed: {shown}"))
 }
 
+/// Variables that point Git at another repository. A caller asking which repository holds a
+/// path must not inherit them, for example from a hook or `git rebase --exec`.
+const REDIRECTS: [&str; 7] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+];
+
+/// `command` for the checks that guard private files: no inherited repository, and English
+/// messages so "not a git repository" is recognised under any locale.
+fn guard_command(dir: &Path, args: &[OsString]) -> Command {
+    let mut cmd = command(Some(dir), args);
+    for key in REDIRECTS {
+        cmd.env_remove(key);
+    }
+    cmd.env("LC_ALL", "C");
+    cmd
+}
+
+fn git_error(stderr: &str) -> String {
+    let shown: String = stderr.chars().take(STDERR_CHARS).collect();
+    format!("Git failed: {shown}")
+}
+
 fn os_args(parts: &[&str]) -> Vec<OsString> {
     parts.iter().map(OsString::from).collect()
 }
@@ -193,6 +221,51 @@ impl Git {
         let out = run(None, &os_args(&["rev-parse", "--show-toplevel"]))?;
         let trimmed = out.strip_suffix(b"\n").unwrap_or(&out);
         Ok(PathBuf::from(os_from_bytes(trimmed)))
+    }
+
+    /// The work tree that contains `dir`, or `None` when `dir` is in no repository. Any other
+    /// Git failure is an error, so a caller guarding private files fails closed.
+    pub fn work_tree_of(dir: &Path) -> Result<Option<PathBuf>, String> {
+        let output = guard_command(dir, &os_args(&["rev-parse", "--show-toplevel"]))
+            .output()
+            .map_err(|err| format!("Git failed: {err}"))?;
+        if output.status.success() {
+            let out = output.stdout;
+            let trimmed = out.strip_suffix(b"\n").unwrap_or(&out);
+            return Ok(Some(PathBuf::from(os_from_bytes(trimmed))));
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("not a git repository") {
+            return Ok(None);
+        }
+        Err(git_error(&stderr))
+    }
+
+    /// Whether Git ignores `path` in the work tree at `top`. A tracked path is not ignored.
+    pub fn is_ignored(top: &Path, path: &Path) -> Result<bool, String> {
+        let mut args = os_args(&["check-ignore", "-q", "--"]);
+        args.push(path.as_os_str().to_owned());
+        let output = guard_command(top, &args)
+            .output()
+            .map_err(|err| format!("Git failed: {err}"))?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// Whether the index of the work tree at `top` tracks anything at or below `path`.
+    pub fn tracks_any(top: &Path, path: &Path) -> Result<bool, String> {
+        let mut args = os_args(&["ls-files", "-z", "--"]);
+        args.push(path.as_os_str().to_owned());
+        let output = guard_command(top, &args)
+            .output()
+            .map_err(|err| format!("Git failed: {err}"))?;
+        if !output.status.success() {
+            return Err(git_error(&String::from_utf8_lossy(&output.stderr)));
+        }
+        Ok(!output.stdout.is_empty())
     }
 
     /// Commit id for a ref name.

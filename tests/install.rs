@@ -123,6 +123,34 @@ fn install_user_writes_docs_and_binary_to_both_targets() {
     }
 }
 
+/// `install user` ships the upgrade script beside the binary on macOS and Linux. Windows has no
+/// bash by default, so it gets no script.
+#[test]
+fn install_user_writes_the_upgrade_script_outside_windows() {
+    let fx = Fixture::event();
+    assert_eq!(fx.run(&["install", "user"]).status.code(), Some(0));
+    for dest in targets(fx.home()) {
+        let script = dest.join("bin").join("repo-context-review-upgrade");
+        if cfg!(windows) {
+            assert!(!script.exists(), "{}", script.display());
+            continue;
+        }
+        assert_eq!(
+            std::fs::read(&script).expect("script"),
+            package_file("scripts/repo-context-review-upgrade")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&script)
+                .expect("meta")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o755, 0o755, "mode {mode:o}");
+        }
+    }
+}
+
 #[test]
 fn install_project_writes_at_toplevel_without_bin() {
     let fx = Fixture::event();

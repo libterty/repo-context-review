@@ -18,6 +18,7 @@ use crate::git::{Edits, Git, Span};
 use crate::install;
 use crate::output::{self, Counter, Hit, Hunks, Report, Shown, TicketsReport};
 use crate::paths::{self, RepoPath};
+use crate::profiles;
 use crate::rules::{self, Focus};
 use crate::security;
 use crate::terms::{self, TermBuilder, TermMatcher};
@@ -87,6 +88,19 @@ where
     };
     match command {
         Command::Install(target) => match install::run(target) {
+            Ok(paths) => {
+                let lines: String = paths
+                    .iter()
+                    .map(|path| format!("{}\n", path.display()))
+                    .collect();
+                write_stdout(&lines, 0)
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::from(1)
+            }
+        },
+        Command::SyncProfiles(checkout) => match profiles::run(checkout) {
             Ok(paths) => {
                 let lines: String = paths
                     .iter()

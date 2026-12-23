@@ -117,6 +117,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      # ubuntu-latest ships shellcheck.
+      - run: shellcheck scripts/repo-context-review-upgrade
 
   rust-deny:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft

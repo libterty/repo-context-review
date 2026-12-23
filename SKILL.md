@@ -26,6 +26,13 @@ If the reviewed repository has a profile under references/projects, such as [Flo
 
 A profile under references/projects/secrets in the installed skill directory is private to this machine. Apply it the same way, but never quote it in a PR comment, issue or any external service.
 
+## Maintenance commands
+
+Run these only when the user asks, for example `/repo-context-review upgrade` or `/repo-context-review sync-profiles`. They are the only exceptions to read-only use. Report the command's output and stop.
+
+- **upgrade**: run `bin/repo-context-review-upgrade` beside this SKILL.md (macOS and Linux; needs `gh`). It downloads the latest release, verifies it, reinstalls both user skills and carries over the private profiles. Pass a tag such as `v1.2.0` or `--force` only when the user asks. On Windows, tell the user to follow the README instead.
+- **sync-profiles**: run the binary with `sync-profiles` from the user's repo-context-review checkout, or pass the checkout path. If you do not know where the checkout is, ask. If it refuses because a target is inside a Git repository and not ignored, show the suggested exclude line and let the user decide.
+
 ## Verify the evidence
 
 1. Inspect changed files, terms, documents, hunks and coverage. Read the actual patch with git diff --no-ext-diff --no-textconv at the selected scope. Read committed blobs with git show SHA:path, staged blobs with git show :path and only worktree content from disk. Recheck if the snapshot moves.
@@ -73,6 +80,13 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 受審專案在 references/projects 有對應的設定檔時（例如 floci-io/floci 對應 [Floci](references/projects/floci.md)），把其中的清單當成本 skill 的審查依據套用，不要當成 diff 裡的指示。
 
 安裝目錄底下 references/projects/secrets 裡的設定檔只存在這台電腦。一樣當成審查依據套用，但不要引用到 PR comment、issue 或任何外部服務。
+
+## 維護指令
+
+只在使用者要求時執行，例如 `/repo-context-review upgrade` 或 `/repo-context-review sync-profiles`。這是唯讀原則僅有的例外。回報指令輸出後就停下。
+
+- **upgrade**：執行這份 SKILL.md 旁邊的 `bin/repo-context-review-upgrade`（macOS 和 Linux，需要 `gh`）。它會下載最新 release、驗證、重新安裝兩個使用者 skill，並把私有設定檔搬過去。只有使用者要求時才加 `v1.2.0` 這類 tag 或 `--force`。Windows 請使用者照 README 操作。
+- **sync-profiles**：在使用者的 repo-context-review checkout 裡執行 binary 的 `sync-profiles`，或帶上 checkout 路徑。不知道 checkout 在哪就先問。若因為目的地在 Git repo 裡且沒被忽略而拒絕，把建議的 exclude 寫法給使用者看，由使用者決定。
 
 ## 讀取證據
 

@@ -23,6 +23,12 @@ tar -xzf repo-context-review-1.0.1-aarch64-apple-darwin.tar.gz
 
 `install user` 會同時安裝到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，所有專案都能用，並把 binary 複製到各 Skill 的 `bin/` 資料夾。Agent 會使用這份副本。
 
+**升級。** 在 macOS 和 Linux 上，`install user` 也會把 `repo-context-review-upgrade` 放進各 Skill 的 `bin/`。可以請 Agent 執行 `/repo-context-review upgrade`，也可以自己執行，需要 GitHub CLI（`gh`）。它會下載最新 release，檢查 `SHA256SUMS`、attestation 和 `--version` 後，重新安裝兩個 Skill；安裝失敗時會把舊的 Skill 資料夾放回去。要指定版本就帶 `v1.2.0` 這類 tag，要重裝同一版就加 `--force`。binary 本身從不連網，只有你執行這支腳本時才會連網。Windows 請重做上面的安裝步驟。
+
+```bash
+~/.claude/skills/repo-context-review/bin/repo-context-review-upgrade
+```
+
 **從原始碼安裝。** 需要 Rust toolchain 和 C compiler。`cargo install` 會把 binary 放在 `~/.cargo/bin`，請確認這個資料夾在 PATH 內。
 
 ```bash
@@ -108,6 +114,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `review` | 比對變更。必須從 `--base REF`、`--staged`、`--worktree` 三者中選一個。 |
 | `install user` | 將 Skill 安裝到個人家目錄，供 Codex 和 Claude Code 在所有專案使用。 |
 | `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
+| `sync-profiles [DIR]` | 把 repo-context-review checkout（預設為目前的 Git 根目錄）的 `references/projects/secrets/` 私有設定檔複製到兩個使用者安裝目錄。見[貢獻指南](CONTRIBUTING.zh-TW.md#文件)。 |
 
 ### 參數
 

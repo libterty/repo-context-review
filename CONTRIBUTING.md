@@ -10,6 +10,7 @@ Thanks for helping improve repo-context-review. This page covers what you need t
 - A C compiler, because the tree-sitter grammars are C code (Xcode command line tools, `gcc` or MSVC).
 - Git 2.30 or newer
 - `make`, and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) for `make deny`: `cargo install --locked cargo-deny`.
+- [ShellCheck](https://www.shellcheck.net/) for `make lint`, which checks `scripts/repo-context-review-upgrade` (`brew install shellcheck` or `apt-get install shellcheck`).
 
 ## Run the checks
 
@@ -45,7 +46,7 @@ English is the source. Update the Traditional Chinese text in the same PR.
 - `README.md`, `CONTRIBUTING.md` and `docs/research.md` have separate translations: `*.zh-TW.md`.
 - `SKILL.md` and `references/*.md` are single bilingual files, English first and Traditional Chinese after. Change both halves together.
 - Traditional Chinese follows Taiwan usage.
-- `references/projects/secrets/` is for local-only profiles of private repositories. Git ignores it, the binary never embeds it and tests skip it. Don't add it to `DOCS` in `src/install.rs`.
+- `references/projects/secrets/` is for local-only profiles of private repositories. Git ignores it, the binary never embeds it and tests skip it. Don't add it to `DOCS` in `src/install.rs`. Run `repo-context-review sync-profiles` in your checkout to copy it into both user installs; it refuses a target that a Git repository (for example a dotfiles repository holding `~/.claude`) would commit, and the upgrade script carries the profiles over.
 
 ## Security issues
 
