@@ -95,3 +95,16 @@ fn skill_md_does_not_take_the_change_itself_as_evidence_in_both_languages() {
         }
     }
 }
+
+#[test]
+fn skill_md_points_both_languages_to_the_map_guide() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half) in [("English", english), ("Chinese", chinese)] {
+        for needle in ["references/map.md", "`--plan advanced`", "git diff --stat"] {
+            assert!(half.contains(needle), "{language} section lacks {needle}");
+        }
+    }
+}

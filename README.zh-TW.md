@@ -63,6 +63,8 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 每份報告都附一張小的 Mermaid 圖，畫出已查證的路徑，沒查證的邊用虛線標 `?`。review 最上方是 `Confidence Score: N/5` 和 High、Medium 或 Low 的影響分級，每個 finding 標 `P0`、`P1` 或 `P2`。分數依 finding 嚴重度往下扣，查核範圍有缺口時最多給 4。見[報告格式](references/report.md)。
 
+之後還會審查同一個 repo 時，可以請 Agent 把 `map` 的結果存起來。地圖只會寫到你指定的路徑，預設不放在受審的 repo 裡。之後跑 `review --plan advanced` 時告訴 Agent 地圖在哪，它會先檢查地圖建立後哪些涵蓋路徑有變動、重查那些部分，每項判斷仍引用受審版本的程式碼。見[地圖指引](references/map.md)。
+
 ## 對照 ticket 審查
 
 把這次變更要符合的 ticket 一起給，例如 Jira、GitHub Issues、Linear 或內部系統的頁面。每個網址各加一次 `--ticket`。
