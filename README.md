@@ -10,15 +10,15 @@ A one-line change can turn `200` cents into `2.0` while the checkout still sends
 
 Requires Git 2.30+. No Python, indexing service, or Greptile account required.
 
-**From a release.** Download the archive for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/libterty/repo-context-review/releases). Verify both, unpack the archive and run `install user`. This example uses the macOS arm64 archive of 1.1.0. Pick your own file name. On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`.
+**From a release.** Download the archive for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/libterty/repo-context-review/releases). Verify both, unpack the archive and run `install user`. This example uses the macOS arm64 archive of 1.2.0. Pick your own file name. On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```bash
 shasum -a 256 -c SHA256SUMS --ignore-missing
-gh attestation verify repo-context-review-1.1.0-aarch64-apple-darwin.tar.gz \
+gh attestation verify repo-context-review-1.2.0-aarch64-apple-darwin.tar.gz \
   --repo libterty/repo-context-review \
   --signer-workflow libterty/repo-context-review/.github/workflows/release.yml
-tar -xzf repo-context-review-1.1.0-aarch64-apple-darwin.tar.gz
-./repo-context-review-1.1.0-aarch64-apple-darwin/repo-context-review install user
+tar -xzf repo-context-review-1.2.0-aarch64-apple-darwin.tar.gz
+./repo-context-review-1.2.0-aarch64-apple-darwin/repo-context-review install user
 ```
 
 `install user` installs the skill under both `~/.agents/skills/repo-context-review` and `~/.claude/skills/repo-context-review`, and copies the binary into each skill's `bin/` folder. The agent uses that copy.
@@ -32,7 +32,7 @@ tar -xzf repo-context-review-1.1.0-aarch64-apple-darwin.tar.gz
 **From source.** This needs a Rust toolchain and a C compiler. `cargo install` puts the binary in `~/.cargo/bin`. Make sure that folder is on your PATH.
 
 ```bash
-cargo install --git https://github.com/libterty/repo-context-review --tag v1.1.0 --locked
+cargo install --git https://github.com/libterty/repo-context-review --tag v1.2.0 --locked
 repo-context-review install user
 ```
 
