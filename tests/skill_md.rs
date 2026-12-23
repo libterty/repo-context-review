@@ -108,3 +108,27 @@ fn skill_md_points_both_languages_to_the_map_guide() {
         }
     }
 }
+
+#[test]
+fn skill_md_has_the_missing_pr_head_fallback_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, cap) in [
+        ("English", english, "Cap the Confidence Score at 4"),
+        ("Chinese", chinese, "Confidence Score 最多給 4"),
+    ] {
+        for needle in [
+            "git fetch origin pull/<n>/head:refs/rcr/pr-<n>",
+            "`headRefOid`",
+            "review --base <base-sha> --head <head-sha>",
+            "git update-ref -d refs/rcr/pr-<n>",
+            "gh pr diff <n>",
+            "`prior_reverts_for_changed_paths`",
+            cap,
+        ] {
+            assert!(half.contains(needle), "{language} section lacks {needle}");
+        }
+    }
+}
