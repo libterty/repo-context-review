@@ -1,0 +1,9 @@
+# Qodo Code Review (qodo-code-review[bot]) settings.
+# On PR open and update, Qodo writes only the PR summary. The code review no longer runs on its own:
+# .github/workflows/qodo-review.yml asks for it after a code owner approves, or when a code owner
+# adds the qodo-review label.
+# pr_commands lists the commands that run automatically; "remove /agentic_review to stop automatic
+# code reviews":
+# https://docs.qodo.ai/code-review/get-started/configuration-overview/configuration-and-command-reference
+[github_app]
+pr_commands = ["/agentic_describe"]

@@ -1,0 +1,106 @@
+name: Qodo review
+
+# Asks Qodo Code Review (qodo-code-review[bot]) for a review by posting its command as a PR comment.
+# .pr_agent.toml turns off Qodo's automatic review, so this is the only automatic way it runs:
+# - a code owner approves the PR (pull_request_review), or
+# - a code owner adds the qodo-review label (pull_request_target). Use the label for a PR the code
+#   owner opened (they cannot approve it) and for fork PRs. The label is removed afterwards so it can
+#   be added again.
+# Events from anyone else are logged and ignored. A command is posted once per head commit.
+# Neither path checks out or runs PR code. pull_request_review runs this file from the PR's merge
+# ref; for a fork PR its token is read-only, so that path skips forks and points to the label.
+on:
+  pull_request_review:
+    types: [submitted]
+  pull_request_target:
+    types: [labeled]
+
+concurrency:
+  group: qodo-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # The PR comment command that starts a Qodo review. Change it here only.
+  # https://docs.qodo.ai/code-review/pr-command-and-interaction-reference (/agentic_review is an alias)
+  QODO_COMMAND: /qodo-review
+  # Keep in sync with the label name in the job's if: below.
+  QODO_LABEL: qodo-review
+
+jobs:
+  request-review:
+    if: >-
+      (github.event_name == 'pull_request_review' && github.event.review.state == 'approved') ||
+      (github.event_name == 'pull_request_target' && github.event.label.name == 'qodo-review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const viaLabel = context.eventName === 'pull_request_target';
+            const actor = viaLabel ? context.payload.sender.login : context.payload.review.user.login;
+            const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+            // Code owners: the "*" line of .github/CODEOWNERS on the default branch, never the PR's copy.
+            // Only @user entries count; @org/team entries and email addresses are ignored.
+            let owners = [];
+            try {
+              const { data } = await github.rest.repos.getContent({
+                owner, repo, path: '.github/CODEOWNERS', ref: context.payload.repository.default_branch,
+              });
+              const text = Buffer.from(data.content, 'base64').toString('utf8');
+              for (const line of text.split('\n')) {
+                const fields = line.replace(/#.*/, '').trim().split(/\s+/);
+                if (fields[0] === '*') {
+                  owners = fields.slice(1).filter((f) => /^@[A-Za-z0-9-]+$/.test(f)).map((f) => f.slice(1));
+                }
+              }
+            } catch (error) {
+              core.warning(`Could not read .github/CODEOWNERS: ${error.message}`);
+            }
+            if (!owners.some((o) => same(o, actor))) {
+              core.info(`${actor} is not a code owner (${owners.join(', ') || 'none'}): nothing to do.`);
+              return;
+            }
+
+            const isFork = pr.head.repo?.full_name !== context.payload.repository.full_name;
+            if (!viaLabel && isFork) {
+              core.info(`Fork PR: this token cannot comment. Add the ${process.env.QODO_LABEL} label to start Qodo.`);
+              return;
+            }
+
+            // One command per head commit. Only comments by this workflow's bot count, so nobody can
+            // block a review by pasting the marker.
+            const sha = pr.head.sha;
+            const marker = `<!-- qodo-review-trigger sha=${sha} -->`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pr.number, per_page: 100,
+            });
+            const posted = comments.some((c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(marker));
+            if (posted) {
+              core.info(`Qodo was already asked to review ${sha}.`);
+            } else {
+              const how = viaLabel ? `added the ${process.env.QODO_LABEL} label` : 'approved';
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: pr.number,
+                body: `${process.env.QODO_COMMAND}\n\n${marker}\n<sub>Posted because ${actor} ${how} at ${sha.slice(0, 7)}.</sub>`,
+              });
+              core.info(`Posted ${process.env.QODO_COMMAND} for ${sha}.`);
+            }
+
+            if (viaLabel) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner, repo, issue_number: pr.number, name: process.env.QODO_LABEL,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
