@@ -15,8 +15,6 @@ Ask which consumers rely on the old behavior. Then determine whether they can ac
 
 The [public Greptile skills](https://github.com/greptileai/skills) invoke review tools and handle PR discussions. Their contents do not establish the private engine's parser or ranking strategy. This project has no persistent index and does not call Greptile.
 
-[What Greptile's deeper reviews add](greptile-research.md) compares the review tiers, Security Review, knowledge base and learning with this project, and lists what could be adopted locally.
-
 ## Install and use
 
 Requires Git 2.30+. Download the archive for your platform from [GitHub Releases](https://github.com/libterty/repo-context-review/releases), verify it with `SHA256SUMS` and `gh attestation verify`, unpack it and run `repo-context-review install user`. Or build it with `cargo install --git https://github.com/libterty/repo-context-review --tag v1.1.0 --locked`, which needs a Rust toolchain and a C compiler. The [README](../README.md#install) has the exact commands. Pick one of the two install scopes, so the same project does not end up with two copies of the skill.
