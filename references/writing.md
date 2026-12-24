@@ -37,13 +37,13 @@ The review report and the PR comment have different readers. The report goes to 
 What goes on the PR is two bodies. Write both for the author and the other reviewers.
 
 - The **PR summary** is a normal PR comment: what the PR does, how risky it is to merge, other ways it could have been built, and the changed files by kind.
-- The **code review** is the body of the pending review, with the inline comments attached: the findings by severity, the Confidence Score, open questions and the diagram.
+- The **code review** is the body of the pending review, with the inline comments attached: the findings by severity, the Confidence Score, open questions, decision questions and the diagram.
 
 Rules for both bodies:
 
 - Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, JSON key names and notes about the tooling. Write `checkout.py:41 calls it`, not `call_candidates_hop_1 has one edge`.
 - Keep what is still unverified, but write it as an open question that names the missing evidence, not as a note on what you did not check.
-- Fixed labels stay in English in every language: section names (`Description`, `Merge Risk`, `Blast radius`, `Behavioral complexity`, `Potential damage`, `High-Level Assessment`, `Files changed`, `Open questions`, `Diagram`, `Fix prompt`), level and severity names, change types, review times, finding categories, `Confidence Score`, `Assessed commit` and `Reviewed commit`. Everything else is in the team's review language.
+- Fixed labels stay in English in every language: section names (`Description`, `Merge Risk`, `Blast radius`, `Behavioral complexity`, `Potential damage`, `High-Level Assessment`, `Files changed`, `Open questions`, `Decision questions`, `Diagram`, `Fix prompt`), level and severity names, change types, review times, finding categories, `Confidence Score`, `Assessed commit` and `Reviewed commit`. Everything else is in the team's review language.
 - Every file:line the author should open is a permalink ([Links to evidence](#links-to-evidence)).
 
 ### Collapsible sections
@@ -142,11 +142,12 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<sha256 of the path>
 2. The findings, grouped under `#### 🔴 High`, `#### 🟡 Medium` and `#### 🟢 Low`, highest first. Leave out a group with no findings. Number the findings across groups.
 3. `**Confidence Score: N/5**` and one sentence on the main reason, using severity names, not `P` labels.
 4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. Leave it out when there are none.
+   Then `**Decision questions**`: up to three questions about choices the author made without a stated reason, written as in [Decision questions](report.md#decision-questions), with the file:line as a permalink. Leave it out when there are none.
 5. A `Diagram` section with the Mermaid diagram, open by default (`<details open>`) so the diagram shows without a click. The reader can still collapse it.
 6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
 7. A last line in small text that names the reviewed commit, linked, with its subject and the counts: `<sub>Reviewed commit [3f1c9a7](…/commit/<full sha>) Return payable amounts in units · 1 file, 1 inline comment</sub>`.
 
-The severities map to the report's labels in [Finding severity](report.md#finding-severity): `P0` is High (must fix before merge), `P1` is Medium (should fix), `P2` is Low (consider). Open questions stay unlabeled.
+The severities map to the report's labels in [Finding severity](report.md#finding-severity): `P0` is High (must fix before merge), `P1` is Medium (should fix), `P2` is Low (consider). Open questions and decision questions stay unlabeled.
 
 Each finding is a collapsed section:
 
@@ -260,13 +261,13 @@ See the [payment example](report.md#example) for both bodies with links.
 發到 PR 上的是兩份內容，都寫給作者和其他 reviewer 看。
 
 - **PR summary** 是一般的 PR comment：這個 PR 做了什麼、合併的風險多高、還有哪些做法，以及依種類分組的變更檔案。
-- **Code review** 是 pending review 的本文，加上掛在底下的 inline comment：依嚴重度分組的 finding、Confidence Score、待確認事項和圖。
+- **Code review** 是 pending review 的本文，加上掛在底下的 inline comment：依嚴重度分組的 finding、Confidence Score、待確認事項、決策提問和圖。
 
 兩份共用的規則：
 
 - 不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、JSON 欄位名稱、工具相關的說明。寫「`checkout.py:41` 會呼叫它」，不要寫「`call_candidates_hop_1` 有一條邊」。
 - 還沒驗證的地方要留著，但寫成待確認事項，講清楚缺哪份證據，不要寫成「哪些沒查」的工作紀錄。
-- 固定的標籤不管用哪種語言都維持英文：區塊名稱（`Description`、`Merge Risk`、`Blast radius`、`Behavioral complexity`、`Potential damage`、`High-Level Assessment`、`Files changed`、`Open questions`、`Diagram`、`Fix prompt`）、等級和嚴重度名稱、變更種類、審查時間、finding 類別、`Confidence Score`、`Assessed commit` 和 `Reviewed commit`。其他內容用團隊平常 review 的語言寫。
+- 固定的標籤不管用哪種語言都維持英文：區塊名稱（`Description`、`Merge Risk`、`Blast radius`、`Behavioral complexity`、`Potential damage`、`High-Level Assessment`、`Files changed`、`Open questions`、`Decision questions`、`Diagram`、`Fix prompt`）、等級和嚴重度名稱、變更種類、審查時間、finding 類別、`Confidence Score`、`Assessed commit` 和 `Reviewed commit`。其他內容用團隊平常 review 的語言寫。
 - 作者需要點開看的 file:line 都寫成 permalink（見[證據連結](#證據連結)）。
 
 ### 可收合區塊
@@ -365,11 +366,12 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 2. finding 依嚴重度分在 `#### 🔴 High`、`#### 🟡 Medium`、`#### 🟢 Low` 底下，由高到低。沒有 finding 的組不放。編號跨組連續。
 3. `**Confidence Score: N/5**`，再用一句話寫主要原因，用嚴重度名稱，不用 `P` 標籤。
 4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。沒有就不放。
+   接著是 `**Decision questions**`：作者沒交代原因的選擇，最多三則，寫法見[決策提問](report.md#決策提問)，file:line 寫成 permalink。沒有就不放。
 5. `Diagram` 區塊，裡面放 Mermaid 圖，預設展開（`<details open>`），不用點就看得到圖，讀者還是可以收起來。
 6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。
 7. 最後一行用小字寫審查的 commit，附連結、commit 標題和數量：`<sub>Reviewed commit [3f1c9a7](…/commit/<完整 sha>) 付款金額改用元計算 · 1 個檔案，1 則 inline comment</sub>`。
 
-嚴重度對應到報告[Finding 嚴重度](report.md#finding-嚴重度)的標籤：`P0` 是 High（合併前必修），`P1` 是 Medium（應該修），`P2` 是 Low（可以考慮）。待確認事項不標嚴重度。
+嚴重度對應到報告[Finding 嚴重度](report.md#finding-嚴重度)的標籤：`P0` 是 High（合併前必修），`P1` 是 Medium（應該修），`P2` 是 Low（可以考慮）。待確認事項和決策提問不標嚴重度。
 
 每個 finding 是一個收合區塊：
 

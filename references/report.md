@@ -8,7 +8,7 @@ Every map, trace and review report carries a diagram. A review also opens with a
 |---|---|
 | `map` | Revision, diagram, entry points, module responsibilities, external boundaries, invariants, evidence |
 | `trace` | Impact, diagram, verified path, unknown boundaries |
-| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, coverage line, then the PR summary draft and the code review draft with its comments |
+| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, decision questions if any, coverage line, then the PR summary draft and the code review draft with its comments |
 
 A review of an empty diff has no score, impact line or diagram. Say the diff is empty.
 
@@ -45,6 +45,20 @@ Order findings by these labels, highest first. Only supported regressions introd
 | `P2` | Consider | Quality or maintainability issue with no wrong behavior today |
 
 For a security finding, follow [the security checklist](security.md): the label is your assessment of this change's impact, separate from any advisory or scanner severity you cite.
+
+## Decision questions
+
+Some choices in a change are the author's call: a default, a limit or timeout, a permission or access scope, what happens on failure (retry, fallback, fail open or closed, what gets dropped), or a new dependency. When the diff adds or changes one and the ticket, ADR or PR description gives no reason for it, decide whether to ask. The test: would someone responsible for the outcome reasonably reconsider the choice if they understood its consequences? Ask only when the answer is yes. The code can be correct as written.
+
+- These are questions, not findings. They get no `P` label or severity, and they do not change the Confidence Score or the impact line. If the choice makes a reachable path behave wrongly, it is a finding instead.
+- Ask at most three per review, the most consequential first. Do not add weaker ones to reach three.
+- The title states what the code does now, such as "Uploads over 240 KiB are rejected", not what to do, such as "Raise the upload limit".
+- Under the title: the file:line that sets it, one sentence on who is affected and how, and the trade-off as a question that names both sides.
+- Open questions name evidence you could not get. Decision questions ask about a choice you could see. Do not mix them.
+
+```markdown
+- **Uploads over 240 KiB are rejected.** `upload/limits.py:12` sets `MAX_UPLOAD_BYTES = 245760` and returns 413 above it. Most phone photos are larger. Should large photos be accepted and resized on the server, or is a fast rejection the behavior you want?
+```
 
 ## Impact
 
@@ -299,7 +313,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 |---|---|
 | `map` | 版本、圖、入口、模組責任、外部邊界、不可破壞的行為、來源 |
 | `trace` | 影響、圖、已查證的路徑、未知邊界 |
-| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、查核範圍，最後是 PR summary 草稿，以及 code review 草稿和底下的 comment |
+| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、有的話再加決策提問、查核範圍，最後是 PR summary 草稿，以及 code review 草稿和底下的 comment |
 
 空 diff 的 review 不給分數、影響分級和圖，直接說 diff 是空的。
 
@@ -336,6 +350,20 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 | `P2` | 可以考慮 | 品質或可維護性問題，目前行為沒錯 |
 
 資安 finding 依[資安查核表](security.md)處理：標籤是你對本次變更影響的判斷，跟引用的公告或掃描嚴重度分開寫。
+
+## 決策提問
+
+有些地方是作者自己決定的：預設值、上限或 timeout、權限或存取範圍、失敗時怎麼處理（重試、fallback、失敗時放行還是擋下、哪些資料會被丟掉），或新加的依賴。diff 新增或改了這類設定，而 ticket、ADR 或 PR 描述都沒寫原因時，判斷要不要問。標準是：要為結果負責的人如果清楚後果，會不會合理地想改？會才問。程式照寫的方式跑也可以完全正確。
+
+- 這是提問，不是 finding。不標 `P`，不分嚴重度，也不影響 Confidence Score 和影響分級。如果這個選擇讓可到達的路徑行為錯誤，就改列為 finding。
+- 每次審查最多三則，影響最大的排前面。不要為了湊滿三則硬加。
+- 標題寫程式現在的行為，例如「超過 240 KiB 的上傳會被拒絕」，不要寫成要對方做什麼，例如「調高上傳上限」。
+- 標題下面寫：設定的 file:line、一句話說明誰會受影響、怎麼受影響，再用一個問題講出取捨的兩邊。
+- 待確認事項寫的是拿不到的證據；決策提問問的是看得到的選擇。兩者分開寫。
+
+```markdown
+- **超過 240 KiB 的上傳會被拒絕。** `upload/limits.py:12` 把 `MAX_UPLOAD_BYTES` 設成 `245760`，超過就回 413。手機拍的照片大多比這個大。大張照片要收下來在伺服器端縮圖，還是直接擋掉才是你要的行為？
+```
 
 ## 影響分級
 
