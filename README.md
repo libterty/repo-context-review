@@ -10,7 +10,9 @@ A one-line change can turn `200` cents into `2.0` while the checkout still sends
 
 A real review of this repository's [PR #183](https://github.com/libterty/repo-context-review/pull/183), as posted: the [PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) and the [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627).
 
-<!-- demo video: paste the user-attachments URL here -->
+The same run in the terminal, cut from about 10 minutes to 55 seconds: the command, `check-draft` on both drafts, the drafts with their diagram, and the submit, including one retried network timeout.
+
+https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 ## How to use
 

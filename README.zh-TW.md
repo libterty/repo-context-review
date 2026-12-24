@@ -10,7 +10,9 @@
 
 這是本 repo [PR #183](https://github.com/libterty/repo-context-review/pull/183) 的真實審查，發出後的樣子：[PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) 和 [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627)。
 
-<!-- demo video: paste the user-attachments URL here -->
+同一次審查在終端機裡的過程，從大約 10 分鐘剪成 55 秒：輸入指令、兩份草稿跑 `check-draft`、草稿和圖，以及送出（中間遇到一次網路 timeout 後重試）。
+
+https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 ## 怎麼用
 
