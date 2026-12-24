@@ -649,6 +649,23 @@ mod tests {
     }
 
     #[test]
+    fn a_future_import_binds_its_name_under_the_module_future() {
+        assert_eq!(
+            alias("pkg/m.py", "from __future__ import annotations as a\n", "a").as_deref(),
+            Some("__future__.annotations")
+        );
+        assert_eq!(
+            alias(
+                "pkg/m.py",
+                "from __future__ import annotations\n",
+                "annotations"
+            )
+            .as_deref(),
+            Some("__future__.annotations")
+        );
+    }
+
+    #[test]
     fn a_call_before_its_import_is_not_rewritten() {
         assert_eq!(
             edges("pkg/m.py", "due()\nfrom a import due\ndue()\n"),

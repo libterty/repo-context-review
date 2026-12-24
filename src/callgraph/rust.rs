@@ -564,6 +564,20 @@ mod tests {
     }
 
     #[test]
+    fn a_use_renamed_to_underscore_binds_no_name() {
+        let found = run("src/a/b.rs", "use a::b as _;\n");
+        assert!(found.aliases.is_empty(), "{:?}", found.aliases);
+    }
+
+    #[test]
+    fn a_self_import_renamed_in_a_list_binds_the_alias_to_the_list_path() {
+        assert_eq!(
+            imports("crate.a.b", "use a::{self as c};\n"),
+            pairs(&[("c", "a")])
+        );
+    }
+
+    #[test]
     fn a_use_in_an_inline_module_belongs_to_that_module() {
         let source = "fn top() {}\nmod tests {\n    use super::top;\n    fn t() { top(); }\n}\n";
         assert_eq!(
