@@ -41,6 +41,7 @@ Run these only when the user asks, for example `/repo-context-review upgrade` or
 - **upgrade**: run `bin/repo-context-review-upgrade` beside this SKILL.md (macOS and Linux; needs `gh`). It downloads the latest release, verifies it, reinstalls both user skills and carries over the private profiles. Pass a tag such as `v1.2.0` or `--force` only when the user asks. On Windows, tell the user to follow the README instead.
 - **sync-profiles**: run the binary with `sync-profiles` from the user's repo-context-review checkout, or pass the checkout path. If you do not know where the checkout is, ask. If it refuses because a target is inside a Git repository and not ignored, show the suggested exclude line and let the user decide.
 - **suggest-rules** `<repo-url> [count]`: read the review comments on the 150 most recently opened merged PRs (or `count`) with read-only `gh`, and draft a `pending` rule for each ask that recurs and no rule in the repository's profile covers. Show the drafts first; write only the rules the user accepts, and nothing for a private repository outside its `secrets/` profile. Follow [Suggest rules from review history](references/profiles.md#suggest-rules-from-review-history).
+- **research** `<repo-url> [expose]`: build a new profile for the repository from its rule files at the default branch head, a `map` of a temporary clone and its review history, with read-only `gh`. The profile is private (`secrets/`) unless the user passes `expose`, which needs a `PUBLIC` repository. Show the draft first and write only what the user approves; never overwrite an existing profile. Follow [Research a repository](references/profiles.md#research-a-repository).
 
 ## Verify the evidence
 
@@ -132,6 +133,7 @@ review 的 `profile_rules` 列出 `repository:` 行跟 checkout remote 相符的
 - **upgrade**：執行這份 SKILL.md 旁邊的 `bin/repo-context-review-upgrade`（macOS 和 Linux，需要 `gh`）。它會下載最新 release、驗證、重新安裝兩個使用者 skill，並把私有設定檔搬過去。只有使用者要求時才加 `v1.2.0` 這類 tag 或 `--force`。Windows 請使用者照 README 操作。
 - **sync-profiles**：在使用者的 repo-context-review checkout 裡執行 binary 的 `sync-profiles`，或帶上 checkout 路徑。不知道 checkout 在哪就先問。若因為目的地在 Git repo 裡且沒被忽略而拒絕，把建議的 exclude 寫法給使用者看，由使用者決定。
 - **suggest-rules** `<repo-url> [數量]`：用唯讀的 `gh` 讀最近開的、已 merge 的 150 個 PR（或指定數量）上的 review 意見，把一再出現、而這個 repo 的設定檔還沒有規則涵蓋的要求，寫成 `pending` 規則草稿。先給使用者看草稿，只寫入使用者接受的規則；私有 repo 的內容只能寫進它在 `secrets/` 底下的設定檔。步驟見[從 review 紀錄建議規則](references/profiles.md#從-review-紀錄建議規則)。
+- **research** `<repo-url> [expose]`：用唯讀的 `gh` 讀這個 repo 預設分支最新 commit 上的規則檔和 review 紀錄，並對暫存 clone 跑 `map`，替它建立新的設定檔。設定檔預設是私有的（`secrets/`）；使用者加上 `expose` 才寫成公開的，而且 repo 必須是 `PUBLIC`。先給使用者看草稿，只寫入使用者同意的內容；既有的設定檔不覆寫。步驟見[研究一個 repo](references/profiles.md#研究一個-repo)。
 
 ## 讀取證據
 
