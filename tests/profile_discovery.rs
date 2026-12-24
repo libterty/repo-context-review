@@ -390,3 +390,97 @@ fn credentials_in_a_remote_never_reach_the_output() {
         "https://github.com/floci-io/floci"
     );
 }
+
+/// Runs the installed binary and returns its JSON and stderr.
+fn run_installed_with_stderr(fx: &Fixture, skill: &Path, args: &[&str]) -> (Value, String) {
+    let name = Path::new(BIN).file_name().expect("binary name");
+    let mut cmd = Command::new(skill.join("bin").join(name));
+    cmd.args(args).current_dir(&fx.repo);
+    fx.configure(&mut cmd);
+    let out = cmd.output().expect("run installed binary");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    (serde_json::from_slice(&out.stdout).expect("JSON"), stderr)
+}
+
+#[test]
+fn skipped_profiles_with_an_invalid_header_are_counted_on_stderr() {
+    let fx = changed_repo(&[("origin", "git@github.com:example-org/legacy.git")]);
+    let skill = fake_install(&fx);
+    for (folder, header) in [
+        ("legacy-one", "example-org/legacy"),
+        ("legacy-two", "git@github.com:example-org/legacy-two.git"),
+    ] {
+        let dir = skill.join("references/projects/secrets").join(folder);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(
+            dir.join("profile.md"),
+            format!("# Legacy\n\n`repository: {header}`\n\n- **L1** x\n"),
+        )
+        .expect("write");
+    }
+    let (report, stderr) = run_installed_with_stderr(&fx, &skill, &["review", "--staged"]);
+    assert_eq!(rules(&report)["profiles"], json!([]));
+    assert_eq!(
+        stderr.trim_end(),
+        "repo-context-review: 2 profiles skipped: repository header is not a canonical \
+         HTTPS URL; see references/evidence.md#profile-rules"
+    );
+    assert!(
+        !stderr.contains("legacy") && !stderr.contains("example-org"),
+        "{stderr}"
+    );
+    // Valid headers that do not match print nothing.
+    let clean = changed_repo(&[("origin", "git@github.com:example-org/other.git")]);
+    let out = clean.run(&["review", "--staged"]);
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_git_suffix_in_upper_case_still_matches() {
+    let fx = changed_repo(&[("origin", "https://github.com/Floci-IO/floci.GIT")]);
+    let report = fx.call(&["review", "--staged"]);
+    assert_eq!(
+        rules(&report)["profiles"][0]["repository"],
+        "https://github.com/floci-io/floci"
+    );
+}
+
+#[test]
+fn github_ssh_on_port_443_matches_github() {
+    let fx = changed_repo(&[("origin", "ssh://git@ssh.github.com:443/floci-io/floci.git")]);
+    let report = fx.call(&["review", "--staged"]);
+    assert_eq!(
+        rules(&report)["profiles"][0]["repository"],
+        "https://github.com/floci-io/floci"
+    );
+}
+
+#[test]
+fn an_ssh_alias_matches_only_a_header_that_declares_it() {
+    let fx = changed_repo(&[("origin", "git@github-work:example-org/shop.git")]);
+    let path = fx.tempdir().join("alias.md");
+    let given = path.to_str().expect("utf8");
+    let header = "`repository: https://github.com/example-org/shop` \
+`repository: https://github-work/example-org/shop`";
+    std::fs::write(&path, format!("# Shop\n\n{header}\n\n- **T1** x\n")).expect("write");
+    let report = fx.call(&["review", "--staged", "--profile", given]);
+    let profile = &rules(&report)["profiles"][0];
+    assert_eq!(
+        profile["repository"],
+        "https://github-work/example-org/shop"
+    );
+    assert_eq!(profile["invalid_fields"], json!([]));
+    // Without the alias badge, the alias remote is another host.
+    std::fs::write(
+        &path,
+        "# Shop\n\n`repository: https://github.com/example-org/shop`\n\n- **T1** x\n",
+    )
+    .expect("write");
+    let report = fx.call(&["review", "--staged", "--profile", given]);
+    assert_eq!(rules(&report)["profiles"][0]["repository"], Value::Null);
+}

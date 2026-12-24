@@ -54,6 +54,8 @@ pub struct Profile {
 }
 
 const KEYS: [&str; 4] = ["severity", "paths", "status", "source"];
+/// The header badge key that names the repository.
+pub const REPOSITORY_KEY: &str = "repository";
 
 pub fn parse(text: &str) -> Profile {
     let lines: Vec<&str> = text.lines().collect();
@@ -218,7 +220,7 @@ fn header_repositories(line: &str, out: &mut Vec<String>, invalid: &mut Vec<Inva
         return;
     }
     for badge in badges(line) {
-        let Some(("repository", value)) = badge.split_once(": ") else {
+        let Some((REPOSITORY_KEY, value)) = badge.split_once(": ") else {
             continue;
         };
         match remote::header(value) {
@@ -230,7 +232,7 @@ fn header_repositories(line: &str, out: &mut Vec<String>, invalid: &mut Vec<Inva
             None => {
                 let field = InvalidField {
                     id: String::new(),
-                    key: Some("repository"),
+                    key: Some(REPOSITORY_KEY),
                     reason: "invalid_value",
                 };
                 if !invalid.contains(&field) {

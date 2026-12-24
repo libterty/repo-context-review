@@ -8,6 +8,8 @@
 //! `https://dev.azure.com/org/project/_git/repo`: the `v3` segment of the SSH form on
 //! `ssh.dev.azure.com` and the `_git` segment of the HTTPS form on `dev.azure.com` are recognized.
 //! On every other host those segments are kept as part of the path.
+//! `ssh.github.com` (GitHub's SSH on port 443) becomes `github.com`. Any other host, an SSH
+//! config alias such as `github-work` included, is compared as written.
 
 /// Schemes that name a server. `file://` and plain paths point at a local repository.
 const SCHEMES: [&str; 6] = ["https", "http", "ssh", "git", "git+ssh", "ssh+git"];
@@ -16,6 +18,8 @@ const AZURE_SSH_HOST: &str = "ssh.dev.azure.com";
 /// The Azure DevOps HTTPS host, whose paths are `org/project/_git/repo`.
 const AZURE_HTTPS_HOST: &str = "dev.azure.com";
 const GITHUB_HOST: &str = "github.com";
+/// GitHub's SSH host for port 443, mapped to `github.com`.
+const GITHUB_SSH_443_HOST: &str = "ssh.github.com";
 const HTTPS: &str = "https://";
 
 /// A remote in the two forms the binary uses.
@@ -55,11 +59,14 @@ pub fn from_url(url: &str) -> Option<Remote> {
     let host = authority.rsplit('@').next().unwrap_or(authority);
     let host = host.split(':').next().unwrap_or(host);
     let host = valid_host(host)?;
+    // GitHub's SSH endpoint on port 443 serves the same repositories as `github.com`.
+    let host = if host == GITHUB_SSH_443_HOST {
+        GITHUB_HOST.to_owned()
+    } else {
+        host
+    };
     let path = path.trim_matches('/');
-    let path = path
-        .strip_suffix(".git")
-        .unwrap_or(path)
-        .trim_end_matches('/');
+    let path = strip_git_suffix(path).trim_end_matches('/');
     let mut parts: Vec<&str> = path.split('/').collect();
     let is_segment = |parts: &[&str], at: usize, name: &str| {
         parts
@@ -91,7 +98,7 @@ pub fn header(value: &str) -> Option<String> {
     let rest = value.strip_prefix(HTTPS)?;
     let (host, path) = rest.split_once('/')?;
     let host = valid_host(host)?;
-    if path.to_ascii_lowercase().ends_with(".git") {
+    if strip_git_suffix(path).len() != path.len() {
         return None;
     }
     let path = repository(path)?;
@@ -102,6 +109,15 @@ pub fn header(value: &str) -> Option<String> {
         _ => true,
     };
     canonical.then(|| format!("{HTTPS}{host}/{path}"))
+}
+
+/// `path` without a trailing `.git`, in any case.
+fn strip_git_suffix(path: &str) -> &str {
+    let cut = path.len().saturating_sub(4);
+    match (path.get(..cut), path.get(cut..)) {
+        (Some(rest), Some(suffix)) if suffix.eq_ignore_ascii_case(".git") => rest,
+        _ => path,
+    }
 }
 
 /// A host name, lower-cased: ASCII letters, digits, `-` and `.`, so neither a user name nor a
@@ -163,6 +179,40 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    #[test]
+    fn a_git_suffix_in_any_case_is_dropped() {
+        for url in [
+            "https://github.com/example-org/example-repo.GIT",
+            "git@github.com:Example-Org/Example-Repo.Git",
+        ] {
+            assert_eq!(
+                forms(url),
+                Some(("example-org/example-repo".to_owned(), GITHUB_URL.to_owned())),
+                "{url}"
+            );
+        }
+        assert_eq!(header("https://github.com/o/r.GIT"), None);
+    }
+
+    #[test]
+    fn github_ssh_on_port_443_is_github() {
+        assert_eq!(
+            forms("ssh://git@ssh.github.com:443/Example-Org/Example-Repo.git"),
+            Some(("example-org/example-repo".to_owned(), GITHUB_URL.to_owned()))
+        );
+    }
+
+    #[test]
+    fn an_ssh_alias_host_is_compared_literally() {
+        let alias = from_url("git@github-work:example-org/example-repo.git").expect("alias");
+        assert_eq!(alias.url, "https://github-work/example-org/example-repo");
+        assert_ne!(alias.url, GITHUB_URL);
+        assert_eq!(
+            header("https://github-work/example-org/example-repo").as_ref(),
+            Some(&alias.url)
+        );
     }
 
     #[test]

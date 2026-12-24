@@ -72,20 +72,49 @@ pub fn profile_rules(
             (found.source, found.profiles, found.unread, true)
         }
     };
+    let mut invalid_headers = 0;
     let profiles = loaded
         .iter()
         .filter_map(|profile| {
             let parsed = parse::parse(&profile.text);
             let repository = matched(&parsed, &urls);
+            if repository.is_none() && require_match && has_invalid_header(&parsed) {
+                invalid_headers += 1;
+            }
             (repository.is_some() || !require_match)
                 .then(|| entry(&profile.name, repository, parsed, changed))
         })
         .collect();
+    if let Some(warning) = invalid_header_warning(invalid_headers) {
+        eprintln!("{warning}");
+    }
     Ok(ProfileRules {
         source,
         repositories,
         profiles,
         unread,
+    })
+}
+
+/// Whether a `repository:` badge of the profile was not a canonical HTTPS URL.
+fn has_invalid_header(profile: &Profile) -> bool {
+    profile
+        .invalid_fields
+        .iter()
+        .any(|field| field.key == Some(parse::REPOSITORY_KEY))
+}
+
+/// The stderr line for profiles that discovery skipped and whose `repository:` header is not a
+/// canonical HTTPS URL, such as a bare `owner/repo` written before 1.4.1. Only the count is
+/// printed: a private profile's path and values stay out of the output.
+fn invalid_header_warning(count: usize) -> Option<String> {
+    let noun = if count == 1 { "profile" } else { "profiles" };
+    (count > 0).then(|| {
+        format!(
+            "{}: {count} {noun} skipped: repository header is not a canonical HTTPS URL; \
+             see references/evidence.md#profile-rules",
+            crate::cli::PROGRAM
+        )
     })
 }
 
@@ -200,6 +229,23 @@ mod tests {
             &paths(&["src/test/Old.java", "src/main/New.java"]),
         );
         assert!(got.applicable.iter().any(|id| id == "T1"));
+    }
+
+    #[test]
+    fn the_invalid_header_warning_prints_only_a_count() {
+        assert_eq!(invalid_header_warning(0), None);
+        assert_eq!(
+            invalid_header_warning(1).as_deref(),
+            Some(
+                "repo-context-review: 1 profile skipped: repository header is not a canonical \
+                 HTTPS URL; see references/evidence.md#profile-rules"
+            )
+        );
+        assert!(invalid_header_warning(2).is_some_and(|w| w.contains(": 2 profiles skipped:")));
+        assert!(has_invalid_header(&parse::parse(
+            "# A\n`repository: o/r`\n"
+        )));
+        assert!(!has_invalid_header(&parse::parse(PROFILE)));
     }
 
     #[test]
