@@ -1,49 +1,115 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 664" width="760" height="664" role="img" aria-labelledby="title" xml:lang="en">
-  <title id="title">Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.</title>
-  <rect width="760" height="664" rx="16" fill="#f6f8fb"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1194" width="760" height="1194" role="img" aria-labelledby="title" xml:lang="en">
+  <title id="title">Review workflow in two stages. Analyze: from the Git diff at pinned SHAs, trace dependencies and check project context (history, tests, rule files at the merge base, the repo profile's rules and threat model, the security checklist, tickets, review threads and bot findings), check the affected paths, compare behavior and try to disprove each finding. Deliver, for a PR review: report with evidence, draft the PR summary and code review, run check-draft, have a fresh subagent review the diagram, post a pending review, submit only when you say so, then check the drawn diagram on the PR page. Fetching a missing PR head and submitting are your decisions.</title>
+  <rect width="760" height="1194" rx="16" fill="#f6f8fb"/>
   <g font-family="Arial, Helvetica, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif" fill="#142e49">
-    <rect x="300" y="16" width="160" height="46" rx="10" fill="#193653" stroke="#193653"/>
-    <text id="label-A" x="380" y="45" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Git diff</text>
-    <path d="M380 62V79" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 76h10l-5 8Z" fill="#597189"/>
-    <rect x="143" y="84" width="474" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-B" x="380" y="113" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Identify changed symbols and contracts</text>
-    <path d="M380 130V148 M195 160V148H565V160" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M190 160h10l-5 8Z" fill="#597189"/>
-    <path d="M560 160h10l-5 8Z" fill="#597189"/>
-    <rect x="24" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a9c7ed"/>
-    <path d="M25 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#e3efff"/>
-    <text id="label-C" x="195" y="197" text-anchor="middle" font-weight="700" font-size="18" fill="#184e98">Trace dependencies</text>
-    <circle cx="46" cy="237" r="4" fill="#184e98"/>
-    <text id="label-D" x="62" y="243" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Upstream callers</text>
-    <circle cx="46" cy="280" r="4" fill="#184e98"/>
-    <text id="label-E" x="62" y="286" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Downstream dependencies</text>
-    <circle cx="46" cy="323" r="4" fill="#184e98"/>
-    <text id="label-F" x="62" y="329" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Cross-service data flow</text>
-    <rect x="394" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a1d5ca"/>
-    <path d="M395 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#dff5f0"/>
-    <text id="label-I" x="565" y="197" text-anchor="middle" font-weight="700" font-size="18" fill="#0d6863">Check project context</text>
-    <circle cx="416" cy="237" r="4" fill="#0d6863"/>
-    <text id="label-H" x="432" y="243" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Git history and ADRs</text>
-    <circle cx="416" cy="280" r="4" fill="#0d6863"/>
-    <text id="label-J" x="432" y="286" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Tests and architecture docs</text>
-    <circle cx="416" cy="323" r="4" fill="#0d6863"/>
-    <text id="label-K" x="432" y="329" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">AGENTS.md and CLAUDE.md</text>
-    <path d="M195 348V368H565V348 M380 368V380" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 378h10l-5 8Z" fill="#597189"/>
-    <rect x="197" y="386" width="366" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-G" x="380" y="415" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Check the affected paths</text>
-    <path d="M380 432V451" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 448h10l-5 8Z" fill="#597189"/>
-    <rect x="197" y="456" width="366" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-L" x="380" y="485" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Compare old and new behavior</text>
-    <path d="M380 502V521" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 518h10l-5 8Z" fill="#597189"/>
-    <rect x="70" y="526" width="620" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-M" x="380" y="555" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Test the hypothesis against guards and counterexamples</text>
-    <path d="M380 572V591" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 588h10l-5 8Z" fill="#597189"/>
-    <rect x="197" y="596" width="366" height="46" rx="10" fill="#193653" stroke="#193653"/>
-    <text id="label-N" x="380" y="625" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Report findings with evidence</text>
+    <rect x="12" y="12" width="736" height="712" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#d3dde8"/>
+    <text id="label-1" x="32" y="42" text-anchor="start" font-weight="700" font-size="20" fill="#193653">1  Analyze</text>
+    <rect x="12" y="736" width="736" height="446" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#d3dde8"/>
+    <text id="label-2" x="32" y="766" text-anchor="start" font-weight="700" font-size="20" fill="#193653">2  Deliver</text>
+    <text id="label-3" x="490" y="766" text-anchor="start" font-weight="500" font-size="16" fill="#3d5670">for a PR review</text>
+    <path d="M245 708V777" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 774h10l-5 8Z" fill="#597189"/>
+    <rect x="536" y="26" width="26" height="20" rx="5" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="5 3"/>
+    <text id="label-4" x="572" y="42" text-anchor="start" font-weight="600" font-size="16" fill="#7a4500">You decide</text>
+    <rect x="40" y="64" width="410" height="42" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-5" x="245" y="91" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Git diff at pinned SHAs</text>
+    <path d="M450 85H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="474" y="60" width="262" height="50" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-6" x="605" y="81" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">PR head not in clone?</text>
+    <text id="label-7" x="605" y="101" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">Fetch only with your OK</text>
+    <path d="M245 106V116" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 113h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="121" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-8" x="245" y="148" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Identify changed symbols and contracts</text>
+    <path d="M245 163V177 M167 190V177H531V190" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M162 187h10l-5 8Z" fill="#597189"/>
+    <path d="M526 187h10l-5 8Z" fill="#597189"/>
+    <rect x="24" y="195" width="286" height="325" rx="10" fill="#ffffff" stroke="#a9c7ed"/>
+    <path d="M25 239v-33q0-10 10-10h264q10 0 10 10v33Z" fill="#e3efff"/>
+    <text id="label-9" x="167" y="224" text-anchor="middle" font-weight="700" font-size="18" fill="#184e98">Trace dependencies</text>
+    <circle cx="44" cy="261" r="4" fill="#184e98"/>
+    <text id="label-10" x="58" y="267" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Upstream callers</text>
+    <circle cx="44" cy="290" r="4" fill="#184e98"/>
+    <text id="label-11" x="58" y="296" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Downstream dependencies</text>
+    <circle cx="44" cy="319" r="4" fill="#184e98"/>
+    <text id="label-12" x="58" y="325" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Cross-service data flow</text>
+    <rect x="326" y="195" width="410" height="325" rx="10" fill="#ffffff" stroke="#a1d5ca"/>
+    <path d="M327 239v-33q0-10 10-10h388q10 0 10 10v33Z" fill="#dff5f0"/>
+    <text id="label-13" x="531" y="224" text-anchor="middle" font-weight="700" font-size="18" fill="#0d6863">Check project context</text>
+    <circle cx="346" cy="261" r="4" fill="#0d6863"/>
+    <text id="label-14" x="360" y="267" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Git history and ADRs</text>
+    <circle cx="346" cy="290" r="4" fill="#0d6863"/>
+    <text id="label-15" x="360" y="296" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Tests and docs</text>
+    <circle cx="346" cy="319" r="4" fill="#0d6863"/>
+    <text id="label-16" x="360" y="325" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Rule files at the merge base</text>
+    <circle cx="346" cy="348" r="4" fill="#0d6863"/>
+    <text id="label-17" x="360" y="354" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Repo profile: rules, threat model</text>
+    <text id="label-18" x="360" y="375" text-anchor="start" font-weight="500" font-size="15" fill="#5b7088">references/projects/*/&lt;repo&gt;/profile.md</text>
+    <text id="label-19" x="360" y="396" text-anchor="start" font-weight="500" font-size="15" fill="#5b7088">matched by remote</text>
+    <circle cx="346" cy="419" r="4" fill="#0d6863"/>
+    <text id="label-20" x="360" y="425" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Security checklist</text>
+    <circle cx="346" cy="448" r="4" fill="#0d6863"/>
+    <text id="label-21" x="360" y="454" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Tickets, read in a browser</text>
+    <circle cx="346" cy="477" r="4" fill="#0d6863"/>
+    <text id="label-22" x="360" y="483" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Review threads, bot findings</text>
+    <text id="label-23" x="360" y="504" text-anchor="start" font-weight="500" font-size="15" fill="#5b7088">Bot findings: agree, partly or disagree</text>
+    <path d="M167 520V534H531V520 M245 534V547" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M240 544h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="552" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-24" x="245" y="579" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Check the affected paths</text>
+    <path d="M245 594V604" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 601h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="609" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-25" x="245" y="636" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Compare old and new behavior</text>
+    <path d="M245 651V661" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 658h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="666" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-26" x="245" y="693" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Try to disprove each finding</text>
+    <path d="M450 687H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="474" y="662" width="262" height="50" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-27" x="605" y="683" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">Trigger matched?</text>
+    <text id="label-28" x="605" y="703" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">Suggest --plan advanced</text>
+    <rect x="40" y="782" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-29" x="245" y="809" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Report findings with evidence</text>
+    <path d="M450 803H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="474" y="778" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
+    <text id="label-30" x="605" y="799" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">P0–P2 labels · Mermaid</text>
+    <text id="label-31" x="605" y="819" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Confidence Score 1–5</text>
+    <path d="M245 824V834" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 831h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="839" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-32" x="245" y="866" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Draft PR summary and code review</text>
+    <path d="M450 860H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="474" y="835" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
+    <text id="label-33" x="605" y="856" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Merge Risk on 3 dimensions</text>
+    <text id="label-34" x="605" y="876" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Severity counts · fix prompts</text>
+    <path d="M245 881V891" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 888h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="896" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-35" x="245" y="923" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">check-draft checks the format</text>
+    <path d="M245 938V948" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 945h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="953" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-36" x="245" y="980" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Fresh subagent reviews the diagram</text>
+    <path d="M245 995V1005" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 1002h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="1010" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-37" x="245" y="1037" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Post a pending review on the PR</text>
+    <path d="M450 1031H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="474" y="1006" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
+    <text id="label-38" x="605" y="1027" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Only you see it</text>
+    <text id="label-39" x="605" y="1047" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">until you submit</text>
+    <path d="M245 1052V1062" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 1059h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="1067" width="410" height="42" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-40" x="245" y="1094" text-anchor="middle" font-weight="700" font-size="18" fill="#7a4500">You say submit</text>
+    <path d="M450 1088H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="474" y="1063" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
+    <text id="label-41" x="605" y="1084" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Posts the summary,</text>
+    <text id="label-42" x="605" y="1104" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">then submits the review</text>
+    <path d="M245 1109V1119" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M240 1116h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="1124" width="410" height="42" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-43" x="245" y="1151" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Check the drawn diagram on the PR</text>
   </g>
 </svg>
