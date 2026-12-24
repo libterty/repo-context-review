@@ -53,15 +53,15 @@ After a non-empty review, check the JSON for these triggers. They use only 1.x k
 - `changed.total` is 30 or more.
 - `security_review.checks` includes `deployment_permissions` (CI, container or infrastructure files, listed in `deployment_changes`).
 - `security_review.checks` includes `dependency_advisories`, unless every manifest and lockfile hunk in `dependency_changes` only changes this project's own version, as in a release bump.
-- A changed path is under `.github/workflows/`, `deploy/`, `infra/` or `migrations/`.
+- A changed path is under `deploy/`, `infra/` or `migrations/`.
 - A changed path is a governance file (list below).
 
-Governance files change how agents and reviewers behave, or who reviews what. Patterns match in any directory:
+Governance files change how agents and reviewers behave, or who reviews what. Patterns match in any directory unless the item says otherwise:
 
 - Ownership: `CODEOWNERS`.
 - Review bot configuration: `.pr_agent.toml`, `.coderabbit.yaml`, `.coderabbit.yml`.
 - Agent instructions: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.github/copilot-instructions.md`, `.cursorrules`.
-- Agent, prompt and rule files: `.claude/**`, `.cursor/rules/**`, `.github/instructions/**`, `.github/prompts/**`, `*.prompt.md`, and the rule files and project profiles a skill loads, such as `references/**` beside a `SKILL.md`.
+- Agent, prompt and rule files: `.claude/**`, `.cursor/rules/**`, `.github/instructions/**`, `.github/prompts/**`, `*.prompt.md`, and `references/**` inside a folder that holds a `SKILL.md` (the rule files and project profiles that skill loads). A `references/` folder anywhere else is not a governance file.
 - CI workflows: `.github/workflows/**`, `.gitlab-ci.yml`, `.circleci/**`.
 
 A change where every path is documentation (`.md`, `.svg`, `.txt`) never triggers, unless one of those paths is a governance file. Do not use `security_review.status`: it is `review_required` for every non-empty diff. Do not use `coverage.omitted_terms`: it is common, and it caps the Confidence Score instead. Do not use hop counts: they are always 0 for languages without call candidates.
@@ -138,15 +138,15 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 - `changed.total` 大於或等於 30。
 - `security_review.checks` 有 `deployment_permissions`，表示改到 CI、容器或基礎設施檔案，清單在 `deployment_changes`。
 - `security_review.checks` 有 `dependency_advisories`。但如果 `dependency_changes` 裡每個 manifest 和 lockfile 的 hunk 都只改了這個專案自己的版本號，例如發版，就不算。
-- 有變更路徑在 `.github/workflows/`、`deploy/`、`infra/` 或 `migrations/` 底下。
+- 有變更路徑在 `deploy/`、`infra/` 或 `migrations/` 底下。
 - 有變更路徑是治理檔案（清單在下面）。
 
-治理檔案會改變 agent 和審查者的行為，或改變誰來審哪些檔案。下列 pattern 在任何目錄都算：
+治理檔案會改變 agent 和審查者的行為，或改變誰來審哪些檔案。下列 pattern 除非另外註明，在任何目錄都算：
 
 - 擁有權：`CODEOWNERS`。
 - 審查機器人設定：`.pr_agent.toml`、`.coderabbit.yaml`、`.coderabbit.yml`。
 - Agent 指示：`AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`SKILL.md`、`.github/copilot-instructions.md`、`.cursorrules`。
-- Agent、prompt 和規則檔：`.claude/**`、`.cursor/rules/**`、`.github/instructions/**`、`.github/prompts/**`、`*.prompt.md`，以及 skill 會載入的規則檔和專案設定檔，例如 `SKILL.md` 旁邊的 `references/**`。
+- Agent、prompt 和規則檔：`.claude/**`、`.cursor/rules/**`、`.github/instructions/**`、`.github/prompts/**`、`*.prompt.md`，以及有 `SKILL.md` 的資料夾裡的 `references/**`（那個 skill 會載入的規則檔和專案設定檔）。其他位置的 `references/` 資料夾不算治理檔案。
 - CI workflow：`.github/workflows/**`、`.gitlab-ci.yml`、`.circleci/**`。
 
 所有變更都是文件（`.md`、`.svg`、`.txt`）時一律不算，除非其中有治理檔案。不要用 `security_review.status` 判斷，非空的 diff 一律是 `review_required`。不要用 `coverage.omitted_terms`，它太常出現，改用來壓低 Confidence Score。也不要用 hop 數，沒有呼叫候選的語言一定是 0。
