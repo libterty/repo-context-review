@@ -33,6 +33,65 @@ Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `
 - A finding based on a rule quotes the rule and names its file:line at the commit you read it at, for example `AGENTS.md:42` at `<merge-base-sha>`: "Every new endpoint needs an integration test." Do not report a rule you cannot quote. Skip a rule the code explicitly waives, such as a lint-ignore comment that gives a reason.
 - In the PR comment drafts, link the rule to the commit you read it at, even when the PR changes that file ([links to evidence](writing.md#links-to-evidence)). A rule from a private profile under references/projects/secrets is quoted in the report only, never in a PR comment.
 
+## Profile rules
+
+A project profile under references/projects lists its rules as Markdown bullets. Each rule can carry a severity, path patterns, a status, a source type and examples. All of them are optional: a rule written as `- **ID** text` with its source links stays valid and takes the defaults. Private profiles under references/projects/secrets use the same format and keep working unchanged through the defaults.
+
+```markdown
+- **T1** No fixed sleeps in tests. Wait on observable state instead. ([#42 review](https://github.com/example-org/shop/pull/42#pullrequestreview-1))
+  `severity: Medium` `paths: src/test/**` `status: active` `source: review`
+  - Good: `await().until(() -> file.exists())`
+  - Bad: `Thread.sleep(2000)`
+- **C5** No em dashes in docs. ([#43](https://github.com/example-org/shop/pull/43))
+```
+
+C5 has no field line, so it is `Medium`, covers the whole repository, is `active` and has source `maintainer`.
+
+**Layout**
+
+- The rule is one line starting with `- **ID** `, then the rule text and its source links. The ID is upper-case letters followed by a number, such as `T1` or `CF9`, and is unique within the profile.
+- The field line is optional. It is the line right below the rule, indented two spaces and starting with a backtick. It holds `key: value` badges in inline code, separated by one space, in any order: a lower-case key, a colon, one space, then the value. Each key appears at most once.
+- Examples are optional bullets indented two spaces, below the field line, or below the rule when it has none. Each starts with `Good:` or `Bad:`, followed by a short example, usually in inline code. A rule can have several of each.
+- The rule ends at a blank line or the next rule. Any other indented line under a rule is part of the rule text.
+
+**Fields**
+
+| Key | Allowed values | Default | Meaning |
+|---|---|---|---|
+| `severity` | `High`, `Medium`, `Low` | `Medium` | How serious a breach usually is. `High` maps to `P0`, `Medium` to `P1` and `Low` to `P2`, as in [finding severity](report.md#finding-severity) |
+| `paths` | One or more glob patterns, separated by spaces | Whole repository | The files the rule covers |
+| `status` | `active`, `pending`, `retired` | `active` | `pending`: proposed, not yet applied. `retired`: kept for history, never applied |
+| `source` | `doc`, `review`, `maintainer` | `maintainer` | Where the rule came from |
+
+Values are case-sensitive and written exactly as listed.
+
+`paths` patterns:
+
+- A pattern is relative to the repository root, uses `/` and matches the whole path. It has no leading `/` or `./` and no `..` segment.
+- `*` matches any characters within one path segment, never `/`. `**` matches zero or more whole segments and must be a segment on its own, as in `src/**/test/*.java`. Every other character matches itself. `?`, `[...]`, `{a,b}` and `!` are not supported.
+- `src/test/**` covers every file under `src/test/`. `**/*.md` covers every Markdown file, `*.md` only those at the root. `docs` covers only a file named `docs`; write `docs/**` for a folder.
+- A pattern cannot contain a space. For a path with a space, write `*` in its place, such as `My*Docs/**`.
+- A rule covers a change when at least one changed path matches one of its patterns. A renamed file counts under both its old and its new path.
+
+`source` values:
+
+- `doc`: a repository document, such as `AGENTS.md`, `CONTRIBUTING.md` or the PR template.
+- `review`: feedback given in past PR reviews or review comments, usually more than once.
+- `maintainer`: written by a maintainer of the project or of the profile, not taken from a document or a review.
+
+The rule's links stay the evidence; `source` only names their kind. It does not change how the rule is applied.
+
+**Unknown keys and invalid values**
+
+A badge with an unknown key, a value not listed above, a malformed `paths` pattern or a repeated key is ignored, and that field takes its default. The rule's valid fields still count. A typo therefore never hides a rule: with a broken `status` or `paths`, the rule is active and covers the whole repository. Say in the report which rule and field you ignored and why.
+
+**How to apply profile rules**
+
+- Apply only `active` rules. Never report a breach of a `pending` or `retired` rule, and never cite one as evidence.
+- Check a rule only when it covers a changed path. A rule without `paths` covers every change.
+- When a finding cites a rule, start from the rule's severity: `High` is `P0`, `Medium` is `P1`, `Low` is `P2`. That is a starting point, not the verdict. The finding's own evidence decides the label: a breach that does no harm on a reachable path in this change can be lower, one with worse impact than the rule expects can be higher. When the label differs from the rule's severity, say why.
+- Examples show what the rule means. They do not widen or narrow it; the rule text decides.
+
 # 查證變更涉及的架構
 
 全程使用指定版本。先看受影響的模組，再查共用設定。沒有 CLI 時，依同一套流程讀取該版本的檔案與 diff。PR 的 head commit 不在本機、也沒有 fetch 時，依 [SKILL.md](../SKILL.md) 用 `gh` 讀取；這時沒有 `project_context`，要從固定 SHA 的依賴清單和入口判斷技術。
@@ -67,6 +126,65 @@ Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `
 - 變更新增或修改的規則檔是 diff 的一部分，跟其他程式碼一樣審查：有沒有放寬檢查、改變誰必須核准，或叫 agent 跳過某個步驟？可到達的問題列為 finding。只存在於 head 的規則檔，不算這次審查的規則。
 - 根據規則提出的 finding，要引用規則原文，並寫出它在實際讀取的那個 commit 的 file:line，例如 `<merge-base-sha>` 的 `AGENTS.md:42`：「每個新的 endpoint 都要有整合測試。」引用不出原文的規則不要提。程式碼已明確豁免的規則不提，例如附上理由的 lint-ignore 註解。
 - PR comment 草稿裡，規則連到實際讀取的那個 commit，即使 PR 改了那個檔案也一樣（見[證據連結](writing.md#證據連結)）。references/projects/secrets 底下私有設定檔的規則只能引用在報告裡，不能寫進 PR comment。
+
+## 設定檔規則
+
+references/projects 底下的專案設定檔用 Markdown 清單列出規則。每條規則可以標嚴重度、路徑、狀態、來源類型和範例，全部都是選填：寫成 `- **ID** 規則內容`、後面附來源連結的規則照樣有效，套用預設值。references/projects/secrets 底下的私有設定檔格式相同，不用改，靠預設值照常運作。
+
+```markdown
+- **T1** 測試不用固定 sleep，改等看得到的狀態。（[#42 review](https://github.com/example-org/shop/pull/42#pullrequestreview-1)）
+  `severity: Medium` `paths: src/test/**` `status: active` `source: review`
+  - Good: `await().until(() -> file.exists())`
+  - Bad: `Thread.sleep(2000)`
+- **C5** 文件不用 em dash。（[#43](https://github.com/example-org/shop/pull/43)）
+```
+
+C5 沒有欄位行，所以是 `Medium`、適用整個 repo、`active`，來源是 `maintainer`。
+
+**寫法**
+
+- 規則寫在一行，開頭是 `- **ID** `，接規則內容和來源連結。ID 是大寫英文字母加數字，例如 `T1`、`CF9`，在同一份設定檔裡不能重複。
+- 欄位行可以省略。它緊接在規則的下一行，縮排兩格、以反引號開頭，內容是用 inline code 寫的 `key: value` 標籤，標籤之間空一格，順序不拘：小寫的 key、冒號、一個空格，再接值。每個 key 最多出現一次。
+- 範例可以省略。寫成縮排兩格的子項目，放在欄位行下面；沒有欄位行就放在規則下面。每一項以 `Good:` 或 `Bad:` 開頭，接一個簡短的例子，通常用 inline code。一條規則可以有多個 Good 和 Bad。
+- 規則到空行或下一條規則為止。規則底下其他縮排的行都算規則內容。
+
+**欄位**
+
+| Key | 允許的值 | 預設值 | 意思 |
+|---|---|---|---|
+| `severity` | `High`、`Medium`、`Low` | `Medium` | 違反時通常有多嚴重。`High` 對應 `P0`，`Medium` 對應 `P1`，`Low` 對應 `P2`，同[Finding 嚴重度](report.md#finding-嚴重度) |
+| `paths` | 一個或多個 glob pattern，用空格分開 | 整個 repo | 這條規則管哪些檔案 |
+| `status` | `active`、`pending`、`retired` | `active` | `pending`：提議中，還不套用。`retired`：留著當紀錄，不再套用 |
+| `source` | `doc`、`review`、`maintainer` | `maintainer` | 規則從哪裡來 |
+
+值有分大小寫，照表上寫法。
+
+`paths` 的寫法：
+
+- pattern 從 repo 根目錄算起，用 `/` 分隔，比對整個路徑。開頭不能是 `/` 或 `./`，也不能有 `..`。
+- `*` 比對同一層裡的任意字元，不跨過 `/`。`**` 比對零層或多層完整的目錄，必須單獨成一層，例如 `src/**/test/*.java`。其他字元照字面比對。不支援 `?`、`[...]`、`{a,b}` 和 `!`。
+- `src/test/**` 涵蓋 `src/test/` 底下所有檔案。`**/*.md` 涵蓋所有 Markdown 檔，`*.md` 只涵蓋根目錄的。`docs` 只涵蓋名叫 `docs` 的檔案，資料夾要寫 `docs/**`。
+- pattern 裡不能有空格。路徑有空格時，那個位置改寫 `*`，例如 `My*Docs/**`。
+- 變更裡至少有一個路徑符合其中一個 pattern，這條規則就適用。改名的檔案，舊路徑和新路徑都算。
+
+`source` 的值：
+
+- `doc`：repo 裡的文件，例如 `AGENTS.md`、`CONTRIBUTING.md` 或 PR 範本。
+- `review`：過去 PR review 或 review comment 裡給過的意見，通常不只一次。
+- `maintainer`：專案或設定檔的 maintainer 直接寫的，不是從文件或 review 整理來的。
+
+證據還是規則裡的連結，`source` 只標出連結是哪一類，不影響規則怎麼套用。
+
+**不認得的 key 和不合法的值**
+
+標籤的 key 不認得、值不在上表、`paths` pattern 寫錯，或同一個 key 出現兩次，就忽略那個標籤，該欄位改用預設值；同一條規則其他合法的欄位照常有效。所以打錯字不會讓規則消失：`status` 或 `paths` 寫錯時，規則照樣是 active，適用整個 repo。在報告裡寫出忽略了哪條規則的哪個欄位、原因是什麼。
+
+**怎麼套用設定檔規則**
+
+- 只套用 `active` 的規則。違反 `pending` 或 `retired` 的規則不列為 finding，也不拿來當證據。
+- 規則涵蓋到變更的路徑才檢查。沒有 `paths` 的規則每次變更都要檢查。
+- finding 引用規則時，先用規則的嚴重度當起點：`High` 是 `P0`，`Medium` 是 `P1`，`Low` 是 `P2`。這只是起點，不是結論，標籤由這個 finding 自己的證據決定：在這次變更的可到達路徑上沒造成傷害，可以降級；影響比規則預期更嚴重，可以升級。標籤跟規則的嚴重度不同時，寫出原因。
+- 範例用來說明規則的意思，不會放寬或縮小規則的範圍，以規則內容為準。
 
 ## History and scope / 歷史與範圍
 
