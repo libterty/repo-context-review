@@ -113,8 +113,6 @@ impl<'s, 't> super::Walker<'s, 't> {
 mod tests {
     use super::super::tests::{alias, aliases, edges, pairs, run};
 
-    // ---- Task 1: imports and the alias table ----
-
     #[test]
     fn a_named_import_with_an_alias_binds_the_alias_to_module_and_name() {
         let source = "import { payableCents as due, round } from './pricing';\n";

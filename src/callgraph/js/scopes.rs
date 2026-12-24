@@ -142,7 +142,7 @@ impl<'s, 't> super::Walker<'s, 't> {
 mod tests {
     use super::super::tests::{edges, spans};
 
-    // ---- Task 2: scopes and destinations ----
+    // ---- scopes and destinations ----
 
     #[test]
     fn functions_classes_and_methods_are_scopes() {
@@ -273,7 +273,7 @@ class S {
         assert_eq!(edges("mod.ts", source), ["mod.X -> A @1", "mod.Y -> B @2"]);
     }
 
-    // ---- Task 2b: function spans (seeds) ----
+    // ---- function spans (seeds) ----
 
     #[test]
     fn spans_list_every_function_class_and_method_enclosing_first() {
