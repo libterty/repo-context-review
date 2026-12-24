@@ -129,6 +129,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `install user` | Install for both Codex and Claude Code under your home directory. |
 | `install project` | Install for both tools under the current Git root. |
 | `diagram [FILE]` | Draw the Mermaid diagrams of a report as text in the terminal. See [Draw a diagram](#draw-a-diagram). |
+| `check-draft [FILE]` | Check a PR summary or code review draft against the posted format before it is posted. See [Check a draft before posting](#check-a-draft-before-posting). |
 | `sync-profiles [DIR]` | Copy the private profiles in `references/projects/secrets/` of a repo-context-review checkout (default: the current Git root) into both user installs. See [Contributing](CONTRIBUTING.md#documentation). |
 
 ### Options
@@ -142,10 +143,11 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `--ticket URL` | `review` | Add a ticket the change must follow. Repeat for each URL, up to 10. Only `http` and `https` URLs without credentials are accepted. The agent reads it in a browser. The CLI does not fetch it. |
 | `--profile PATH` | `review` | Read this one profile file and list its rules that cover the change, instead of finding profiles whose `repository:` line matches a Git remote. The path is relative to the current directory. |
 | `--base REF` | `review` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. |
-| `--head REF` | `map`, `trace`, `review --base` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. |
+| `--head REF` | `map`, `trace`, `review --base`, `check-draft` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. `check-draft` requires the full SHA of the reviewed commit. |
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |
 | `--worktree` | `review` | Compare HEAD to tracked files on disk, including staged and unstaged edits. |
 | `--ascii` | `diagram` | Draw with plain ASCII characters instead of box-drawing characters. |
+| `--kind KIND` | `check-draft` | Required. `summary` or `review`: which body the file is. See [Check a draft before posting](#check-a-draft-before-posting). |
 | `-h`, `--help` | All commands | Print usage and exit. |
 | `-V`, `--version` | All commands | Print the version and exit. |
 
@@ -161,6 +163,58 @@ printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
 ```
 
 Only `flowchart`/`graph`, `sequenceDiagram` and `erDiagram` are drawn; any other kind exits 1. The renderer slows down sharply on large diagrams, so the CLI counts first and rejects anything above these limits with a message on stderr and exit 1: a flowchart of more than 40 nodes, 50 edges or 12 subgraphs; a sequence diagram of more than 20 participants or 100 messages and notes; an ER diagram of more than 30 entities or 60 relationships; input over 64 KiB; more than 10 mermaid blocks. Syntax is parsed leniently: whatever the renderer can draw is printed, even if Mermaid itself would reject it. Sequence diagrams ignore the terminal width and can be wide, so they wrap in a narrow terminal.
+
+### Check a draft before posting
+
+`check-draft` checks a PR summary or code review body against the posted shape in the [writing guide](references/writing.md#posted-review) before the agent posts it. It prints nothing and exits 0 when the body passes, and prints one problem per line and exits 1 when it does not. `--head` is the full SHA of the reviewed commit, which the Assessed commit and Reviewed commit links must point at. It checks shape, not whether the content is right, and it reads only the file.
+
+```bash
+repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md
+repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
+```
+
+The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It blocks `gh pr comment`, `gh pr review` and `gh api` calls that send a body to a PR's comments or reviews, unless the same command runs `check-draft` first and joins it with `&&`. Reads and a submit that sends only `event` are not blocked. It needs `jq`. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
+
+```bash
+#!/usr/bin/env bash
+# Claude Code PreToolUse hook (matcher: Bash). Blocks a command that posts a PR comment or a
+# review body unless the same command runs `repo-context-review check-draft` first, joined by &&.
+set -euo pipefail
+command -v jq >/dev/null || exit 0
+cmd=$(jq -r '.tool_input.command // ""')
+posts=false
+case "$cmd" in
+  *"gh pr comment"*|*"gh pr review"*) posts=true ;;
+  *"gh api"*/issues/*/comments*|*"gh api"*/pulls/*/reviews*)
+    # A read has no body; reading threads and submitting with only an event stay allowed.
+    case "$cmd" in
+      */events*) ;;
+      *" -f "*|*" -F "*|*"--field"*|*"--raw-field"*|*"--input"*) posts=true ;;
+    esac ;;
+esac
+$posts || exit 0
+case "$cmd" in
+  *"check-draft"*"&&"*"gh "*) exit 0 ;;
+esac
+echo "Posting a PR comment or review body needs a passing check first, in the same command:" >&2
+echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+exit 2
+```
+
+Then register it in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "~/.claude/hooks/rcr-check-draft.sh" }] }
+    ]
+  }
+}
+```
+
+The hook is a guard rail for one machine, not a security control: a command can still get past it. `check-draft` and the skill's rule are what every install gets.
 
 ### More examples
 

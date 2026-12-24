@@ -1,0 +1,363 @@
+//! `check-draft`: the PR summary and the code review must have the posted shape that
+//! references/writing.md defines before an agent posts them. The passing bodies are the example
+//! in references/report.md, so the documented example and the check cannot drift apart.
+
+// Tests spawn the built binary, which the crate bans in src/.
+#![allow(clippy::disallowed_methods)]
+
+use std::path::Path;
+use std::process::Command;
+
+use repo_context_review::draft::{self, DraftKind};
+
+const BIN: &str = env!("CARGO_BIN_EXE_repo-context-review");
+const HEAD: &str = "3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3";
+const OTHER: &str = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d";
+
+/// The `markdown` blocks of the report example that start with `heading`.
+fn example(heading: &str) -> String {
+    let report =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("references/report.md"))
+            .expect("read report.md");
+    let mut body = None;
+    let mut current: Option<Vec<&str>> = None;
+    for line in report.lines() {
+        match (&mut current, line) {
+            (None, "````markdown") => current = Some(Vec::new()),
+            (Some(lines), "````") => {
+                if lines.first() == Some(&heading) {
+                    body = Some(lines.join("\n") + "\n");
+                    break;
+                }
+                current = None;
+            }
+            (Some(lines), _) => lines.push(line),
+            (None, _) => {}
+        }
+    }
+    body.unwrap_or_else(|| panic!("no example starting with {heading}"))
+}
+
+fn summary() -> String {
+    example("### PR summary")
+}
+
+fn review() -> String {
+    example("### Code review")
+}
+
+fn problems(text: &str, kind: DraftKind) -> Vec<String> {
+    draft::check(text, kind, HEAD)
+}
+
+fn assert_one(text: &str, kind: DraftKind, needle: &str) {
+    let found = problems(text, kind);
+    assert!(
+        found.iter().any(|p| p.contains(needle)),
+        "expected a problem with {needle:?}, got {found:?}"
+    );
+}
+
+fn replace_once(text: &str, from: &str, to: &str) -> String {
+    assert_eq!(text.matches(from).count(), 1, "{from:?} must occur once");
+    text.replacen(from, to, 1)
+}
+
+/// The example review without its one Medium finding: the shape of a review with no findings.
+fn review_without_findings() -> String {
+    let text = review();
+    let start = text.find("#### 🟡 Medium").expect("group");
+    let end = text.find("**Confidence Score").expect("score");
+    let text = format!("{}{}", &text[..start], &text[end..]);
+    let text = replace_once(&text, "`🟡 Medium (1)`", "`🟡 Medium (0)`");
+    replace_once(
+        &text,
+        "1 file, 1 inline comment",
+        "1 file, 0 inline comments",
+    )
+}
+
+#[test]
+fn the_documented_example_passes() {
+    assert_eq!(
+        problems(&summary(), DraftKind::Summary),
+        Vec::<String>::new()
+    );
+    assert_eq!(problems(&review(), DraftKind::Review), Vec::<String>::new());
+}
+
+#[test]
+fn a_review_with_no_findings_passes() {
+    assert_eq!(
+        problems(&review_without_findings(), DraftKind::Review),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_hand_written_comment_fails_both_kinds() {
+    let text = "PR #69 review: no issues found, wait for CI.\n\nConfidence Score: 4/5\n";
+    assert_one(text, DraftKind::Summary, "### PR summary");
+    assert_one(text, DraftKind::Review, "### Code review");
+    assert!(problems(text, DraftKind::Review).len() > 3);
+}
+
+#[test]
+fn each_body_is_checked_as_its_own_kind() {
+    assert_one(&review(), DraftKind::Summary, "### PR summary");
+    assert_one(&summary(), DraftKind::Review, "### Code review");
+}
+
+#[test]
+fn summary_needs_its_labels() {
+    let text = replace_once(
+        &summary(),
+        "`✨ Enhancement` `🕐 <10 Minutes`",
+        "`✨ Enhancement`",
+    );
+    assert_one(&text, DraftKind::Summary, "review-time label");
+    let text = replace_once(
+        &summary(),
+        "`✨ Enhancement` `🕐 <10 Minutes`",
+        "`🕐 <10 Minutes`",
+    );
+    assert_one(&text, DraftKind::Summary, "change-type label");
+    let text = replace_once(&summary(), "`✨ Enhancement`", "`✨ Feature`");
+    assert_one(&text, DraftKind::Summary, "✨ Feature");
+}
+
+#[test]
+fn summary_sections_come_in_order() {
+    let text = replace_once(
+        &summary(),
+        "<summary>Description</summary>",
+        "<summary>Overview</summary>",
+    );
+    assert_one(&text, DraftKind::Summary, "Overview");
+    let text = summary();
+    let start = text.find("<details>\n<summary>Merge Risk").expect("risk");
+    let end = text
+        .find("<details>\n<summary>High-Level")
+        .expect("assessment");
+    let without_risk = format!("{}{}", &text[..start], &text[end..]);
+    assert_one(&without_risk, DraftKind::Summary, "Merge Risk");
+}
+
+#[test]
+fn high_level_assessment_is_optional() {
+    let text = summary();
+    let start = text
+        .find("<details>\n<summary>High-Level")
+        .expect("assessment");
+    let end = text
+        .find("<details>\n<summary>Files changed")
+        .expect("files");
+    let text = format!("{}{}", &text[..start], &text[end..]);
+    assert_eq!(problems(&text, DraftKind::Summary), Vec::<String>::new());
+}
+
+#[test]
+fn merge_risk_has_three_rated_dimensions() {
+    let text = replace_once(&summary(), "Potential damage", "Damage");
+    assert_one(&text, DraftKind::Summary, "Potential damage");
+    let text = replace_once(
+        &summary(),
+        "Blast radius <code>🟡 Medium</code>",
+        "Blast radius <code>Medium</code>",
+    );
+    assert_one(&text, DraftKind::Summary, "level");
+}
+
+#[test]
+fn assessed_and_reviewed_commits_must_be_the_head() {
+    let text = summary().replace(&format!("commit/{HEAD}"), &format!("commit/{OTHER}"));
+    assert_one(&text, DraftKind::Summary, "Assessed commit");
+    let text = review().replace(&format!("commit/{HEAD}"), &format!("commit/{OTHER}"));
+    assert_one(&text, DraftKind::Review, "Reviewed commit");
+}
+
+#[test]
+fn files_changed_states_the_counts() {
+    let text = replace_once(
+        &summary(),
+        "Files changed (1) <code>+1 / -1</code>",
+        "Files changed",
+    );
+    assert_one(&text, DraftKind::Summary, "Files changed");
+}
+
+#[test]
+fn severity_counts_match_the_findings() {
+    let text = replace_once(&review(), "`🟡 Medium (1)`", "`🟡 Medium (2)`");
+    assert_one(&text, DraftKind::Review, "Medium");
+    let text = replace_once(&review(), "`🔴 High (0)` ", "");
+    assert_one(&text, DraftKind::Review, "severity counts");
+}
+
+#[test]
+fn a_finding_needs_a_category_and_a_complete_fix_prompt() {
+    let text = replace_once(&review(), " <code>Correctness</code>", "");
+    assert_one(&text, DraftKind::Review, "category");
+    let text = replace_once(
+        &review(),
+        "<summary>Fix prompt</summary>",
+        "<summary>Fix</summary>",
+    );
+    assert_one(&text, DraftKind::Review, "Fix prompt");
+    let text = replace_once(&review(), "\nRecommended fix\n", "\nFix\n");
+    assert_one(&text, DraftKind::Review, "Recommended fix");
+}
+
+#[test]
+fn review_needs_a_score_and_a_diagram() {
+    let text = replace_once(
+        &review(),
+        "**Confidence Score: 2/5**",
+        "**Confidence: 2/5**",
+    );
+    assert_one(&text, DraftKind::Review, "Confidence Score");
+    let text = replace_once(&review(), "```mermaid", "```text");
+    assert_one(&text, DraftKind::Review, "mermaid");
+    let text = replace_once(&review(), "<details open>", "<details>");
+    assert_one(&text, DraftKind::Review, "<details open>");
+}
+
+#[test]
+fn a_review_may_say_why_it_has_no_diagram() {
+    let text = review();
+    let start = text.find("<details open>").expect("diagram");
+    let end = text.find("Changed lines link").expect("links");
+    let text = format!(
+        "{}No diagram: the change is too small to draw.\n\n{}",
+        &text[..start],
+        &text[end..]
+    );
+    assert_eq!(problems(&text, DraftKind::Review), Vec::<String>::new());
+}
+
+#[test]
+fn details_must_balance_and_render() {
+    let text = replace_once(
+        &summary(),
+        "</details>\n\n<details>\n<summary>Merge Risk",
+        "<details>\n<summary>Merge Risk",
+    );
+    assert_one(&text, DraftKind::Summary, "never closed");
+    let text = replace_once(
+        &summary(),
+        "<summary>Description</summary>\n\n",
+        "<summary>Description</summary>\n",
+    );
+    assert_one(&text, DraftKind::Summary, "blank line");
+}
+
+#[test]
+fn links_are_pinned_to_full_commits() {
+    let text = summary().replacen(
+        &format!("blob/{OTHER}/checkout.py"),
+        "blob/main/checkout.py",
+        1,
+    );
+    assert_one(&text, DraftKind::Summary, "main");
+    let text = summary().replacen(
+        &format!("blob/{OTHER}/checkout.py"),
+        "blob/9e8d7c6/checkout.py",
+        1,
+    );
+    assert_one(&text, DraftKind::Summary, "9e8d7c6");
+}
+
+#[test]
+fn requester_only_lines_and_unsafe_markup_are_refused() {
+    let text = replace_once(
+        &review(),
+        "Correctness</code></summary>",
+        "Correctness</code> P1</summary>",
+    );
+    assert_one(&text, DraftKind::Review, "P1");
+    let text = format!("{}\nCoverage: 1 file read.\n", summary());
+    assert_one(&text, DraftKind::Summary, "Coverage");
+    let text = replace_once(
+        &summary(),
+        "No tests change.",
+        "No tests change; call_candidates_hop_1 has one edge.",
+    );
+    assert_one(&text, DraftKind::Summary, "call_candidates_hop_1");
+    let text = replace_once(
+        &summary(),
+        "No tests change.",
+        "No tests change <img src=x>.",
+    );
+    assert_one(&text, DraftKind::Summary, "<img>");
+    let text = replace_once(
+        &summary(),
+        "No tests change.",
+        "No tests change \u{2014} none.",
+    );
+    assert_one(&text, DraftKind::Summary, "em dash");
+}
+
+#[test]
+fn inline_code_and_fences_are_not_markup() {
+    let text = replace_once(
+        &summary(),
+        "No tests change.",
+        "No tests change for `List<Item>`.",
+    );
+    assert_eq!(problems(&text, DraftKind::Summary), Vec::<String>::new());
+}
+
+#[test]
+fn a_body_over_the_github_limit_fails() {
+    let text = format!("{}\n{}\n", summary(), "x".repeat(draft::MAX_CHARS));
+    assert_one(&text, DraftKind::Summary, "65,536");
+}
+
+// The command line: exit 0 and no output on a pass, 1 with the problems on stderr, 2 on usage.
+
+fn cli(args: &[&str], body: &str) -> (Option<i32>, String, String) {
+    let dir = std::env::temp_dir().join(format!("rcr-check-draft-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join(format!("{}.md", args.join("-").replace('/', "_")));
+    std::fs::write(&file, body).expect("write draft");
+    let out = Command::new(BIN)
+        .arg("check-draft")
+        .args(args)
+        .arg(&file)
+        .output()
+        .expect("run");
+    let _ = std::fs::remove_file(&file);
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn cli_passes_quietly_and_fails_with_problems() {
+    let (code, stdout, stderr) = cli(&["--kind", "summary", "--head", HEAD], &summary());
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
+    let (code, stdout, stderr) = cli(&["--kind", "review", "--head", OTHER], &review());
+    assert_eq!((code, stdout.as_str()), (Some(1), ""));
+    assert!(stderr.contains("Reviewed commit"), "{stderr}");
+}
+
+#[test]
+fn cli_usage_errors_exit_2() {
+    for args in [
+        vec!["--head", HEAD],
+        vec!["--kind", "summary"],
+        vec!["--kind", "summary", "--head", "3f1c9a7"],
+        vec!["--kind", "summary", "--head", "main"],
+        vec!["--kind", "summary", "--head", HEAD, "--staged"],
+    ] {
+        let (code, stdout, _) = cli(&args, &summary());
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{args:?}");
+    }
+    let out = Command::new(BIN)
+        .args(["map", "--kind", "summary"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+}

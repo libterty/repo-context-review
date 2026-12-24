@@ -179,6 +179,7 @@ When the user asks to post the drafts, post the code review as a pending review 
   2. Submit the review: `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events` with only `event` and no `body`. Use `COMMENT` unless the user explicitly asks to approve (`APPROVE`) or to request changes (`REQUEST_CHANGES`); a plain "submit" is not either.
 - If step 1 fails, do not submit the review; tell the user. If step 2 fails after step 1 worked, retry only step 2; do not post the summary again.
 - Read both back: the comment's `body` is not empty, and the review's `state` changed and its `body` is not empty.
+- Run `repo-context-review check-draft` on each body before it is posted: `--kind review` before you create or update the pending review, `--kind summary` before you post the summary, both with `--head` set to the reviewed head SHA. Post only a body that passed, unchanged, in the same command as the check. A body that fails is not posted; fix what it lists and check again.
 - Do not ask the user to submit through GitHub's **Finish your review** panel. The panel does not show the stored body, text typed there replaces it, and submitting with an empty box clears it. Inline comments survive either way.
 - To discard a pending review you created, call `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with the id you got when you created it. Its inline comments go with it.
 - Never delete a pending review you did not create. If the user already has one on the PR, say so: it blocks a new one.
@@ -437,6 +438,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
   2. 送出 review：`POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events`，只帶 `event`，不帶 `body`。`event` 用 `COMMENT`，除非使用者明確說要核准（`APPROVE`）或要求修改（`REQUEST_CHANGES`）；只說「送出」不算。
 - 第 1 步失敗就不要送出 review，直接跟使用者說。第 1 步成功、第 2 步失敗時，只重試第 2 步，不要再發一次 summary。
 - 兩份都要再讀一次：comment 的 `body` 不是空的，review 的 `state` 變了、`body` 不是空的。
+- 每份本文發出前都先跑 `repo-context-review check-draft`：建立或更新 pending review 前用 `--kind review`，發 summary 前用 `--kind summary`，`--head` 都帶審查的 head SHA。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。沒通過的不要發，照它列出的問題修正後再檢查一次。
 - 不要請使用者從 GitHub 的 **Finish your review** 面板送出。面板不會顯示存好的本文，在面板打的字會取代本文，空著直接送出會把本文清掉。inline comment 兩種情況都會保留。
 - 要捨棄自己建立的 pending review，呼叫 `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`，帶建立時拿到的 id。底下的 inline comment 會一起刪掉。
 - 不是你建立的 pending review 不要刪。使用者在這個 PR 已經有 pending review 時要講出來，因為它會擋住新的 pending review。
