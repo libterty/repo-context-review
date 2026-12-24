@@ -137,17 +137,39 @@ fn check_profile(text: &str) -> Vec<String> {
     problems
 }
 
-/// Checks a `repository:` value: `/`-separated segments, at least two, none empty, `.` or `..`.
+/// Checks a `repository:` value: a canonical HTTPS URL, `https://github.com/<owner>/<repo>`,
+/// `https://dev.azure.com/<org>/<project>/_git/<repo>` or `https://<host>/<path>` with at least
+/// two path segments, none empty, `.` or `..`; no user name, port, query, fragment or `.git`.
 fn check_repository(value: &str) -> Result<(), String> {
-    let parts: Vec<&str> = value.split('/').collect();
-    let valid = parts.len() >= 2
-        && parts
-            .iter()
-            .all(|part| !part.is_empty() && *part != "." && *part != ".." && !part.contains(' '));
-    if valid {
+    let invalid = || Err(format!("repository {value:?} is not a canonical https URL"));
+    let Some((host, path)) = value
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split_once('/'))
+    else {
+        return invalid();
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+    let parts: Vec<&str> = path.split('/').collect();
+    let parts_ok = parts.len() >= 2
+        && !path.ends_with(".git")
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && *part != "."
+                && *part != ".."
+                && !part.contains(|c: char| c.is_whitespace() || "`?#@:".contains(c))
+        });
+    let shape_ok = match host.to_ascii_lowercase().as_str() {
+        "github.com" => parts.len() == 2,
+        "dev.azure.com" => parts.len() == 4 && parts.get(2) == Some(&"_git"),
+        _ => true,
+    };
+    if host_ok && parts_ok && shape_ok {
         Ok(())
     } else {
-        Err(format!("repository {value:?} is not owner/repo"))
+        invalid()
     }
 }
 
@@ -165,7 +187,7 @@ fn header(lines: &[&str], title: usize) -> Result<BTreeSet<String>, String> {
     loop {
         let badge = rest
             .strip_prefix("`repository: ")
-            .ok_or_else(|| format!("expected a `repository: owner/repo` badge at {rest:?}"))?;
+            .ok_or_else(|| format!("expected a `repository: https://…` badge at {rest:?}"))?;
         let (value, after) = badge
             .split_once('`')
             .ok_or_else(|| format!("unclosed badge {rest:?}"))?;
@@ -247,10 +269,11 @@ fn public_profiles_declare_their_repository_in_every_half() {
 #[test]
 fn the_header_checker_accepts_the_documented_examples_and_rejects_others() {
     for text in [
-        "# Shop\n\n`repository: example-org/shop`\n",
-        "# Shop\n`repository: example-org/shop` `repository: example-org/shop-mirror`\n",
-        "# Shop\n\n`repository: example-org/example-project/example-repo`\n",
-        "# A\n\n`repository: o/r`\n\n- **T1** x\n  `status: active`\n\n# B\n\n`repository: o/r`\n\n- **T1** y\n  `status: active`\n",
+        "# Shop\n\n`repository: https://github.com/example-org/shop`\n",
+        "# Shop\n`repository: https://github.com/example-org/shop` `repository: https://github.com/example-org/shop-mirror`\n",
+        "# Shop\n\n`repository: https://dev.azure.com/example-org/example-project/_git/example-repo`\n",
+        "# Shop\n\n`repository: https://gitlab.example/example-org/sub/shop`\n",
+        "# A\n\n`repository: https://github.com/o/r`\n\n- **T1** x\n  `status: active`\n\n# B\n\n`repository: https://github.com/o/r`\n\n- **T1** y\n  `status: active`\n",
     ] {
         assert_eq!(
             check_titles_and_halves(text),
@@ -261,10 +284,20 @@ fn the_header_checker_accepts_the_documented_examples_and_rejects_others() {
     for text in [
         "# Shop\n\nNo header.\n",
         "# Shop\n\n`repository: shop`\n",
-        "# Shop\n\n`repository: o/r`  `repository: o/s`\n",
-        "# Shop\n\n`owner: o/r`\n",
-        "# A\n\n`repository: o/r`\n\n# B\n\n`repository: o/s`\n",
-        "# A\n\n`repository: o/r`\n- **T1** x\n# B\n\n`repository: o/r`\n- **T1** y\n  `status: retired`\n",
+        "# Shop\n\n`repository: example-org/shop`\n",
+        "# Shop\n\n`repository: example-org/example-project/example-repo`\n",
+        "# Shop\n\n`repository: http://github.com/o/r`\n",
+        "# Shop\n\n`repository: git@github.com:o/r.git`\n",
+        "# Shop\n\n`repository: https://github.com/o/r.git`\n",
+        "# Shop\n\n`repository: https://github.com/o/r/`\n",
+        "# Shop\n\n`repository: https://github.com/o/r/tree`\n",
+        "# Shop\n\n`repository: https://user@github.com/o/r`\n",
+        "# Shop\n\n`repository: https://github.com/o/r?x=1`\n",
+        "# Shop\n\n`repository: https://dev.azure.com/org/project/repo`\n",
+        "# Shop\n\n`repository: https://github.com/o/r`  `repository: https://github.com/o/s`\n",
+        "# Shop\n\n`owner: https://github.com/o/r`\n",
+        "# A\n\n`repository: https://github.com/o/r`\n\n# B\n\n`repository: https://github.com/o/s`\n",
+        "# A\n\n`repository: https://github.com/o/r`\n- **T1** x\n# B\n\n`repository: https://github.com/o/r`\n- **T1** y\n  `status: retired`\n",
     ] {
         assert!(!check_titles_and_halves(text).is_empty(), "accepted {text}");
     }
