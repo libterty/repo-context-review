@@ -69,24 +69,28 @@ impl<'s, 't> super::Walker<'s, 't> {
         let dir: Vec<&str> = self.dir.iter().map(String::as_str).collect();
         let module = resolve(&dir, self.name_text(spec));
         for clause in children(statement, cursor) {
-            if clause.kind() != "import_clause" {
-                continue;
+            if clause.kind() == "import_clause" {
+                self.import_clause(clause, &module, cursor);
             }
-            for part in children(clause, cursor) {
-                match part.kind() {
-                    "identifier" => {
-                        let name = self.text(part).to_owned();
-                        self.aliases.insert(name, format!("{module}.default"));
-                    }
-                    "namespace_import" => {
-                        if let Some(name) = part.named_child(0) {
-                            self.aliases
-                                .insert(self.text(name).to_owned(), module.clone());
-                        }
-                    }
-                    "named_imports" => self.named_imports(part, &module, cursor),
-                    _ => {}
+        }
+    }
+
+    /// The default, namespace and named imports of one `import` clause from `module`.
+    fn import_clause(&mut self, clause: Node<'t>, module: &str, cursor: &mut TreeCursor<'t>) {
+        for part in children(clause, cursor) {
+            match part.kind() {
+                "identifier" => {
+                    let name = self.text(part).to_owned();
+                    self.aliases.insert(name, format!("{module}.default"));
                 }
+                "namespace_import" => {
+                    if let Some(name) = part.named_child(0) {
+                        self.aliases
+                            .insert(self.text(name).to_owned(), module.to_owned());
+                    }
+                }
+                "named_imports" => self.named_imports(part, module, cursor),
+                _ => {}
             }
         }
     }
