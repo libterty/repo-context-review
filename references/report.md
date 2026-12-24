@@ -25,6 +25,7 @@ Use Mermaid in a fenced `mermaid` block. GitHub, most IDE previews and PR commen
 Rules:
 
 - Every node maps to a file:line in the report. Put the location in the label: `B["checkout.py:41 charge()"]`.
+- The review summary posted on the PR is the one exception. Its diagram is required (item 4 of the [summary layout](writing.md#review-summary)), but its labels stay short and leave out file:line, because GitHub cuts off long node text. The file:line goes in the summary's table, bullets and inline comments instead. The diagram in the requester's report keeps file:line in every label.
 - Draw an unverified edge dashed and label it `?`: `A -.->|?| B` in a flowchart. In a sequence diagram use a dashed arrow with a label starting `?`, such as `A-->>B: ? report reads total`. Never draw a call candidate or a text hit as a solid edge until you have checked it.
 - Mark changed nodes and nodes with a finding in the node text, such as `B["billing.py:7 changed"]` or `C["checkout.py:41 P1"]`, so the diagram reads without color. A `classDef` style may add color on top. In a sequence diagram add `Note over X: changed` or `Note over X: P1`.
 - In a flowchart label asynchronous edges `async`. In a sequence diagram use `-)` for a fire-and-forget message.
@@ -191,6 +192,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 規則：
 
 - 每個節點都要對得到報告裡的 file:line，位置直接寫在標籤裡：`B["checkout.py:41 charge()"]`。
+- 發到 PR 上的 review 總評是唯一的例外。總評的圖一定要有（[總評版面](writing.md#review-總評)第 4 點），但標籤要短、不寫 file:line，因為 GitHub 會把太長的節點文字切掉。file:line 改放在總評的表格、條列和 inline comment。給要求審查的人的報告，圖上每個標籤還是要寫 file:line。
 - 沒查證的邊畫虛線並標 `?`：flowchart 寫 `A -.->|?| B`；sequenceDiagram 用虛線箭頭，標籤以 `?` 開頭，例如 `A-->>B: ? 報表讀 total`。呼叫候選或文字命中，沒核對前不能畫成實線。
 - 改動的節點和有 finding 的節點直接寫在節點文字裡，例如 `B["billing.py:7 changed"]`、`C["checkout.py:41 P1"]`，沒有顏色也看得懂。可以再用 `classDef` 加顏色。sequenceDiagram 用 `Note over X: changed` 或 `Note over X: P1`。
 - flowchart 的非同步邊標 `async`；sequenceDiagram 的單向非同步訊息用 `-)`。

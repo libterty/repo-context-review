@@ -36,12 +36,13 @@ The review report and the PR comment have different readers. The report goes to 
 
 A posted review carries a summary body above the inline comments, laid out like a review bot's summary such as Greptile's. Write it for the author and the other reviewers. Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, and notes about the tooling. Keep what is still unverified, but write it as an open question that names the missing evidence (item 5), not as a note on what you did not check.
 
-1. A `## Review summary` heading, one paragraph on what the change does, and one sentence on whether it can merge as it is.
+1. A `## Review summary` heading, one paragraph on what the change does, and one sentence on whether it can merge as it is. When the PR is already merged, say instead what state the merged change leaves.
 2. `**Confidence Score: N/5**`, then one bullet per finding.
-3. `### Important files changed`: a table of each file and one sentence on what changed in it, naming the finding if it has one.
-4. A Mermaid diagram of the flow or references the findings sit on, with one sentence above it that says what solid and dashed edges mean.
+3. `### Important files changed`: a table of each file, linked to the line range the sentence is about, and one sentence on what changed in it, naming the finding if it has one.
+4. A Mermaid diagram of the flow or references the findings sit on, with one sentence above it that says what solid and dashed edges mean. The diagram is required. Leave it out only when the report leaves its diagram out, and write the same one line instead.
 5. Open questions that belong to no single line, such as scope or rollout.
-6. A last line in small text: `<sub>Reviewed N files, M inline comments</sub>`.
+6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
+7. A last line in small text: `<sub>Reviewed N files, M inline comments</sub>`.
 
 ```markdown
 ## Review summary
@@ -57,8 +58,8 @@ This PR adds retry handling to the export job and moves its settings into `confi
 
 | File | Change |
 |------|--------|
-| `export/job.py` | Adds retries. The retry loop has no limit |
-| `export/config.py` | Moves settings into `config.yaml` |
+| [`export/job.py`](https://github.com/…/export/job.py#L20-L34) | Adds retries. The retry loop has no limit |
+| [`export/config.py`](https://github.com/…/export/config.py#L8-L15) | Moves settings into `config.yaml` |
 
 ### Flow
 
@@ -68,16 +69,29 @@ Solid edges work as described; dashed edges are where the findings are.
 
 Should the old environment variables keep working for one release?
 
+Changed lines link to head `3f1c9a7`; other files link to base `9e8d7c6`.
+
 <sub>Reviewed 4 files, 2 inline comments</sub>
 ```
 
 For the diagram in a PR body:
 
-- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters. Put file:line in the table, the bullets and the inline comments, as permalinks.
+- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters, without file:line. Put file:line in the table, the bullets and the inline comments, as permalinks. This is the one exception to the report's rule that every node carries its file:line ([diagram rules](report.md#diagram)).
 - Label edges with words the author understands, such as "no evidence" or "points to a removed clause". The report's `?` label means unverified to you; the author cannot read it.
 - Open the rendered page and check the diagram before you call the summary done.
 
-Create the pending review with its body in the same request. GitHub cannot add a body later to a pending review created without one, so you would have to delete it and create it again.
+### Post as a pending review
+
+When the user asks to post the drafts, post them as a pending review. Only its author sees a pending review until it is submitted.
+
+- Create it in one request: `POST /repos/{owner}/{repo}/pulls/{number}/reviews` with `body` (the review summary), `commit_id` (the reviewed head SHA) and `comments` (the inline comments), and no `event`. Without `event` the review stays `PENDING`.
+- GitHub allows one pending review per user per PR. A second create fails with 422 "User can only have one pending review per pull request". REST `POST /repos/{owner}/{repo}/pulls/{number}/comments` also fails with 422 while the pending review exists, so it cannot add a comment to it either.
+- To add an inline comment to the pending review, use GraphQL `addPullRequestReviewThread` with `pullRequestReviewId`, the review's node id. To change the summary, use REST `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body`, or GraphQL `updatePullRequestReview`. Both keep the review `PENDING`.
+- GitHub's web UI does not show the stored summary of a pending review. Print the summary in your reply as well, so the user can read what will be posted.
+- Stop at the pending review until the user explicitly says to submit. Then call `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events` with only `event` and no `body`. Use `COMMENT` unless the user explicitly asks to approve (`APPROVE`) or to request changes (`REQUEST_CHANGES`); a plain "submit" is not either. Read the review back and check that `state` changed and `body` is not empty.
+- Do not ask the user to submit through GitHub's **Finish your review** panel. The panel does not show the stored summary, text typed there replaces it, and submitting with an empty box clears it. Inline comments survive either way.
+- To discard a pending review you created, call `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with the id you got when you created it. Its inline comments go with it.
+- Never delete a pending review you did not create. If the user already has one on the PR, say so: it blocks a new one.
 
 ### Links to evidence
 
@@ -90,9 +104,11 @@ https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 - Use `#L<n>` for a single line, and the full 40-character SHA, not a short SHA or a branch name.
 - A deleted line links to the base SHA, where it still exists. This wins over the next rule, even when the file is one the PR changes.
 - Other lines in files the PR changes link to the PR head SHA. Files outside the diff, such as a caller you checked, link to the base SHA, or to the commit you actually read if it differs.
-- Say once in the summary which commit each kind of link points at, up to three kinds, such as `Changed lines link to head 3f1c9a7; deleted lines and other files link to base 9e8d7c6.`
+- Say once in the summary (item 6) which commit each kind of link points at, up to three kinds, such as `Changed lines link to head 3f1c9a7; deleted lines and other files link to base 9e8d7c6.`
 - Use the file:line as the link text, such as `[checkout.py:41](https://github.com/…/checkout.py#L41)`, so the summary reads like the report.
-- Keep plain file:line in the requester's report and in Mermaid labels. The requester has the checkout open; the link is for the author on GitHub. On another host, use its permalink to a commit.
+- Check every link before you show the drafts: the file exists at that SHA and the cited lines are the ones you mean, for example `git show <sha>:<path> | sed -n '<start>,<end>p'`. A link to the wrong line looks valid and misleads the author more than no link.
+- When the evidence is a platform setting, such as a ruleset, an Actions policy or an environment, link its settings page if the reader can open it. Otherwise name the read-only API path, such as `GET /repos/<owner>/<repo>/rulesets/<id>`. Do not paste the JSON.
+- Keep plain file:line in the requester's report and in its Mermaid labels. The requester has the checkout open; the link is for the author on GitHub. On another host, use its permalink to a commit.
 
 See the [payment example](report.md#example) for a summary with links.
 
@@ -109,7 +125,7 @@ See the [payment example](report.md#example) for a summary with links.
 4. Is anything left that only explains how the reviewer worked?
 5. Would the comment still make sense if it were read alone, out of order?
 6. Does each claim go only as far as what you verified?
-7. Does every file:line the author should open link to a pinned commit, and are the requester-only lines gone?
+7. Does every file:line the author should open link to a pinned commit, does each link show the intended lines at that SHA, and are the requester-only lines gone?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
@@ -151,12 +167,13 @@ See the [payment example](report.md#example) for a summary with links.
 
 發出去的 review 在 inline comment 上面要有一段總評，版面照 Greptile 這類 review bot 的總結。總評寫給作者和其他 reviewer 看，不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、工具相關的說明。還沒驗證的地方要留著，但寫成待確認事項（第 5 點），講清楚缺哪份證據，不要寫成「哪些沒查」的工作紀錄。
 
-1. 標題 `## Review 摘要`，一段講這個變更做了什麼，再一句講能不能直接合併。
+1. 標題 `## Review 摘要`，一段講這個變更做了什麼，再一句講能不能直接合併。PR 已經合併的話，改講合併後的程式碼處在什麼狀態。
 2. `**Confidence Score：N/5**`，下面每個問題一行。
-3. `### 主要變更檔案`：表格列出檔案，每個一句說明改了什麼，有問題就直接點出來。
-4. 一張 Mermaid 圖，畫出問題所在的流程或引用關係，圖上方用一句話說明實線和虛線的意思。
+3. `### 主要變更檔案`：表格列出檔案，每個檔案連到說明所講的那段行號，再用一句說明改了什麼，有問題就直接點出來。
+4. 一張 Mermaid 圖，畫出問題所在的流程或引用關係，圖上方用一句話說明實線和虛線的意思。這張圖一定要有，只有報告本身省略圖的時候才能省略，並寫上同一行說明。
 5. 不屬於任何一行的待確認事項，例如範圍或上線安排。
-6. 最後一行用小字：`<sub>看過 N 個檔案，M 則 inline comment</sub>`。
+6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。
+7. 最後一行用小字：`<sub>看過 N 個檔案，M 則 inline comment</sub>`。
 
 ```markdown
 ## Review 摘要
@@ -172,8 +189,8 @@ See the [payment example](report.md#example) for a summary with links.
 
 | 檔案 | 說明 |
 |------|------|
-| `export/job.py` | 加上重試，重試迴圈沒有上限 |
-| `export/config.py` | 設定搬到 `config.yaml` |
+| [`export/job.py`](https://github.com/…/export/job.py#L20-L34) | 加上重試，重試迴圈沒有上限 |
+| [`export/config.py`](https://github.com/…/export/config.py#L8-L15) | 設定搬到 `config.yaml` |
 
 ### 流程
 
@@ -183,16 +200,29 @@ See the [payment example](report.md#example) for a summary with links.
 
 舊的環境變數要不要再保留一個版本？
 
+改到的行連到 head `3f1c9a7`，其他檔案連到 base `9e8d7c6`。
+
 <sub>看過 4 個檔案，2 則 inline comment</sub>
 ```
 
 PR 裡的 Mermaid 圖：
 
-- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字。file:line 放在表格、條列和 inline comment，寫成 permalink。
+- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字，不寫 file:line。file:line 放在表格、條列和 inline comment，寫成 permalink。報告規定每個節點都要寫 file:line（見[圖的規則](report.md#圖)），只有這裡例外。
 - 連線的標籤寫作者看得懂的字，例如「缺證據」「引用已刪的條文」。報告裡的 `?` 是寫給自己的「還沒查證」，作者看不懂。
 - 交差前打開 PR 頁面，確認圖有完整顯示。
 
-建立 pending review 時就要帶總評。沒有總評的 pending review，GitHub 事後不能補，只能刪掉重建。
+### 用 pending review 發出
+
+使用者要你發草稿時，用 pending review 發。pending review 在送出前只有建立的人看得到。
+
+- 一次建立：`POST /repos/{owner}/{repo}/pulls/{number}/reviews`，同一個 request 帶 `body`（review 總評）、`commit_id`（審查的 head SHA）和 `comments`（inline comment），不帶 `event`。沒有 `event`，review 就會停在 `PENDING`。
+- GitHub 規定同一個人在同一個 PR 只能有一個 pending review。再建立一次會回 422「User can only have one pending review per pull request」。pending review 還在的時候，REST 的 `POST /repos/{owner}/{repo}/pulls/{number}/comments` 也會回 422，所以也不能用它把 comment 加進 pending review。
+- 要在 pending review 裡加 inline comment，用 GraphQL 的 `addPullRequestReviewThread`，帶上 review 的 node id 當 `pullRequestReviewId`。要改總評，用 REST 的 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`，或用 GraphQL 的 `updatePullRequestReview`。兩種做法改完 review 都還是 `PENDING`。
+- GitHub 網頁不會顯示 pending review 存好的總評。回覆裡也要印出總評，使用者才看得到會發出去的內容。
+- 使用者明確說要送出之前，停在 pending review。說要送出後，呼叫 `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events`，只帶 `event`，不帶 `body`。`event` 用 `COMMENT`，除非使用者明確說要核准（`APPROVE`）或要求修改（`REQUEST_CHANGES`）；只說「送出」不算。送出後再讀一次這個 review，確認 `state` 變了、`body` 不是空的。
+- 不要請使用者從 GitHub 的 **Finish your review** 面板送出。面板不會顯示存好的總評，在面板打的字會取代總評，空著直接送出會把總評清掉。inline comment 兩種情況都會保留。
+- 要捨棄自己建立的 pending review，呼叫 `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`，帶建立時拿到的 id。底下的 inline comment 會一起刪掉。
+- 不是你建立的 pending review 不要刪。使用者在這個 PR 已經有 pending review 時要講出來，因為它會擋住新的 pending review。
 
 ### 證據連結
 
@@ -205,9 +235,11 @@ https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 - 只有一行就寫 `#L<n>`。SHA 要寫完整 40 個字元，不要用短 SHA 或分支名稱。
 - 被刪掉的行連到 base SHA，那一行在那裡還找得到。這條優先於下一條，就算檔案是 PR 有改到的也一樣。
 - PR 有改到的檔案，其他行連到 PR head SHA。diff 以外的檔案，例如你查過的呼叫端，連到 base SHA；實際讀的是別的 commit，就連到那個 commit。
-- 在總評裡說一次每種連結指向哪個 commit，最多三種，例如 `改到的行連到 head 3f1c9a7，刪掉的行和其他檔案連到 base 9e8d7c6。`
+- 在總評裡（第 6 點）說一次每種連結指向哪個 commit，最多三種，例如 `改到的行連到 head 3f1c9a7，刪掉的行和其他檔案連到 base 9e8d7c6。`
 - 連結文字就用 file:line，例如 `[checkout.py:41](https://github.com/…/checkout.py#L41)`，讀起來跟報告一樣。
-- 給要求審查的人的報告和 Mermaid 標籤維持純文字 file:line。要求審查的人手上就有程式碼，連結是給在 GitHub 上看的作者用的。不是 GitHub 的平台，就用該平台固定到 commit 的連結。
+- 給草稿前每個連結都要檢查：檔案在那個 SHA 存在，行號也是你要指的那幾行，例如 `git show <sha>:<path> | sed -n '<start>,<end>p'`。連到錯的行，連結看起來一樣正常，卻比沒有連結更會誤導作者。
+- 證據是平台設定時，例如 ruleset、Actions 政策或 environment，讀者打得開設定頁就連到設定頁；打不開就寫出唯讀的 API 路徑，例如 `GET /repos/<owner>/<repo>/rulesets/<id>`。不要貼 JSON。
+- 給要求審查的人的報告和報告裡的 Mermaid 標籤維持純文字 file:line。要求審查的人手上就有程式碼，連結是給在 GitHub 上看的作者用的。不是 GitHub 的平台，就用該平台固定到 commit 的連結。
 
 有連結的總評範例見[金流案例](report.md#example)。
 
@@ -224,7 +256,7 @@ https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 4. 還有沒有只是在交代審查者怎麼做事的句子？
 5. 這則 comment 單獨拿出來看、不照順序看，還讀得懂嗎？
 6. 每個說法都只講到自己查證過的程度嗎？
-7. 作者要點開看的 file:line 都連到固定的 commit 了嗎？只有要求審查的人需要的內容都拿掉了嗎？
+7. 作者要點開看的 file:line 都連到固定的 commit 了嗎？每個連結在那個 SHA 都指到要指的行嗎？只有要求審查的人需要的內容都拿掉了嗎？
 
 ## 範例
 
