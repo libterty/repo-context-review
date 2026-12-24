@@ -23,13 +23,9 @@ impl<'s> super::Walker<'s> {
                     }
                 }
                 "scoped_use_list" => {
-                    let mut inner = prefix.clone();
-                    if let Some(path) = item.child_by_field_name("path") {
-                        match self.segments(path) {
-                            Some(parts) => inner.extend(parts),
-                            None => continue,
-                        }
-                    }
+                    let Some(inner) = self.scoped_prefix(&prefix, item) else {
+                        continue;
+                    };
                     if let Some(list) = item.child_by_field_name("list") {
                         pending.push((inner, list));
                     }
@@ -45,6 +41,16 @@ impl<'s> super::Walker<'s> {
                 _ => self.bind(&module, &prefix, item, None),
             }
         }
+    }
+
+    /// `prefix` followed by the path of the scoped use list `item`, or `None` when that
+    /// path cannot be read.
+    fn scoped_prefix(&self, prefix: &[&'s str], item: Node<'_>) -> Option<Vec<&'s str>> {
+        let mut inner = prefix.to_vec();
+        if let Some(path) = item.child_by_field_name("path") {
+            inner.extend(self.segments(path)?);
+        }
+        Some(inner)
     }
 
     /// Binds the last segment of `prefix` + `path`, or `alias`, to the resolved path.
