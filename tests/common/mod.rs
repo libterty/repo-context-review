@@ -1,5 +1,5 @@
 // Integration tests must spawn git and the built binary, which the crate bans in src/
-// outside git.rs. They also write fixture files.
+// outside git/command.rs. They also write fixture files.
 #![allow(clippy::disallowed_methods)]
 // Every test file uses a different subset of these helpers.
 #![allow(dead_code)]
