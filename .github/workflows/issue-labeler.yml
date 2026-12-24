@@ -1,0 +1,75 @@
+name: Issue labeler
+
+# Labels a new issue from the Conventional Commits prefix of its title, such as `fix:` or
+# `docs(skill):`, when the issue has no label yet. Issues opened with `gh issue create` skip the
+# issue forms, so they would otherwise get none.
+# It reads the title from the event payload only and never checks out or runs code.
+on:
+  issues:
+    types: [opened, edited]
+
+concurrency:
+  group: issue-labeler-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = context.payload.issue;
+            if (issue.labels.length > 0) {
+              core.info(`#${issue.number} already has labels; leaving them.`);
+              return;
+            }
+
+            // Scopes of docs changes that change how the agent behaves.
+            const behaviorDocs = new Set(['skill', 'references', 'report', 'security']);
+            const byType = {
+              feat: 'enhancement',
+              ci: 'enhancement',
+              build: 'enhancement',
+              fix: 'bug',
+              refactor: 'maintenance',
+              chore: 'maintenance',
+              perf: 'maintenance',
+              test: 'maintenance',
+              style: 'maintenance',
+            };
+
+            const match = /^([a-z]+)(?:\(([^)]*)\))?!?:/i.exec(issue.title.trim());
+            if (!match) {
+              core.info(`#${issue.number}: no Conventional Commits prefix; no label added.`);
+              return;
+            }
+            const type = match[1].toLowerCase();
+            const scope = (match[2] ?? '').toLowerCase();
+            const label = type === 'docs'
+              ? (behaviorDocs.has(scope) ? 'enhancement' : 'documentation')
+              : byType[type];
+            if (!label) {
+              core.info(`#${issue.number}: type "${type}" has no mapped label; no label added.`);
+              return;
+            }
+
+            // The payload can be stale: someone may have labeled the issue while this job waited.
+            const { owner, repo } = context.repo;
+            const { data: current } = await github.rest.issues.listLabelsOnIssue({
+              owner, repo, issue_number: issue.number,
+            });
+            if (current.length > 0) {
+              core.info(`#${issue.number} was labeled meanwhile; leaving it.`);
+              return;
+            }
+
+            await github.rest.issues.addLabels({
+              owner, repo, issue_number: issue.number, labels: [label],
+            });
+            core.info(`#${issue.number}: added "${label}".`);

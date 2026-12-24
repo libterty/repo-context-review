@@ -37,6 +37,10 @@ make check
 - 照 PR 範本填寫：改了什麼、怎麼驗證、勾選清單。
 - 不要把私有程式碼、真的 token 或內部路徑放進 issue、PR、測試資料，或你貼上的指令輸出。
 
+### Issue label
+
+沒有 label 的 issue 會依標題的 Conventional Commits 前綴自動加上 label：`feat`、`ci`、`build` 加 `enhancement`；`fix` 加 `bug`；`docs` 加 `documentation`，但 scope 是 `skill`、`references`、`report` 或 `security` 時加 `enhancement`，因為這些會改變 agent 的行為；`refactor`、`chore`、`perf`、`test`、`style` 加 `maintenance`。已經有 label 的 issue 不會動，所以手動標的 label 優先。
+
 ### PR 自動化
 
 - **每個 PR 都要連結 issue。** 在 PR 說明加上 `Closes #N`（或 `Fixes #N`、`Resolves #N`），`#N` 是這個 repo 的 issue。PR 說明裡沒有這一行，必要檢查 `linked-issue` 就會失敗；編輯 PR 說明會重跑檢查。PR 要開向 `main`。只在 PR 右側欄 Development 連結的 issue 不算，寫在程式碼或引用區塊裡的也不算。Dependabot 的 PR 不用連結。
