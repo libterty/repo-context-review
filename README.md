@@ -131,6 +131,19 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `diagram [FILE]` | Draw the Mermaid diagrams of a report as text in the terminal. See [Draw a diagram](#draw-a-diagram). |
 | `sync-profiles [DIR]` | Copy the private profiles in `references/projects/secrets/` of a repo-context-review checkout (default: the current Git root) into both user installs. See [Contributing](CONTRIBUTING.md#documentation). |
 
+### Agent commands
+
+Ask your agent for these, for example `/repo-context-review research https://github.com/owner/repo`. They are not binary subcommands: the agent runs them, and they are the only requests that change files. The binary stays network-free; `upgrade` and the read-only `gh` calls of `suggest-rules` and `research` are the only network use.
+
+| Command | Purpose |
+|---|---|
+| `upgrade [TAG] [--force]` | Install the latest release, or the tagged one. See **Upgrade** under [Install](#install). |
+| `sync-profiles [DIR]` | Run the `sync-profiles` subcommand above. |
+| `suggest-rules <repo-url> [count]` | Read the review comments on the 150 most recently opened merged PRs (or `count`), and draft a `pending` rule for each ask accepted in at least two PRs that no rule covers yet. Adds to an existing profile only, and writes only the rules you accept. |
+| `research <repo-url> [expose]` | Build a new profile from the repository's rule files, a map of a temporary clone and its review history. The profile is private (`references/projects/secrets/`) unless you pass `expose`, which needs a public repository. Writes only what you approve and never overwrites an existing profile. |
+
+The steps the agent follows are in [Maintain project profiles](references/profiles.md).
+
 ### Options
 
 | Option | Applies to | Behavior |
