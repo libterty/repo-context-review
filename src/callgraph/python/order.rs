@@ -1,6 +1,75 @@
-//! The order `ast` visits the parts of a parameter list in.
+//! The children `ast` visits, in its order, for the nodes where that is not simply every named
+//! child in source order, and the level each child of a statement sits at.
 
 use tree_sitter::Node;
+
+/// A call's function, then its arguments.
+pub(super) fn call_parts(call: Node<'_>) -> Vec<Node<'_>> {
+    [
+        call.child_by_field_name("function"),
+        call.child_by_field_name("arguments"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// A call's arguments in the order `ast.Call` visits them: positional ones and `*args` before
+/// keywords and `**kwargs`.
+pub(super) fn argument_parts(arguments: Vec<Node<'_>>) -> Vec<Node<'_>> {
+    let (keywords, positional): (Vec<_>, Vec<_>) = arguments
+        .into_iter()
+        .partition(|c| matches!(c.kind(), "keyword_argument" | "dictionary_splat"));
+    positional.into_iter().chain(keywords).collect()
+}
+
+/// A dict in the order `ast.Dict` visits it: all keys, then all values, where `**d` is a value.
+pub(super) fn dictionary_parts(items: Vec<Node<'_>>) -> Vec<Node<'_>> {
+    let keys = items
+        .iter()
+        .filter(|c| c.kind() == "pair")
+        .filter_map(|c| c.child_by_field_name("key"));
+    let values = items.iter().filter_map(|c| match c.kind() {
+        "pair" => c.child_by_field_name("value"),
+        _ => Some(*c),
+    });
+    keys.chain(values).collect()
+}
+
+/// `body if test else orelse` in the order `ast.IfExp` visits it: test, body, orelse.
+pub(super) fn conditional_parts(parts: Vec<Node<'_>>) -> Vec<Node<'_>> {
+    match parts.as_slice() {
+        [body, test, orelse] => vec![*test, *body, *orelse],
+        _ => parts,
+    }
+}
+
+/// The children of a `kind` node at `level`, each with the level an `ast` statement in it would
+/// have: the module's statements, a block and an `except` are one deeper, each `elif` one deeper
+/// than the one before it, and `else` at the last `elif`'s level.
+pub(super) fn child_levels<'t>(
+    kind: &str,
+    children: Vec<Node<'t>>,
+    level: usize,
+) -> Vec<(Node<'t>, usize)> {
+    let mut elifs = 0;
+    children
+        .into_iter()
+        .map(|child| {
+            let below = match (kind, child.kind()) {
+                ("module", _) | (_, "block") => level + 1,
+                ("if_statement", "elif_clause") => {
+                    elifs += 1;
+                    level + elifs
+                }
+                ("if_statement", "else_clause") => level + elifs,
+                (_, "except_clause" | "except_group_clause") => level + 1,
+                _ => level,
+            };
+            (child, below)
+        })
+        .collect()
+}
 
 /// The pieces of a parameter list that `ast.arguments` visits, in its order: annotations of
 /// positional parameters, of `*args`, of keyword-only parameters, then the defaults of
@@ -17,20 +86,15 @@ pub(super) fn parameter_parts(parameters: Vec<Node<'_>>) -> Vec<Node<'_>> {
         } else {
             &mut positional
         };
-        match parameter.kind() {
-            "keyword_separator" | "list_splat_pattern" => after_star = true,
-            "typed_parameter" => {
-                let kind = parameter.named_child(0).map(|n| n.kind());
-                match (kind, annotation) {
-                    (Some("list_splat_pattern"), found) => {
-                        after_star = true;
-                        vararg.extend(found);
-                    }
-                    (Some("dictionary_splat_pattern"), found) => kwarg.extend(found),
-                    (_, found) => annotations.extend(found),
-                }
+        match (parameter.kind(), typed_splat(parameter)) {
+            ("keyword_separator" | "list_splat_pattern", _) => after_star = true,
+            ("typed_parameter", Some("list_splat_pattern")) => {
+                after_star = true;
+                vararg.extend(annotation);
             }
-            "default_parameter" | "typed_default_parameter" => {
+            ("typed_parameter", Some("dictionary_splat_pattern")) => kwarg.extend(annotation),
+            ("typed_parameter", _) => annotations.extend(annotation),
+            ("default_parameter" | "typed_default_parameter", _) => {
                 annotations.extend(annotation);
                 if after_star {
                     keyword_defaults.extend(default);
@@ -50,6 +114,12 @@ pub(super) fn parameter_parts(parameters: Vec<Node<'_>>) -> Vec<Node<'_>> {
         defaults,
     ]
     .concat()
+}
+
+/// The first part of a parameter: `list_splat_pattern` for `*args: T`,
+/// `dictionary_splat_pattern` for `**kwargs: T`.
+fn typed_splat<'t>(parameter: Node<'t>) -> Option<&'t str> {
+    parameter.named_child(0).map(|n| n.kind())
 }
 
 #[cfg(test)]
