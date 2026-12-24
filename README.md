@@ -6,6 +6,35 @@ Trace a change from the diff to the code that depends on it. This skill helps Cl
 
 A one-line change can turn `200` cents into `2.0` while the checkout still sends the result as `amount_cents`. The reviewer follows that value through an import alias, checks the payment contract, and explains why an empty-cart test still passes. [See the worked example](docs/guides/review-workflow.md#the-payment-example).
 
+![A review of PR #183 on GitHub: the PR summary, its Merge Risk section rated Low on all three dimensions, the code review with zero findings and Confidence Score 4/5, the rendered Mermaid diagram, and the passing checks.](docs/assets/demo-pr-review.gif)
+
+A real review of this repository's [PR #183](https://github.com/libterty/repo-context-review/pull/183), as posted: the [PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) and the [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627).
+
+The same run in the terminal, cut from about 10 minutes to 55 seconds: the command, `check-draft` on both drafts, the drafts with their diagram, and the submit, including one retried network timeout.
+
+https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
+
+## How to use
+
+1. Install a release. See [Install](#install).
+2. In a clone of the project, ask Claude Code for `/repo-context-review review <PR URL>`, or Codex for `$repo-context-review review <PR URL>`.
+3. Read the report, then the two drafts. The code review goes on the PR as a pending review that only you can see. Say "submit" to post the PR summary and submit the review, or "don't post" to keep both in the reply. See [Try it](#try-it-in-an-existing-project).
+
+## Why this repo
+
+- **Local and read-only by default.** The binary runs on your machine and never uses the network. There is no upload or indexing service. The agent reads the code it needs and sends that only to its configured model. [Limits and data handling](#limits-and-data-handling), [SKILL.md](SKILL.md)
+- **Traces the change, not just the diff.** It follows callers up to two hops, reads the project's rule files at the merge base and never at the PR head, and with `--plan advanced` lists earlier reverts of the changed paths. [Limits and data handling](#limits-and-data-handling), [Identify the component](SKILL.md#identify-the-component-and-its-controls), [Options](#options)
+- **Drafts are checked before they are posted.** `check-draft` fails a PR summary or code review that does not match the posted format. [Check a draft before posting](#check-a-draft-before-posting)
+- **Nothing is public until you say submit.** The code review waits on the PR as a pending review, and the PR summary stays in the reply. [Post as a pending review](references/writing.md#post-as-a-pending-review)
+
+## What you get
+
+- **PR summary**, a PR comment: what the change does, its type and review time, Merge Risk rated on blast radius, behavioral complexity and potential damage with linked evidence, and the changed files by kind.
+- **Code review**, a pending review: the finding counts by severity, each finding with its file:line, what goes wrong and a `Fix prompt` to paste into your coding agent, one short inline comment per finding, a Confidence Score with its reason, and a Mermaid diagram of the verified path.
+- **Report**, in your reply: the evidence, the `P0`/`P1`/`P2` labels and what is still unverified.
+
+PR #183 is a move-only refactor, so its [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627) has zero findings and a score of 4/5, and its [PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) rates Merge Risk Low on all three dimensions. See the [writing guide](references/writing.md#posted-review) for every section.
+
 ## Install
 
 Requires Git 2.30+. No Python, indexing service, or Greptile account required.

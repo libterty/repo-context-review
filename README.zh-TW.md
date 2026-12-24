@@ -6,6 +6,35 @@
 
 例如，一行換算把 `200` 分改成 `2.0`，結帳端卻仍把結果當成 `amount_cents` 送給金流。這套 Skill 會沿著匯入別名追到結帳端，核對金流契約，再說明為什麼只測空購物車抓不到問題。[查看完整案例](docs/guides/review-workflow.zh-TW.md#實測一行改動如何影響金流)
 
+![GitHub 上 PR #183 的審查結果：PR summary、三個面向都是 Low 的 Merge Risk、沒有 finding 且 Confidence Score 4/5 的 code review、畫出來的 Mermaid 圖，以及通過的檢查。](docs/assets/demo-pr-review.gif)
+
+這是本 repo [PR #183](https://github.com/libterty/repo-context-review/pull/183) 的真實審查，發出後的樣子：[PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) 和 [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627)。
+
+同一次審查在終端機裡的過程，從大約 10 分鐘剪成 55 秒：輸入指令、兩份草稿跑 `check-draft`、草稿和圖，以及送出（中間遇到一次網路 timeout 後重試）。
+
+https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
+
+## 怎麼用
+
+1. 安裝 release，見[安裝](#安裝)。
+2. 在專案的 clone 裡，對 Claude Code 輸入 `/repo-context-review review <PR 網址>`，Codex 則用 `$repo-context-review review <PR 網址>`。
+3. 先看報告，再看兩份草稿。code review 會以 pending review 放在 PR 上，只有你看得到。說「送出」就會發出 PR summary 並送出 review；說「不要發」，兩份都只留在回覆裡。見[在既有專案裡使用](#在既有專案裡使用)。
+
+## 為什麼用這個 repo
+
+- **在本機執行，預設唯讀。** binary 在你的電腦上執行，從不連網，也沒有上傳或索引服務。Agent 只讀需要的程式碼，並只送給它設定的模型。[限制與資料處理](#限制與資料處理)、[SKILL.md](SKILL.md)
+- **追的是變更的影響，不只是 diff。** 呼叫端最多追兩層，專案規則檔從 merge base 讀、不讀 PR head 的版本，加上 `--plan advanced` 還會列出同一批路徑以前的 revert。[限制與資料處理](#限制與資料處理)、[辨識模組與資安控制措施](SKILL.md#辨識模組與資安控制措施)、[參數](#參數)
+- **草稿發出前先檢查。** PR summary 或 code review 不符合發文格式時，`check-draft` 會擋下。[發出前檢查草稿](#發出前檢查草稿)
+- **你說送出之前，什麼都不公開。** code review 以 pending review 留在 PR 上，PR summary 留在回覆裡。[用 pending review 發出](references/writing.md#用-pending-review-發出)
+
+## 會拿到什麼
+
+- **PR summary**，一則 PR comment：這次變更做了什麼、變更種類和審查時間、從 Blast radius、Behavioral complexity、Potential damage 三個面向評估的 Merge Risk（附證據連結），以及依種類分組的變更檔案。
+- **Code review**，一份 pending review：各嚴重度的 finding 數量；每個 finding 附 file:line、會出什麼問題，和可以貼給自己 coding agent 的 `Fix prompt`；每個 finding 一則短 inline comment；Confidence Score 和理由；以及畫出已查證路徑的 Mermaid 圖。
+- **報告**，留在回覆裡：證據、`P0`/`P1`/`P2` 標籤，以及還沒查證的地方。
+
+PR #183 只搬移程式碼，所以它的 [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627) 沒有 finding、分數 4/5，[PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) 的 Merge Risk 三個面向都是 Low。各區塊的寫法見[寫作指引](references/writing.md#發到-pr-上的內容)。
+
 ## 安裝
 
 需要 Git 2.30 以上。無須安裝 Python、架設索引服務或申請 Greptile 帳號。
