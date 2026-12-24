@@ -89,7 +89,7 @@ Only for `review`. `map` and `trace` have no merge decision: mark the unverified
 
 | Score | Meaning | Action |
 |---|---|---|
-| 5 | No confirmed finding and the main paths were traced | Can merge |
+| 5 | No confirmed finding, the main paths were traced and the merge checks passed | Can merge |
 | 4 | Only `P2`, or a few consumers left unverified | Merge after small fixes |
 | 3 | At least one `P1` | Address the findings first |
 | 2 | Several `P1`, or a `P1` in a High impact area | Rework part of the change |
@@ -103,7 +103,13 @@ Take the lowest row that applies. Then cap the score at 4 when the evidence has 
 - A consumer, ticket or security report you needed could not be read.
 - The review ran without the binary because the PR head commit was not in the local clone and was not fetched (see the snapshot rules in [SKILL.md](../SKILL.md)). There is no JSON to check coverage against.
 
-The reason names the main driver, for example `3/5: one P1 at the payment boundary; reports/ not traced`.
+A 5 also needs the merge checks below to pass. They can only lower the score: a check that fails, or that you could not read, caps the score at 4, and a passed check never raises a lower score.
+
+- **Base unchanged.** In the JSON, `old` is the merge base and `base_tip` is the commit of the base ref. When they differ, run `git diff --name-only <old> <base_tip>`. The check passes when none of those paths is a changed file of the review. A review without `--base` has no base ref, so this check does not apply.
+- **CI passed.** Read the checks on the reviewed head commit, not on the PR's current head: `gh api --paginate "repos/<owner>/<repo>/commits/<head-sha>/check-runs"` and `gh api "repos/<owner>/<repo>/commits/<head-sha>/status"`. The check passes when at least one check exists, every check run ended `success`, `neutral` or `skipped`, and the combined status is `success` or has a `total_count` of 0. A pending or failed check, no checks at all, or a call that fails counts as not passed. A review of uncommitted changes (`snapshot` is `WORKTREE` or `INDEX`) has no commit to check, so this check does not apply.
+- **Governance files read.** When the change touches a [governance file](../SKILL.md#suggest-a-deeper-review), such as a CI workflow, `CODEOWNERS`, an agent rule file or a prompt, every changed line in it was read. A skipped file or a patch GitHub left out fails the check.
+
+The reason names the main driver, for example `3/5: one P1 at the payment boundary; reports/ not traced`. When a merge check capped the score, name that check, for example `4/5: no confirmed finding; CI on the reviewed commit has not passed`.
 
 ## Example
 
@@ -407,7 +413,7 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 
 | 分數 | 意思 | 建議動作 |
 |---|---|---|
-| 5 | 沒有確認的 finding，主要路徑都追到了 | 可以合 |
+| 5 | 沒有確認的 finding，主要路徑都追到了，合併前檢查也都通過 | 可以合 |
 | 4 | 只有 `P2`，或有少數使用端沒查證 | 小修後合 |
 | 3 | 有 `P1` | 先處理 finding |
 | 2 | 有多個 `P1`，或 `P1` 落在 High impact 區域 | 重做部分實作 |
@@ -421,7 +427,13 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 - 需要的使用端、ticket 或資安報告讀不到。
 - PR 的 head commit 不在本機、也沒有 fetch，所以這次沒有跑 binary（見 [SKILL.md](../SKILL.md) 固定比較範圍的規則），沒有 JSON 可以核對覆蓋範圍。
 
-理由寫主要原因，例如 `3/5：金流邊界有一個 P1；reports/ 沒追`。
+要給 5，還要通過下面的合併前檢查。這些檢查只會降分：沒通過或讀不到結果，分數最多給 4；通過也不會把較低的分數拉高。
+
+- **Base 沒改到同一批檔案。** JSON 裡的 `old` 是共同祖先，`base_tip` 是 base ref 的 commit。兩者不同時，跑 `git diff --name-only <old> <base_tip>`，這些路徑都不是這次審查的變更檔案才算通過。沒有用 `--base` 的審查沒有 base ref，不適用這項。
+- **CI 通過。** 讀審查的那個 head commit 的檢查結果，不是 PR 目前的 head：`gh api --paginate "repos/<owner>/<repo>/commits/<head-sha>/check-runs"` 和 `gh api "repos/<owner>/<repo>/commits/<head-sha>/status"`。至少有一項檢查、每個 check run 的結果都是 `success`、`neutral` 或 `skipped`，而且 combined status 是 `success` 或 `total_count` 為 0，才算通過。還在跑、失敗、完全沒有檢查，或是呼叫失敗，都算沒通過。審查的是還沒 commit 的變更（`snapshot` 是 `WORKTREE` 或 `INDEX`）時，沒有 commit 可以查，不適用這項。
+- **治理檔案每行都讀過。** 變更碰到[治理檔案](../SKILL.md#建議更深入的審查)，例如 CI workflow、`CODEOWNERS`、agent 規則檔或 prompt 時，裡面每一行變更都要讀過。檔案被略過，或 GitHub 沒給 patch，就算沒通過。
+
+理由寫主要原因，例如 `3/5：金流邊界有一個 P1；reports/ 沒追`。分數是被合併前檢查壓到 4 的，要寫出是哪一項，例如 `4/5：沒有確認的 finding；審查的 commit 上 CI 還沒通過`。
 
 ## 範例
 
@@ -432,4 +444,4 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 - [Greptile: Anatomy of a Review](https://www.greptile.com/docs/code-review/first-pr-review) — the score, diagram types and P0–P2 labels this format adapts / 本格式參考的分數、圖的種類與 P0–P2 分級
 - [GitHub: Creating diagrams](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) — Mermaid on GitHub / GitHub 上的 Mermaid
 
-The impact levels and the coverage cap are this project's own rules. 影響分級和覆蓋率上限是本專案自己定的規則。
+The impact levels, the coverage cap and the merge checks are this project's own rules. 影響分級、覆蓋率上限和合併前檢查是本專案自己定的規則。
