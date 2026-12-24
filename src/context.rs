@@ -633,4 +633,82 @@ mod tests {
         let (hints, _) = json_hints(r#"{"dependencies":{"pg":"1","pg":"2"}}"#);
         assert_eq!(hints.len(), 1);
     }
+
+    fn hint(line: usize) -> Hint {
+        Hint {
+            kind: "framework",
+            name: "Flask",
+            evidence: "flask",
+            line: Some(line),
+        }
+    }
+
+    /// `(path, line)` of every signal, in output order.
+    fn added(changed: &[&str], adds: &[(&str, usize)]) -> Vec<(String, Option<usize>)> {
+        let focus = Focus::default();
+        let changed: Vec<RepoPath> = changed
+            .iter()
+            .map(|path| RepoPath::from_bytes(path.as_bytes()))
+            .collect();
+        let ranker = Ranker::new(&focus, &changed);
+        let mut signals = Signals {
+            ranker: &ranker,
+            items: Vec::new(),
+            index: HashMap::new(),
+        };
+        for (path, line) in adds {
+            signals.add(&hint(*line), &RepoPath::from_bytes(path.as_bytes()));
+        }
+        signals
+            .items
+            .iter()
+            .map(|signal| (signal.path.display().into_owned(), signal.line))
+            .collect()
+    }
+
+    #[test]
+    fn a_better_ranked_manifest_in_the_same_directory_replaces_the_first() {
+        // The changed manifest ranks first, so it wins although it is seen second.
+        let kept = added(
+            &["svc/requirements.txt"],
+            &[("svc/pyproject.toml", 1), ("svc/requirements.txt", 2)],
+        );
+        assert_eq!(kept, [("svc/requirements.txt".to_owned(), Some(2))]);
+        // A worse-ranked manifest seen second does not replace it.
+        let kept = added(
+            &["svc/requirements.txt"],
+            &[("svc/requirements.txt", 1), ("svc/pyproject.toml", 2)],
+        );
+        assert_eq!(kept, [("svc/requirements.txt".to_owned(), Some(1))]);
+    }
+
+    #[test]
+    fn the_path_breaks_a_tie_and_the_first_seen_wins_an_exact_tie() {
+        // Neither file is changed, so the rank comes down to the path.
+        let kept = added(&[], &[("svc/setup.py", 1), ("svc/pyproject.toml", 2)]);
+        assert_eq!(kept, [("svc/pyproject.toml".to_owned(), Some(2))]);
+        // The same path twice ranks the same: the first one stays.
+        let kept = added(&[], &[("svc/pyproject.toml", 1), ("svc/pyproject.toml", 2)]);
+        assert_eq!(kept, [("svc/pyproject.toml".to_owned(), Some(1))]);
+    }
+
+    #[test]
+    fn each_directory_keeps_its_own_signal_in_first_seen_order() {
+        let kept = added(
+            &[],
+            &[
+                ("web/pyproject.toml", 1),
+                ("api/pyproject.toml", 2),
+                ("pyproject.toml", 3),
+            ],
+        );
+        assert_eq!(
+            kept,
+            [
+                ("web/pyproject.toml".to_owned(), Some(1)),
+                ("api/pyproject.toml".to_owned(), Some(2)),
+                ("pyproject.toml".to_owned(), Some(3)),
+            ]
+        );
+    }
 }
