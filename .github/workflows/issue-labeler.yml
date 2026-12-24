@@ -59,10 +59,17 @@ jobs:
               return;
             }
 
+            // The payload can be stale: someone may have labeled the issue while this job waited.
+            const { owner, repo } = context.repo;
+            const { data: current } = await github.rest.issues.listLabelsOnIssue({
+              owner, repo, issue_number: issue.number,
+            });
+            if (current.length > 0) {
+              core.info(`#${issue.number} was labeled meanwhile; leaving it.`);
+              return;
+            }
+
             await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issue.number,
-              labels: [label],
+              owner, repo, issue_number: issue.number, labels: [label],
             });
             core.info(`#${issue.number}: added "${label}".`);
