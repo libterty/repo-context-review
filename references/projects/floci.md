@@ -141,7 +141,7 @@ The maintainer closed three PRs over these rules (#11194, #11214, #11245).
 - **S5** Behaviour documented by AWS comes in through a vendored page, as `fetch_bedrock_runtime_required_actions.py` does (#10547), not as a branch in code. ([#11245](https://github.com/floci-io/floci/pull/11245))
   `severity: High` `source: review`
 - **S6** An IAM-related PR names the vendored source, or the type eligible for `MEASURED`, that it relies on. If there is none, ask in an issue before writing code. ([#11194](https://github.com/floci-io/floci/pull/11194), [#11214](https://github.com/floci-io/floci/pull/11214), [#11245](https://github.com/floci-io/floci/pull/11245))
-  `severity: High` `source: review`
+  `source: review`
 - **S7** For general (non-IAM) API validation, measured cross-field rules may live in service code, pinned by tests. Model constraints (length, pattern, enum, count) are generated from botocore, and their messages always come from `core.common.SmithyValidationErrors` (`lengthOutOfRange`, `pattern`, `validationException`), never from a hand-built Smithy string. ([#11278](https://github.com/floci-io/floci/pull/11278))
 - **S8** Duplicate 400 `ValidationException` helpers in one package (`invalid(String)`, `InvokeModelBodies.invalid`, the one inside `BedrockTokenCounter`) become one package-level helper. ([#11278](https://github.com/floci-io/floci/pull/11278))
 - **S9** Use the existing shared converter. Booleans go through `JsonBooleanCoercion.named` (SES v2 and KMS already use it); store what Bedrock would store and keep the request as sent. ([#11148](https://github.com/floci-io/floci/pull/11148), [#11155](https://github.com/floci-io/floci/pull/11155))
@@ -324,7 +324,7 @@ maintainer 因為這幾條關掉了三個 PR（#11194、#11214、#11245）。
 - **S5** AWS 文件寫的行為要走 vendored 頁面，照 `fetch_bedrock_runtime_required_actions.py` 的做法（#10547），不寫成程式裡的分支。（[#11245](https://github.com/floci-io/floci/pull/11245)）
   `severity: High` `source: review`
 - **S6** IAM 相關的 PR 要寫出依據的是哪個 vendored 來源，或哪個可以用 `MEASURED` 的 type。找不到就先在 issue 問，不要先寫 code。（[#11194](https://github.com/floci-io/floci/pull/11194)、[#11214](https://github.com/floci-io/floci/pull/11214)、[#11245](https://github.com/floci-io/floci/pull/11245)）
-  `severity: High` `source: review`
+  `source: review`
 - **S7** 一般 API 驗證（非 IAM）可以把量測到的跨欄位規則寫在 service code，用測試固定。model 的限制（長度、pattern、enum、數量）要從 botocore 產生，錯誤訊息一律透過 `core.common.SmithyValidationErrors`（`lengthOutOfRange`、`pattern`、`validationException`）產生，不自己組 Smithy 的訊息字串。（[#11278](https://github.com/floci-io/floci/pull/11278)）
 - **S8** 同一個 package 裡重複的 400 `ValidationException` 小工具（`invalid(String)`、`InvokeModelBodies.invalid`、`BedrockTokenCounter` 內建的那個）收成一個 package 層級的 helper。（[#11278](https://github.com/floci-io/floci/pull/11278)）
 - **S9** 已經有共用的轉換工具就用它。布林值讀 `JsonBooleanCoercion.named`（SES v2、KMS 已經在用），存的是 Bedrock 會存的值，request 保留原樣。（[#11148](https://github.com/floci-io/floci/pull/11148)、[#11155](https://github.com/floci-io/floci/pull/11155)）

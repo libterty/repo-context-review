@@ -83,7 +83,7 @@ The rule's links stay the evidence; `source` only names their kind. It does not 
 
 **Unknown keys and invalid values**
 
-A badge with an unknown key, a value not listed above, a malformed `paths` pattern or a repeated key is ignored, and that field takes its default. The rule's valid fields still count. A typo therefore never hides a rule: with a broken `status` or `paths`, the rule is active and covers the whole repository. Say in the report which rule and field you ignored and why.
+A badge with an unknown key, a value not listed above, a malformed `paths` pattern or a repeated key is ignored, and that field takes its default. The rule's valid fields still count. A typo in `severity`, `paths` or `source` therefore never hides a rule: with a broken `paths`, the rule covers the whole repository. `status` is the exception. Its only non-default values, `pending` and `retired`, both mean "do not apply", so an invalid or repeated `status` most likely meant one of them: do not apply the rule. Say in the report which rule and field you ignored and why. `tests/profile_rules.rs` checks the public profiles only; a private profile is checked only when the agent reads it, through this report line.
 
 **How to apply profile rules**
 
@@ -177,7 +177,7 @@ C5 沒有欄位行，所以是 `Medium`、適用整個 repo、`active`，來源�
 
 **不認得的 key 和不合法的值**
 
-標籤的 key 不認得、值不在上表、`paths` pattern 寫錯，或同一個 key 出現兩次，就忽略那個標籤，該欄位改用預設值；同一條規則其他合法的欄位照常有效。所以打錯字不會讓規則消失：`status` 或 `paths` 寫錯時，規則照樣是 active，適用整個 repo。在報告裡寫出忽略了哪條規則的哪個欄位、原因是什麼。
+標籤的 key 不認得、值不在上表、`paths` pattern 寫錯，或同一個 key 出現兩次，就忽略那個標籤，該欄位改用預設值；同一條規則其他合法的欄位照常有效。所以 `severity`、`paths` 或 `source` 打錯字不會讓規則消失：`paths` 寫錯時，規則適用整個 repo。`status` 是例外：它的非預設值只有 `pending` 和 `retired`，兩個都表示「不套用」，所以 `status` 寫錯或重複時，作者多半是想寫其中一個，這條規則就不套用。在報告裡寫出忽略了哪條規則的哪個欄位、原因是什麼。`tests/profile_rules.rs` 只檢查公開的設定檔；私有設定檔只有在 agent 讀到時，才會透過報告裡的這一行發現問題。
 
 **怎麼套用設定檔規則**
 
