@@ -19,6 +19,7 @@ use crate::git::{Edits, Git, Revert, Span};
 use crate::install;
 use crate::output::{self, Counter, Hit, Hunks, Report, Shown, TicketsReport};
 use crate::paths::{self, RepoPath};
+use crate::profile_rules;
 use crate::profiles;
 use crate::rules::{self, Focus};
 use crate::security;
@@ -223,6 +224,13 @@ fn build_report(git: &Git, inspect: &Inspect) -> Result<Report, Failure> {
         &focus,
         inspect.limit,
     )?);
+    if review {
+        report.profile_rules = Some(profile_rules::profile_rules(
+            git,
+            inspect.profile.as_deref(),
+            &changed,
+        )?);
+    }
     if !changed.is_empty() {
         report.security_review = Some(security::security_review(&changed, inspect.limit));
     }

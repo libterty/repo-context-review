@@ -140,6 +140,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `--limit N` | `map`, `trace`, `review` | Show up to N items in most lists. Default 24, range 1–200. The changed-file list has a minimum cap of 50. This does not increase the scan budget. |
 | `--plan LEVEL` | `map`, `trace`, `review` | `basic` (default) or `advanced`. `basic` prints the same output as no flag. `advanced` adds `"plan": "advanced"` and, for `review`, `prior_reverts_for_changed_paths` from local `git log`; later releases add more local-only checks to it. |
 | `--ticket URL` | `review` | Add a ticket the change must follow. Repeat for each URL, up to 10. Only `http` and `https` URLs without credentials are accepted. The agent reads it in a browser. The CLI does not fetch it. |
+| `--profile PATH` | `review` | Read this one profile file and list its rules that cover the change, instead of finding profiles whose `repository:` line matches a Git remote. The path is relative to the current directory. |
 | `--base REF` | `review` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. |
 | `--head REF` | `map`, `trace`, `review --base` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. |
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |

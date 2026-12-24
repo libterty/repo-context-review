@@ -11,7 +11,7 @@ use common::Fixture;
 use serde_json::{Map, Value};
 
 /// Top-level keys that are part of the contract.
-const CONTRACT_KEYS: [&str; 26] = [
+const CONTRACT_KEYS: [&str; 27] = [
     "snapshot",
     "head",
     "old",
@@ -21,6 +21,7 @@ const CONTRACT_KEYS: [&str; 26] = [
     "changed",
     "tickets",
     "project_context",
+    "profile_rules",
     "security_review",
     "documents",
     "entry_candidates",
@@ -98,7 +99,7 @@ const REVERT_WORDS: [&str; 5] = [
 /// The languages `parse_errors` may name, written `parse_errors.<language>` in the docs.
 const PARSE_ERROR_LANGUAGES: [&str; 5] = ["python", "typescript", "javascript", "go", "rust"];
 
-const FLAGS: [&str; 10] = [
+const FLAGS: [&str; 11] = [
     "--base",
     "--staged",
     "--worktree",
@@ -109,6 +110,7 @@ const FLAGS: [&str; 10] = [
     "--limit",
     "--plan",
     "--ascii",
+    "--profile",
 ];
 
 fn set(items: &[&str]) -> BTreeSet<String> {
@@ -201,6 +203,60 @@ fn hunks(value: &Value) {
                 assert_eq!(range.len(), 2, "{name}: {range:?}");
                 assert!(range.iter().all(is_int), "{name}: {range:?}");
             }
+        }
+    }
+}
+
+fn one_of(value: &Value, allowed: &[&str]) -> bool {
+    value.as_str().is_some_and(|text| allowed.contains(&text))
+}
+
+/// `profile_rules`: where the profiles came from, the checkout's remotes, the matching profiles
+/// with their rule IDs, and how many profiles could not be read.
+fn profile_rules(value: &Value) {
+    let object = value.as_object().expect("profile_rules is an object");
+    assert_eq!(
+        keys_of(object),
+        set(&["source", "repositories", "profiles", "unread"])
+    );
+    assert!(
+        one_of(&object["source"], &["installed", "embedded", "given"]),
+        "{value}"
+    );
+    let remotes = array(&object["repositories"], "repositories");
+    assert!(remotes.iter().all(Value::is_string));
+    assert!(is_int(&object["unread"]));
+    for profile in array(&object["profiles"], "profiles") {
+        let profile = profile.as_object().expect("profile");
+        assert_eq!(
+            keys_of(profile),
+            set(&[
+                "profile",
+                "repository",
+                "rules",
+                "applicable",
+                "not_active",
+                "invalid_fields"
+            ])
+        );
+        assert!(profile["profile"].is_string() && is_int(&profile["rules"]));
+        assert!(profile["repository"].is_string() || profile["repository"].is_null());
+        let applicable = array(&profile["applicable"], "applicable");
+        assert!(applicable.iter().all(Value::is_string));
+        for skipped in array(&profile["not_active"], "not_active") {
+            let skipped = skipped.as_object().expect("not_active item");
+            assert_eq!(keys_of(skipped), set(&["id", "status"]));
+            assert!(one_of(
+                &skipped["status"],
+                &["pending", "retired", "invalid"]
+            ));
+        }
+        for field in array(&profile["invalid_fields"], "invalid_fields") {
+            let field = field.as_object().expect("invalid_fields item");
+            assert_eq!(keys_of(field), set(&["id", "key", "reason"]));
+            assert!(field["key"].is_string() || field["key"].is_null());
+            let reasons = ["malformed", "unknown_key", "repeated", "invalid_value"];
+            assert!(one_of(&field["reason"], &reasons), "{field:?}");
         }
     }
 }
@@ -336,6 +392,9 @@ fn check(report: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
         );
         counters.extend(seen);
     }
+    if let Some(rules) = object.get("profile_rules") {
+        profile_rules(rules);
+    }
     if let Some(review) = object.get("security_review") {
         let review = review.as_object().expect("security_review");
         assert_eq!(
@@ -434,6 +493,7 @@ fn map_and_trace_follow_the_contract() {
         &[
             "old",
             "changed",
+            "profile_rules",
             "tickets",
             "security_review",
             "hunks_old_new",
@@ -500,6 +560,7 @@ fn review_base_follows_the_contract() {
         &[
             "old",
             "changed",
+            "profile_rules",
             "security_review",
             "hunks_old_new",
             "before_scan",
@@ -796,6 +857,9 @@ fn the_documented_limits_match_the_code() {
     assert_eq!(tickets::MAX_LENGTH, 2048);
     assert_eq!(repo_context_review::cli::TERM_LENGTH, 200);
     assert_eq!(repo_context_review::git::REVERT_SCAN, 1000);
+    use repo_context_review::profile_rules::discover;
+    assert_eq!(discover::MAX_PROFILES, 100);
+    assert_eq!(discover::MAX_BYTES, 512 * 1024);
     use repo_context_review::diagram as d;
     assert_eq!(d::MAX_INPUT, 64 * 1024);
     assert_eq!(

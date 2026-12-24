@@ -1,0 +1,215 @@
+//! `profile_rules` in the review JSON: which rules of the matching profiles cover the change.
+//! A profile matches when one of its `repository:` badges equals one of the checkout's remotes
+//! (see `remote`), or when it was named with `--profile`. Only rule IDs are written, never rule
+//! text, and the paths of profiles that did not match are never written.
+
+pub mod discover;
+pub mod glob;
+pub mod parse;
+pub mod remote;
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::git::Git;
+use crate::paths::RepoPath;
+use parse::{InvalidField, Profile, Rule, Status};
+
+#[derive(Debug, Serialize)]
+pub struct ProfileRules {
+    /// `installed`, `embedded` or `given`.
+    pub source: &'static str,
+    /// The checkout's remotes in their comparable form, sorted, without repeats.
+    pub repositories: Vec<String>,
+    /// The matching profiles; empty when none matched.
+    pub profiles: Vec<ProfileEntry>,
+    /// Profiles that could not be read; their paths are not written.
+    pub unread: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProfileEntry {
+    pub profile: String,
+    /// The declared repository that matched a remote; `None` only for `--profile`.
+    pub repository: Option<String>,
+    /// Distinct rule IDs in the profile.
+    pub rules: usize,
+    /// Active rules that cover at least one changed path, in profile order.
+    pub applicable: Vec<String>,
+    /// Rules not applied because of their status.
+    pub not_active: Vec<NotActive>,
+    pub invalid_fields: Vec<InvalidField>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct NotActive {
+    pub id: String,
+    /// `pending`, `retired` or `invalid`.
+    pub status: &'static str,
+}
+
+/// The `profile_rules` value for a review of `changed` in the checkout of `git`.
+pub fn profile_rules(
+    git: &Git,
+    given: Option<&Path>,
+    changed: &[RepoPath],
+) -> Result<ProfileRules, String> {
+    let mut repositories: Vec<String> = git
+        .remote_urls()?
+        .iter()
+        .filter_map(|url| remote::from_url(url))
+        .collect();
+    repositories.sort();
+    repositories.dedup();
+    let (source, loaded, unread, require_match) = match given {
+        Some(path) => ("given", vec![discover::given(path)?], 0, false),
+        None => {
+            let found = discover::discover();
+            (found.source, found.profiles, found.unread, true)
+        }
+    };
+    let profiles = loaded
+        .iter()
+        .filter_map(|profile| {
+            let parsed = parse::parse(&profile.text);
+            let repository = matched(&parsed, &repositories);
+            (repository.is_some() || !require_match)
+                .then(|| entry(&profile.name, repository, parsed, changed))
+        })
+        .collect();
+    Ok(ProfileRules {
+        source,
+        repositories,
+        profiles,
+        unread,
+    })
+}
+
+/// The first declared repository that is also a remote.
+fn matched(profile: &Profile, remotes: &[String]) -> Option<String> {
+    profile
+        .repositories
+        .iter()
+        .find(|declared| remotes.contains(declared))
+        .cloned()
+}
+
+pub fn entry(
+    name: &str,
+    repository: Option<String>,
+    profile: Profile,
+    changed: &[RepoPath],
+) -> ProfileEntry {
+    let applicable = profile
+        .rules
+        .iter()
+        .filter(|rule| rule.status == Status::Active && covers(rule, changed))
+        .map(|rule| rule.id.clone())
+        .collect();
+    let not_active = profile
+        .rules
+        .iter()
+        .filter(|rule| rule.status != Status::Active)
+        .map(|rule| NotActive {
+            id: rule.id.clone(),
+            status: rule.status.name(),
+        })
+        .collect();
+    ProfileEntry {
+        profile: name.replace('\\', "/"),
+        repository,
+        rules: profile.rules.len(),
+        applicable,
+        not_active,
+        invalid_fields: profile.invalid_fields,
+    }
+}
+
+/// A rule without `paths` covers every change; otherwise one changed path must match one
+/// pattern. `changed` lists a renamed file under both names, since the diff has no renames.
+fn covers(rule: &Rule, changed: &[RepoPath]) -> bool {
+    match &rule.paths {
+        None => true,
+        Some(patterns) => changed.iter().any(|path| {
+            patterns
+                .iter()
+                .any(|pattern| glob::matches(pattern, path.as_bytes()))
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(items: &[&str]) -> Vec<RepoPath> {
+        items
+            .iter()
+            .map(|p| RepoPath::from_bytes(p.as_bytes()))
+            .collect()
+    }
+
+    const PROFILE: &str = "# P\n`repository: example-org/shop`\n\
+- **T1** Tests.\n  `paths: src/test/**`\n\
+- **D1** Docs.\n  `paths: docs/** *.md`\n\
+- **C1** Everything.\n\
+- **P1** Pending.\n  `status: pending`\n\
+- **R1** Retired.\n  `status: retired` `paths: src/test/**`\n\
+- **X1** Bad status.\n  `status: on`\n\
+- **B1** Bad paths cover everything.\n  `paths: [ab]/*`\n";
+
+    #[test]
+    fn only_active_rules_covering_a_changed_path_apply() {
+        let got = entry(
+            "p.md",
+            None,
+            parse::parse(PROFILE),
+            &paths(&["src/test/A.java"]),
+        );
+        assert_eq!(got.applicable, ["T1", "C1", "B1"]);
+        assert_eq!(got.rules, 7);
+        let statuses: Vec<(&str, &str)> = got
+            .not_active
+            .iter()
+            .map(|n| (n.id.as_str(), n.status))
+            .collect();
+        assert_eq!(
+            statuses,
+            [("P1", "pending"), ("R1", "retired"), ("X1", "invalid")]
+        );
+        assert_eq!(got.invalid_fields.len(), 2);
+    }
+
+    #[test]
+    fn rules_without_paths_apply_to_any_change() {
+        let got = entry("p.md", None, parse::parse(PROFILE), &paths(&["README.md"]));
+        assert_eq!(got.applicable, ["D1", "C1", "B1"]);
+    }
+
+    #[test]
+    fn a_renamed_file_counts_under_both_names() {
+        // `git diff --no-renames` lists the old and the new name.
+        let got = entry(
+            "p.md",
+            None,
+            parse::parse(PROFILE),
+            &paths(&["src/test/Old.java", "src/main/New.java"]),
+        );
+        assert!(got.applicable.iter().any(|id| id == "T1"));
+    }
+
+    #[test]
+    fn matching_needs_a_declared_repository_among_the_remotes() {
+        let profile = parse::parse(PROFILE);
+        assert_eq!(
+            matched(&profile, &["example-org/shop".to_owned()]).as_deref(),
+            Some("example-org/shop")
+        );
+        assert_eq!(matched(&profile, &["example-org/other".to_owned()]), None);
+        assert_eq!(
+            matched(&parse::parse("- **A1** x\n"), &["a/b".to_owned()]),
+            None
+        );
+    }
+}

@@ -223,6 +223,7 @@ fn report_keys_keep_the_script_order() {
             "old",
             "changed",
             "project_context",
+            "profile_rules",
             "security_review",
             "areas",
             "entry_candidates",

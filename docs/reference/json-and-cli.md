@@ -19,6 +19,7 @@ Every key below is either a **contract** key, which the version policy protects,
 | `changed` | list of paths | `review` only. Shows at least 50 items even when `--limit` is lower | Contract |
 | `tickets` | object | `review` with `--ticket` | Contract |
 | `project_context` | object | Every run except a `review` with an empty diff | Contract |
+| `profile_rules` | object | `review` with at least one changed file. Since 1.4.0. The profile rules that cover the change, see below | Contract |
 | `security_review` | object | `review` with at least one changed file | Contract |
 | `documents` | list of paths | Same as `project_context` | Contract |
 | `entry_candidates` | list of paths | Same as `project_context` | Contract |
@@ -46,6 +47,30 @@ A `review` whose diff is empty stops after `changed`, with `tickets` if requeste
 `call_candidates_hop_1` lists the calls whose callee or caller matches a term, and `call_candidates_hop_2` the calls whose callee matches a name from the first 200 edges of hop 1. A term that is the name of a changed function or class is matched by its full path, such as `crate.git.Git.run` or `orders.pricing.payable_cents`, so a function of the same name in another module is not listed. A plain callee is resolved against the scopes around its caller. A name that stands for no function or class in the files read, such as a method call on a variable (`cart.total`) or a call into another package, is matched by its last segment. A term you give with `--term` or `trace`, and any other term, is matched by its last segment. Hop 2 matches the names that hop 1 found in the same way. `call_candidates_hop_1_name_matched` and `call_candidates_hop_2_name_matched` list the edges of each hop that were matched by their last segment only, in the hop's order, so every such edge among a hop's `items` is also in its list. A hop 1 edge whose callee or caller matched by full path is not listed. Verify these edges before you report impact: the name may stand for a different function. In each list, calls from production code come first, then calls from tests and fixtures (a test path, a `fixtures`, `__fixtures__`, `__mocks__` or `testdata` directory, or a caller inside a `tests` or `test` module). Within each of those two groups, hop 2 lists the edges matched by full path first, then those matched by their last segment only. `total` counts both.
 
 `project_context` has `languages` (a list of `{name: string, files: integer, example: string}`), `manifests` (a list of paths), `signals` (a list of objects with the strings `kind`, `name`, `path` and `evidence`, plus an optional integer `line`) and `coverage` (counters). `security_review` has `status` (string), `checks` (a list of strings), `dependency_changes` and `deployment_changes` (lists of paths). `tickets` has `status` and `source` (strings), `checks` (a list of strings) and `items` (the ticket URLs).
+
+### Profile rules
+
+`profile_rules` lists, for each project profile that applies to the reviewed repository, the IDs of the rules that cover the change. It follows [profile rules](../../references/evidence.md#profile-rules). `map` and `trace` do not have it, since a rule applies to a change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| source | string | Where the profiles came from. `installed`: the skill folder the binary runs from (`<skill>/bin/repo-context-review` reads `<skill>/references/projects/public/*/profile.md` and `<skill>/references/projects/secrets/*/profile.md`). `embedded`: the public profiles built into the binary, used when it does not run from an install, for example under `cargo run`. `given`: the file named by `--profile` |
+| repositories | list of strings | The checkout's remotes (`remote.*.url` and `remote.*.pushurl` from `git config`), normalized as below, sorted, without repeats |
+| profiles | list of objects | The profiles whose `repository:` line names one of `repositories`, by path; every match is listed. Empty when none matched. With `--profile`, exactly that profile, whether it matches or not |
+| unread | integer | Profiles that were skipped: a symlink, over 512 KiB, not UTF-8, unreadable, or beyond the first 100 by path. Their paths are not printed |
+
+Each item of `profiles`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| profile | string | The path relative to the skill folder, such as `references/projects/public/floci/profile.md`, or the path given to `--profile` |
+| repository | string or null | The declared repository that matched a remote. Null only with `--profile` when no remote matched |
+| rules | integer | Distinct rule IDs in the profile |
+| applicable | list of strings | IDs of the `active` rules that cover at least one changed path, in profile order. A rule without a valid `paths` covers every change. A renamed file counts under its old and its new path |
+| not_active | list of `{id, status}` | Rules not applied because of their status: `pending`, `retired`, or `invalid` for an invalid or repeated `status` |
+| invalid_fields | list of `{id, key, reason}` | Badges that were ignored. `key` is the field name, or null for an unknown key or a badge that is not `key: value`. `reason` is `invalid_value`, `repeated`, `unknown_key` or `malformed` |
+
+Only rule IDs, field names and reason codes are printed, never rule text or the values in a profile, so a private profile's content stays out of the output. A profile that did not match is not named. Only the `remote.<name>.url` and `remote.<name>.pushurl` keys are read. Remote URLs are reduced to their repository path: the query, fragment, scheme, user name, password, host and port are dropped, then a trailing `/` and `.git`. A path that still holds `?`, `#`, `@` or `:` is skipped. `https://github.com/Owner/Repo.git`, `ssh://git@github.com/owner/repo` and `git@github.com:owner/repo.git` all become `owner/repo`. Azure DevOps remotes become `org/project/repo`: `git@ssh.dev.azure.com:v3/org/project/repo` loses its `v3` segment, and `https://org@dev.azure.com/org/project/_git/repo` its `_git` segment. Those two segments are dropped only on those two hosts; elsewhere they stay, so `https://git.example/org/_git/repo` is `org/_git/repo`. Apart from that, matching ignores case and the host, so the same path on two hosts matches. Local paths and `file://` remotes are skipped. A rule ID that appears twice in a profile, as in a bilingual one, counts once, with the fields of its first occurrence. Lines inside fenced code blocks are not read.
 
 ## Shapes
 
@@ -131,9 +156,10 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--focus` | A directory to list and scan first |
 | `--limit` | Items per list, an integer from 1 to 200, default 24. It changes what is shown, not what is scanned |
 | `--ascii` | `diagram` only. Draw with ASCII characters instead of box-drawing characters |
+| `--profile` | `review` only. Since 1.4.0. A profile file, relative to the current directory. Only this file is read for `profile_rules` and no profile is looked up by remote. It must be a regular file (not a symlink) of at most 512 KiB in UTF-8, or the run exits 1. It is read only when the review has a changed file |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--profile` applies only to `review`; with `map` or `trace` it exits 2.
 
 | Limit | Value |
 |---|---|
@@ -149,6 +175,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | Items per list (--limit) | 1 to 200, default 24. `changed` shows at least 50 |
 | Directories in `areas` | 20 |
 | Commits searched for `prior_reverts_for_changed_paths` | 1,000 |
+| Profile files read for `profile_rules` | 100, each at most 512 KiB |
 
 | Exit code | Meaning |
 |---|---|

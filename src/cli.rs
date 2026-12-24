@@ -77,6 +77,9 @@ pub struct Cli {
     /// Draw `diagram` with ASCII characters only.
     #[arg(long)]
     ascii: bool,
+    /// `review` only: list the rules of this profile file instead of finding profiles by remote.
+    #[arg(long, value_name = "PATH")]
+    profile: Option<OsString>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +111,8 @@ pub struct Inspect {
     pub plan: Plan,
     /// The `trace` name, if any, then every `--term`, as typed.
     pub terms: Vec<String>,
+    /// `--profile`: the one profile to read; `None` means find profiles by remote.
+    pub profile: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -173,6 +178,7 @@ impl Cli {
     fn validate(self) -> Result<Command, String> {
         let base = non_empty(self.base);
         let head = non_empty(self.head);
+        let profile = non_empty(self.profile).map(PathBuf::from);
         let name = self.name.filter(|n| !n.is_empty());
         if self.ascii && self.mode != Mode::Diagram {
             return Err("--ascii applies only to diagram.".to_owned());
@@ -190,6 +196,7 @@ impl Cli {
                 || !self.focus.is_empty()
                 || !self.ticket.is_empty()
                 || self.plan.is_some()
+                || profile.is_some()
             {
                 let command = match self.mode {
                     Mode::Install => "install",
@@ -230,6 +237,9 @@ impl Cli {
         if !self.ticket.is_empty() && !review {
             return Err("--ticket applies only to review.".to_owned());
         }
+        if profile.is_some() && !review {
+            return Err("--profile applies only to review.".to_owned());
+        }
         // Only words the user typed are limited here; inferred words are handled when searching.
         let too_long = name
             .iter()
@@ -260,6 +270,7 @@ impl Cli {
             limit: usize::from(self.limit),
             plan: self.plan.unwrap_or_default(),
             terms: name.into_iter().chain(self.term).collect(),
+            profile,
         }))
     }
 }
@@ -350,6 +361,27 @@ mod tests {
     fn empty_head_means_head_and_empty_name_means_none() {
         assert_eq!(inspect(&["map", "--head", ""]).head, None);
         assert!(usage_message(&["trace", ""]).contains("trace needs a name"));
+    }
+
+    #[test]
+    fn profile_applies_only_to_review() {
+        assert_eq!(
+            inspect(&["review", "--staged", "--profile", "p.md"]).profile,
+            Some(PathBuf::from("p.md"))
+        );
+        assert_eq!(inspect(&["review", "--staged"]).profile, None);
+        assert_eq!(
+            inspect(&["review", "--staged", "--profile", ""]).profile,
+            None
+        );
+        assert!(
+            usage_message(&["map", "--profile", "p.md"])
+                .contains("--profile applies only to review.")
+        );
+        assert!(
+            usage_message(&["install", "user", "--profile", "p.md"])
+                .contains("Do not combine install with inspection arguments.")
+        );
     }
 
     #[test]
