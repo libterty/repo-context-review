@@ -60,6 +60,7 @@ English is the source. Update the Traditional Chinese text in the same PR.
 - The root README, contributing guide, documentation index, review guide and contract each have a separate `*.zh-TW.md` translation.
 - `SKILL.md` and `references/*.md` are single bilingual files, English first and Traditional Chinese after. Change both halves together.
 - Traditional Chinese follows Taiwan usage.
+- Each profile is a `profile.md` in a folder named after its repository: `references/projects/public/<repo>/profile.md` for a public repository, `references/projects/secrets/<repo>/profile.md` for a private one. A public profile is embedded in the binary: add it to `DOCS` in `src/install.rs`; the installer creates its folder.
 - `references/projects/secrets/` is for local-only profiles of private repositories. Git ignores it, the binary never embeds it and tests skip it. Don't add it to `DOCS` in `src/install.rs`. Run `repo-context-review sync-profiles` in your checkout to copy it into both user installs; it refuses a target that a Git repository (for example a dotfiles repository holding `~/.claude`) would commit, and the upgrade script carries the profiles over.
 
 ## Security issues
