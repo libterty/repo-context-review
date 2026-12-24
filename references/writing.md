@@ -85,11 +85,12 @@ For the diagram in a PR body:
 When the user asks to post the drafts, post them as a pending review. Only its author sees a pending review until it is submitted.
 
 - Create it in one request: `POST /repos/{owner}/{repo}/pulls/{number}/reviews` with `body` (the review summary), `commit_id` (the reviewed head SHA) and `comments` (the inline comments), and no `event`. Without `event` the review stays `PENDING`.
-- GitHub allows one pending review per user per PR. A second create fails with 422 "User can only have one pending review per pull request". REST `POST /repos/{owner}/{repo}/pulls/{number}/comments` fails with the same 422, so it cannot add a comment to the pending review either.
+- GitHub allows one pending review per user per PR. A second create fails with 422 "User can only have one pending review per pull request". REST `POST /repos/{owner}/{repo}/pulls/{number}/comments` also fails with 422 while the pending review exists, so it cannot add a comment to it either.
 - To add an inline comment to the pending review, use GraphQL `addPullRequestReviewThread` with `pullRequestReviewId`, the review's node id. To change the summary, use REST `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body`, or GraphQL `updatePullRequestReview`. Both keep the review `PENDING`.
 - GitHub's web UI does not show the stored summary of a pending review. Print the summary in your reply as well, so the user can read what will be posted.
-- Stop at the pending review until the user explicitly says to submit. Then call `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events` with only `event` (`COMMENT`, `APPROVE` or `REQUEST_CHANGES`) and no `body`. Read the review back and check that `state` changed and `body` is not empty.
+- Stop at the pending review until the user explicitly says to submit. Then call `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events` with only `event` and no `body`. Use `COMMENT` unless the user explicitly asks to approve (`APPROVE`) or to request changes (`REQUEST_CHANGES`); a plain "submit" is not either. Read the review back and check that `state` changed and `body` is not empty.
 - Do not ask the user to submit through GitHub's **Finish your review** panel. The panel does not show the stored summary, text typed there replaces it, and submitting with an empty box clears it. Inline comments survive either way.
+- To discard a pending review you created, call `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with the id you got when you created it. Its inline comments go with it.
 - Never delete a pending review you did not create. If the user already has one on the PR, say so: it blocks a new one.
 
 ### Links to evidence
@@ -215,11 +216,12 @@ PR 裡的 Mermaid 圖：
 使用者要你發草稿時，用 pending review 發。pending review 在送出前只有建立的人看得到。
 
 - 一次建立：`POST /repos/{owner}/{repo}/pulls/{number}/reviews`，同一個 request 帶 `body`（review 總評）、`commit_id`（審查的 head SHA）和 `comments`（inline comment），不帶 `event`。沒有 `event`，review 就會停在 `PENDING`。
-- GitHub 規定同一個人在同一個 PR 只能有一個 pending review。再建立一次會回 422「User can only have one pending review per pull request」。REST 的 `POST /repos/{owner}/{repo}/pulls/{number}/comments` 也會回同樣的 422，所以也不能用它把 comment 加進 pending review。
+- GitHub 規定同一個人在同一個 PR 只能有一個 pending review。再建立一次會回 422「User can only have one pending review per pull request」。pending review 還在的時候，REST 的 `POST /repos/{owner}/{repo}/pulls/{number}/comments` 也會回 422，所以也不能用它把 comment 加進 pending review。
 - 要在 pending review 裡加 inline comment，用 GraphQL 的 `addPullRequestReviewThread`，帶上 review 的 node id 當 `pullRequestReviewId`。要改總評，用 REST 的 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`，或用 GraphQL 的 `updatePullRequestReview`。兩種做法改完 review 都還是 `PENDING`。
 - GitHub 網頁不會顯示 pending review 存好的總評。回覆裡也要印出總評，使用者才看得到會發出去的內容。
-- 使用者明確說要送出之前，停在 pending review。說要送出後，呼叫 `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events`，只帶 `event`（`COMMENT`、`APPROVE` 或 `REQUEST_CHANGES`），不帶 `body`。送出後再讀一次這個 review，確認 `state` 變了、`body` 不是空的。
+- 使用者明確說要送出之前，停在 pending review。說要送出後，呼叫 `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events`，只帶 `event`，不帶 `body`。`event` 用 `COMMENT`，除非使用者明確說要核准（`APPROVE`）或要求修改（`REQUEST_CHANGES`）；只說「送出」不算。送出後再讀一次這個 review，確認 `state` 變了、`body` 不是空的。
 - 不要請使用者從 GitHub 的 **Finish your review** 面板送出。面板不會顯示存好的總評，在面板打的字會取代總評，空著直接送出會把總評清掉。inline comment 兩種情況都會保留。
+- 要捨棄自己建立的 pending review，呼叫 `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`，帶建立時拿到的 id。底下的 inline comment 會一起刪掉。
 - 不是你建立的 pending review 不要刪。使用者在這個 PR 已經有 pending review 時要講出來，因為它會擋住新的 pending review。
 
 ### 證據連結
