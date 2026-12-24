@@ -1,4 +1,4 @@
-// Fixtures write files and spawn git, which the crate itself bans outside git.rs and install.rs.
+// Fixtures write files and spawn git, which the crate itself bans outside git/command.rs and install.rs.
 #![allow(clippy::disallowed_methods)]
 
 mod common;
