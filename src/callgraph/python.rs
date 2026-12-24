@@ -11,7 +11,8 @@
 //! Where each part lives: this file holds the walk itself (the state, the work stack and
 //! `visit`, which dispatches each node); `order` has the order `ast` visits a parameter
 //! list in; `scopes` the functions and classes with their spans; `imports` the names
-//! `import` statements bind; `calls` the call sites and the edges they record.
+//! `import` statements bind; `calls` the call sites and the edges they record. `misparsed_as_alias`, the parse repair
+//! `visit` applies to a `type_alias_statement`, stays here next to that dispatch.
 
 mod calls;
 mod imports;
@@ -25,7 +26,6 @@ use tree_sitter::{Node, TreeCursor};
 
 use super::{Edge, Extract, FunctionSpan, Lang, Limits, ParseFailure};
 
-use calls::misparsed_as_alias;
 use order::parameter_parts;
 
 #[derive(Debug, Default)]
@@ -91,6 +91,14 @@ fn children<'t>(node: Node<'t>, cursor: &mut TreeCursor<'t>) -> Vec<Node<'t>> {
     node.named_children(cursor)
         .filter(|child| child.kind() != "comment")
         .collect()
+}
+
+/// Whether a `type_alias_statement` is really an assignment to something that starts with a
+/// call of `type`.
+fn misparsed_as_alias(node: Node<'_>) -> bool {
+    let left = node.child_by_field_name("left");
+    let first = left.and_then(|left| left.named_child(0));
+    first.is_some_and(|first| !matches!(first.kind(), "identifier" | "generic_type"))
 }
 
 impl<'s> Walker<'s> {

@@ -6,14 +6,6 @@ use tree_sitter::Node;
 
 use crate::callgraph::Edge;
 
-/// Whether a `type_alias_statement` is really an assignment to something that starts with a
-/// call of `type`.
-pub(super) fn misparsed_as_alias(node: Node<'_>) -> bool {
-    let left = node.child_by_field_name("left");
-    let first = left.and_then(|left| left.named_child(0));
-    first.is_some_and(|first| !matches!(first.kind(), "identifier" | "generic_type"))
-}
-
 /// Looks through parentheses: `(f)(x)` and `(a).b()` call a plain name, as in `ast`.
 fn unparenthesized<'t>(mut node: Node<'t>) -> Node<'t> {
     while node.kind() == "parenthesized_expression" && node.named_child_count() == 1 {
