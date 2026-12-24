@@ -1,0 +1,276 @@
+//! Reads a profile in the format of references/evidence.md#profile-rules: the `repository:`
+//! badges under each `# Title`, then each rule's ID, status and path patterns. Rule text is
+//! never kept. Lines inside fenced code blocks are skipped. A bilingual profile repeats each
+//! rule ID in its second half; the first occurrence of an ID counts.
+
+use std::collections::HashSet;
+
+use super::{glob, remote};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Active,
+    Pending,
+    Retired,
+    /// Invalid or repeated `status`: the rule is not applied.
+    Invalid,
+}
+
+impl Status {
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::Active => "active",
+            Status::Pending => "pending",
+            Status::Retired => "retired",
+            Status::Invalid => "invalid",
+        }
+    }
+}
+
+/// A badge that was ignored. `key` is `None` when the key is unknown or the badge is not
+/// `key: value`, so text from the profile never reaches the output.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct InvalidField {
+    pub id: String,
+    pub key: Option<&'static str>,
+    pub reason: &'static str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Rule {
+    pub id: String,
+    pub status: Status,
+    /// `None`: no valid `paths` badge, so the rule covers every path.
+    pub paths: Option<Vec<String>>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    /// Declared repositories in their comparable form, in order, without repeats.
+    pub repositories: Vec<String>,
+    pub rules: Vec<Rule>,
+    pub invalid_fields: Vec<InvalidField>,
+}
+
+const KEYS: [&str; 4] = ["severity", "paths", "status", "source"];
+
+pub fn parse(text: &str) -> Profile {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut profile = Profile::default();
+    let mut seen = HashSet::new();
+    let mut fenced = false;
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let next = |offset: usize| lines.get(index + offset).copied().unwrap_or_default();
+        if line.starts_with("# ") {
+            let header = if next(1).trim().is_empty() {
+                next(2)
+            } else {
+                next(1)
+            };
+            header_repositories(header, &mut profile.repositories);
+        } else if let Some(id) = rule_id(line)
+            && seen.insert(id.to_owned())
+        {
+            let field_line = next(1)
+                .strip_prefix("  ")
+                .filter(|rest| rest.starts_with('`'));
+            profile
+                .rules
+                .push(rule(id, field_line, &mut profile.invalid_fields));
+        }
+    }
+    profile
+}
+
+/// The ID of a rule line `- **ID** text`: upper-case ASCII letters, then digits.
+fn rule_id(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("- **")?;
+    let (id, after) = rest.split_once("**")?;
+    let letters = id.trim_end_matches(|c: char| c.is_ascii_digit());
+    let valid = !letters.is_empty()
+        && letters.len() < id.len()
+        && letters.chars().all(|c| c.is_ascii_uppercase())
+        && (after.is_empty() || after.starts_with(' '));
+    valid.then_some(id)
+}
+
+/// The text inside each pair of backticks.
+fn badges(line: &str) -> impl Iterator<Item = &str> {
+    line.split('`').skip(1).step_by(2)
+}
+
+/// A rule with the defaults, changed by the valid badges of its field line. Ignored badges are
+/// added to `invalid`.
+fn rule(id: &str, field_line: Option<&str>, invalid: &mut Vec<InvalidField>) -> Rule {
+    let mut rule = Rule {
+        id: id.to_owned(),
+        status: Status::Active,
+        paths: None,
+    };
+    let mut flag = |key: Option<&'static str>, reason: &'static str| {
+        invalid.push(InvalidField {
+            id: id.to_owned(),
+            key,
+            reason,
+        });
+    };
+    let pairs: Vec<Option<(&str, &str)>> = field_line
+        .map(|line| badges(line).map(|badge| badge.split_once(": ")).collect())
+        .unwrap_or_default();
+    for (position, pair) in pairs.iter().enumerate() {
+        let Some((key, value)) = *pair else {
+            flag(None, "malformed");
+            continue;
+        };
+        let Some(key) = KEYS.iter().copied().find(|known| *known == key) else {
+            flag(None, "unknown_key");
+            continue;
+        };
+        let count = pairs.iter().flatten().filter(|(k, _)| *k == key).count();
+        if count > 1 {
+            // Report a repeated key once, at its first badge.
+            let first = pairs.iter().position(|p| p.is_some_and(|(k, _)| k == key));
+            if first == Some(position) {
+                flag(Some(key), "repeated");
+                if key == "status" {
+                    rule.status = Status::Invalid;
+                }
+            }
+            continue;
+        }
+        if !apply(&mut rule, key, value) {
+            flag(Some(key), "invalid_value");
+        }
+    }
+    rule
+}
+
+/// Sets one field from a valid value. `false` when the value is not allowed: the field keeps
+/// its default, except `status`, which makes the rule invalid.
+fn apply(rule: &mut Rule, key: &str, value: &str) -> bool {
+    match key {
+        "severity" => ["High", "Medium", "Low"].contains(&value),
+        "source" => ["doc", "review", "maintainer"].contains(&value),
+        "status" => {
+            rule.status = match value {
+                "active" => Status::Active,
+                "pending" => Status::Pending,
+                "retired" => Status::Retired,
+                _ => Status::Invalid,
+            };
+            rule.status != Status::Invalid
+        }
+        "paths" => {
+            let patterns: Vec<String> = value.split(' ').map(str::to_owned).collect();
+            let valid = patterns.iter().all(|pattern| glob::is_valid(pattern));
+            if valid {
+                rule.paths = Some(patterns);
+            }
+            valid
+        }
+        _ => false,
+    }
+}
+
+fn header_repositories(line: &str, out: &mut Vec<String>) {
+    if !line.starts_with('`') {
+        return;
+    }
+    for badge in badges(line) {
+        let Some(("repository", value)) = badge.split_once(": ") else {
+            continue;
+        };
+        if let Some(repository) = remote::repository(value)
+            && !out.contains(&repository)
+        {
+            out.push(repository);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROFILE: &str = "# Shop profile\n\n\
+`repository: Example-Org/Shop` `repository: example-org/shop-mirror`\n\nIntro.\n\n\
+- **T1** No sleeps. ([#1](https://example.com))\n  \
+`severity: Medium` `paths: src/test/**` `status: active` `source: review`\n  - Good: `x`\n\
+- **C5** No em dashes.\n\
+- **P1** Proposed.\n  `status: pending`\n\
+- **R1** Old.\n  `status: retired`\n\
+- **X1** Typo.\n  `status: draft`\n\
+- **X2** Twice.\n  `status: active` `status: active`\n\
+- **B1** Broken fields.\n  `severity: high` `paths: /src/**` `owner: me` `source:review`\n\
+```markdown\n- **F1** Inside a fence.\n```\n\
+# 商店設定檔\n`repository: example-org/shop`\n- **T1** 重複的 ID。\n  `status: retired`\n";
+
+    #[test]
+    fn reads_repositories_from_every_title() {
+        assert_eq!(
+            parse(PROFILE).repositories,
+            ["example-org/shop", "example-org/shop-mirror"]
+        );
+    }
+
+    #[test]
+    fn reads_ids_status_and_paths_with_defaults() {
+        let profile = parse(PROFILE);
+        let ids: Vec<&str> = profile.rules.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["T1", "C5", "P1", "R1", "X1", "X2", "B1"]);
+        let get = |id: &str| profile.rules.iter().find(|r| r.id == id).expect(id);
+        assert_eq!(get("T1").paths, Some(vec!["src/test/**".to_owned()]));
+        assert_eq!(get("T1").status, Status::Active, "the first T1 counts");
+        assert_eq!(
+            (get("C5").status, &get("C5").paths),
+            (Status::Active, &None)
+        );
+        assert_eq!(get("P1").status, Status::Pending);
+        assert_eq!(get("R1").status, Status::Retired);
+        assert_eq!(get("X1").status, Status::Invalid);
+        assert_eq!(get("X2").status, Status::Invalid);
+        assert_eq!(
+            (get("B1").status, &get("B1").paths),
+            (Status::Active, &None)
+        );
+    }
+
+    #[test]
+    fn reports_ignored_badges_without_their_text() {
+        let fields: Vec<(String, Option<&str>, &str)> = parse(PROFILE)
+            .invalid_fields
+            .into_iter()
+            .map(|f| (f.id, f.key, f.reason))
+            .collect();
+        let expected = [
+            ("X1", Some("status"), "invalid_value"),
+            ("X2", Some("status"), "repeated"),
+            ("B1", Some("severity"), "invalid_value"),
+            ("B1", Some("paths"), "invalid_value"),
+            ("B1", None, "unknown_key"),
+            ("B1", None, "malformed"),
+        ]
+        .map(|(id, key, reason)| (id.to_owned(), key, reason));
+        assert_eq!(fields, expected);
+    }
+
+    #[test]
+    fn a_detached_field_line_and_bad_ids_are_not_read() {
+        let profile =
+            parse("- **T1** Rule.\n\n  `status: retired`\n- **t2** lower.\n- **T** no number.\n");
+        assert_eq!(profile.rules.len(), 1);
+        assert_eq!(
+            profile.rules.first().map(|r| r.status),
+            Some(Status::Active)
+        );
+        assert!(profile.repositories.is_empty());
+    }
+}

@@ -8,6 +8,7 @@ use crate::cli::Plan;
 use crate::context::ProjectContext;
 use crate::git::{Revert, Span};
 use crate::paths::RepoPath;
+use crate::profile_rules::ProfileRules;
 use crate::security::SecurityReview;
 
 #[derive(Debug, Serialize)]
@@ -163,6 +164,9 @@ pub struct Report {
     pub tickets: Option<TicketsReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_context: Option<ProjectContext>,
+    /// Review only, with at least one changed file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_rules: Option<ProfileRules>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub security_review: Option<SecurityReview>,
     /// Top-level directories by file count, at most 20: `[name, files]`.
@@ -224,6 +228,7 @@ impl Report {
             changed: None,
             tickets: None,
             project_context: None,
+            profile_rules: None,
             security_review: None,
             areas: None,
             entry_candidates: None,

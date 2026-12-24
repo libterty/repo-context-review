@@ -167,6 +167,17 @@ pub fn parse_reverts(out: &[u8]) -> Result<Vec<Revert>, String> {
 }
 
 /// A pathspec that matches exactly this path: no glob, no magic.
+/// The values of `git config -z --get-regexp` output: `key\nvalue\0` per entry.
+pub fn parse_config_values(out: &[u8]) -> Vec<String> {
+    out.split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let newline = entry.iter().position(|byte| *byte == b'\n')?;
+            let value = entry.get(newline + 1..)?;
+            Some(String::from_utf8_lossy(value).into_owned())
+        })
+        .collect()
+}
+
 pub fn literal_pathspec(path: &[u8]) -> OsString {
     let mut spec = b":(literal)".to_vec();
     spec.extend_from_slice(path);
@@ -349,6 +360,21 @@ impl Git {
             .split_ascii_whitespace()
             .map(str::to_owned)
             .collect())
+    }
+
+    /// Every `remote.<name>.url` and `remote.<name>.pushurl` value, as configured (no
+    /// `insteadOf` rewriting). No remote is an empty list.
+    pub fn remote_urls(&self) -> Result<Vec<String>, String> {
+        let args = os_args(&["config", "-z", "--get-regexp", r"^remote\..*url$"]);
+        let output = command(self.dir.as_deref(), &args)
+            .output()
+            .map_err(|err| format!("Git failed: {err}"))?;
+        match output.status.code() {
+            Some(0) => Ok(parse_config_values(&output.stdout)),
+            // `--get-regexp` exits 1 when no key matches.
+            Some(1) if output.stdout.is_empty() => Ok(Vec::new()),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
     }
 
     pub fn changed(&self, diff: &[OsString]) -> Result<Vec<RepoPath>, String> {
@@ -790,6 +816,16 @@ mod tests {
         let got = parse_inventory(data, true).expect("parse");
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0.as_bytes(), b"\xff\n-:(glob).py");
+    }
+
+    #[test]
+    fn config_values_are_read_from_nul_separated_entries() {
+        let out = b"remote.origin.url\ngit@example.com:o/r.git\0remote.up.pushurl\nhttps://example.com/o/s\0";
+        assert_eq!(
+            parse_config_values(out),
+            ["git@example.com:o/r.git", "https://example.com/o/s"]
+        );
+        assert!(parse_config_values(b"").is_empty());
     }
 
     #[test]

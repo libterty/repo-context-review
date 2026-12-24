@@ -54,6 +54,21 @@ C5 has no field line, so it is `Medium`, covers the whole repository, is `active
 - Examples are optional bullets indented two spaces, below the field line, or below the rule when it has none. Each starts with `Good:` or `Bad:`, followed by a short example, usually in inline code. A rule can have several of each.
 - The rule ends at a blank line or the next rule. Any other indented line under a rule is part of the rule text.
 
+**Repository line**
+
+The line right below the profile's `# Title`, or below one blank line after it, names the repository the profile covers, in the same badge style:
+
+```markdown
+# Shop review profile
+
+`repository: example-org/shop`
+```
+
+- The value is the repository path without the host: `owner/repo` for GitHub, `org/project/repo` for Azure DevOps. Write one badge per repository, separated by one space, for a fork or mirror: `` `repository: example-org/shop` `repository: example-fork/shop` ``.
+- A profile with a title in each language repeats the line under each title, with the same values.
+- The binary matches this line against the reviewed checkout's Git remotes, ignoring case and host, and lists the rules of each matching profile in `profile_rules` ([JSON contract](../docs/reference/json-and-cli.md#profile-rules)). Only this line counts: the profile's folder name can differ from the repository name. A profile without the line never matches by remote; name it with `review --profile PATH`.
+- Remotes are reduced to their path: `https://github.com/example-org/shop.git` and `git@github.com:example-org/shop.git` become `example-org/shop`; `git@ssh.dev.azure.com:v3/example-org/example-project/example-repo` and `https://example-org@dev.azure.com/example-org/example-project/_git/example-repo` become `example-org/example-project/example-repo`.
+
 **Fields**
 
 | Key | Allowed values | Default | Meaning |
@@ -89,6 +104,7 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 
 - Apply only `active` rules. Never report a breach of a `pending` or `retired` rule, and never cite one as evidence.
 - Check a rule only when it covers a changed path. A rule without `paths` covers every change.
+- With the binary, `profile_rules.profiles[].applicable` lists exactly these rules, by ID. Check those first, and name them in the report. `not_active` and `invalid_fields` list what the previous section asks you to report. Without the binary, match the paths by hand.
 - When a finding cites a rule, start from the rule's severity: `High` is `P0`, `Medium` is `P1`, `Low` is `P2`. That is a starting point, not the verdict. The finding's own evidence decides the label: a breach that does no harm on a reachable path in this change can be lower, one with worse impact than the rule expects can be higher. When the label differs from the rule's severity, say why.
 - Examples show what the rule means. They do not widen or narrow it; the rule text decides.
 
@@ -148,6 +164,21 @@ C5 沒有欄位行，所以是 `Medium`、適用整個 repo、`active`，來源�
 - 範例可以省略。寫成縮排兩格的子項目，放在欄位行下面；沒有欄位行就放在規則下面。每一項以 `Good:` 或 `Bad:` 開頭，接一個簡短的例子，通常用 inline code。一條規則可以有多個 Good 和 Bad。
 - 規則到空行或下一條規則為止。規則底下其他縮排的行都算規則內容。
 
+**Repository 行**
+
+設定檔 `# 標題` 的下一行（或隔一個空行之後）寫這份設定檔適用的 repo，用同樣的標籤寫法：
+
+```markdown
+# 商店審查設定檔
+
+`repository: example-org/shop`
+```
+
+- 值是不含 host 的 repo 路徑：GitHub 寫 `owner/repo`，Azure DevOps 寫 `org/project/repo`。fork 或 mirror 就一個 repo 寫一個標籤，中間空一格：`` `repository: example-org/shop` `repository: example-fork/shop` ``。
+- 每種語言各有一個標題的設定檔，每個標題底下都要寫這一行，值相同。
+- binary 拿這一行跟受審 checkout 的 Git remote 比對（不分大小寫、不看 host），把每份符合的設定檔的規則列在 `profile_rules`（見 [JSON 契約](../docs/reference/json-and-cli.zh-TW.md#設定檔規則)）。只看這一行：設定檔的資料夾名稱可以跟 repo 名稱不同。沒有這一行的設定檔不會依 remote 比對到，要用 `review --profile PATH` 指定。
+- remote 只留下路徑：`https://github.com/example-org/shop.git` 和 `git@github.com:example-org/shop.git` 都變成 `example-org/shop`；`git@ssh.dev.azure.com:v3/example-org/example-project/example-repo` 和 `https://example-org@dev.azure.com/example-org/example-project/_git/example-repo` 都變成 `example-org/example-project/example-repo`。
+
 **欄位**
 
 | Key | 允許的值 | 預設值 | 意思 |
@@ -183,6 +214,7 @@ C5 沒有欄位行，所以是 `Medium`、適用整個 repo、`active`，來源�
 
 - 只套用 `active` 的規則。違反 `pending` 或 `retired` 的規則不列為 finding，也不拿來當證據。
 - 規則涵蓋到變更的路徑才檢查。沒有 `paths` 的規則每次變更都要檢查。
+- 有 binary 時，`profile_rules.profiles[].applicable` 就是這些規則的 ID。先檢查這些規則，並在報告裡寫出檢查了哪幾條。`not_active` 和 `invalid_fields` 列出上一段要求在報告裡交代的規則和欄位。沒有 binary 時自己比對路徑。
 - finding 引用規則時，先用規則的嚴重度當起點：`High` 是 `P0`，`Medium` 是 `P1`，`Low` 是 `P2`。這只是起點，不是結論，標籤由這個 finding 自己的證據決定：在這次變更的可到達路徑上沒造成傷害，可以降級；影響比規則預期更嚴重，可以升級。標籤跟規則的嚴重度不同時，寫出原因。
 - 範例用來說明規則的意思，不會放寬或縮小規則的範圍，以規則內容為準。
 

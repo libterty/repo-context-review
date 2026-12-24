@@ -155,6 +155,8 @@ fn key_order_and_indentation_match_the_python_output() {
             "changed",
             "tickets",
             "project_context",
+            // Not in the Python output: placed next to `project_context`.
+            "profile_rules",
             "security_review",
             "areas",
             "entry_candidates",

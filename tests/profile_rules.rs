@@ -1,5 +1,7 @@
 //! The field line under a profile rule follows references/evidence.md#profile-rules: only known
-//! keys, only allowed values, each key once. Every Markdown file under
+//! keys, only allowed values, each key once. Every `# Title` declares the same repositories in a
+//! `repository:` line, and a rule repeated in the other language half has the same field line.
+//! Every Markdown file under
 //! references/projects is checked, wherever it sits; private profiles in
 //! references/projects/secrets are local-only and never read here.
 
@@ -133,6 +135,139 @@ fn check_profile(text: &str) -> Vec<String> {
         previous = current;
     }
     problems
+}
+
+/// Checks a `repository:` value: `/`-separated segments, at least two, none empty, `.` or `..`.
+fn check_repository(value: &str) -> Result<(), String> {
+    let parts: Vec<&str> = value.split('/').collect();
+    let valid = parts.len() >= 2
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && *part != "." && *part != ".." && !part.contains(' '));
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("repository {value:?} is not owner/repo"))
+    }
+}
+
+/// The repositories declared under one title: the line right below it, or below one blank
+/// line, holds only `` `repository: value` `` badges separated by one space.
+fn header(lines: &[&str], title: usize) -> Result<BTreeSet<String>, String> {
+    let at = |index: usize| lines.get(index).copied().unwrap_or_default();
+    let line = if at(title + 1).is_empty() {
+        at(title + 2)
+    } else {
+        at(title + 1)
+    };
+    let mut found = BTreeSet::new();
+    let mut rest = line;
+    loop {
+        let badge = rest
+            .strip_prefix("`repository: ")
+            .ok_or_else(|| format!("expected a `repository: owner/repo` badge at {rest:?}"))?;
+        let (value, after) = badge
+            .split_once('`')
+            .ok_or_else(|| format!("unclosed badge {rest:?}"))?;
+        check_repository(value)?;
+        if !found.insert(value.to_lowercase()) {
+            return Err(format!("repository {value:?} repeated"));
+        }
+        if after.is_empty() {
+            return Ok(found);
+        }
+        rest = after
+            .strip_prefix(' ')
+            .ok_or_else(|| format!("separate badges by one space: {after:?}"))?;
+    }
+}
+
+/// Every `# Title` (outside code fences) declares the same repositories, and a rule ID that
+/// appears in more than one half has the same field line in each.
+fn check_titles_and_halves(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut problems = Vec::new();
+    let mut declared: Option<BTreeSet<String>> = None;
+    let mut fields: std::collections::BTreeMap<String, String> = Default::default();
+    let mut fenced = false;
+    for (index, line) in lines.iter().enumerate() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        if fenced {
+            continue;
+        }
+        if line.starts_with("# ") {
+            match (header(&lines, index), &declared) {
+                (Err(err), _) => problems.push(format!("line {}: {err}", index + 1)),
+                (Ok(found), Some(first)) if found != *first => problems.push(format!(
+                    "line {}: repositories {found:?} differ from {first:?}",
+                    index + 1
+                )),
+                (Ok(found), _) => declared = Some(found),
+            }
+        } else if let Some((id, _)) = line
+            .strip_prefix("- **")
+            .and_then(|rest| rest.split_once("**"))
+        {
+            let next = lines.get(index + 1).copied().unwrap_or_default();
+            let field = if next.starts_with("  `") { next } else { "" };
+            match fields.get(id) {
+                Some(earlier) if earlier != field => problems.push(format!(
+                    "line {}: {id} has field line {field:?}, the other half {earlier:?}",
+                    index + 1
+                )),
+                Some(_) => {}
+                None => {
+                    fields.insert(id.to_owned(), field.to_owned());
+                }
+            }
+        }
+    }
+    if declared.is_none() {
+        problems.push("no `# Title` with a repository line".to_owned());
+    }
+    problems
+}
+
+#[test]
+fn public_profiles_declare_their_repository_in_every_half() {
+    let mut profiles = Vec::new();
+    public_profiles(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join(PROFILES),
+        &mut profiles,
+    );
+    for path in profiles {
+        let text = std::fs::read_to_string(&path).expect("read profile");
+        let problems = check_titles_and_halves(&text.replace("\r\n", "\n"));
+        assert!(problems.is_empty(), "{}: {problems:#?}", path.display());
+    }
+}
+
+#[test]
+fn the_header_checker_accepts_the_documented_examples_and_rejects_others() {
+    for text in [
+        "# Shop\n\n`repository: example-org/shop`\n",
+        "# Shop\n`repository: example-org/shop` `repository: example-org/shop-mirror`\n",
+        "# Shop\n\n`repository: example-org/example-project/example-repo`\n",
+        "# A\n\n`repository: o/r`\n\n- **T1** x\n  `status: active`\n\n# B\n\n`repository: o/r`\n\n- **T1** y\n  `status: active`\n",
+    ] {
+        assert_eq!(
+            check_titles_and_halves(text),
+            Vec::<String>::new(),
+            "{text}"
+        );
+    }
+    for text in [
+        "# Shop\n\nNo header.\n",
+        "# Shop\n\n`repository: shop`\n",
+        "# Shop\n\n`repository: o/r`  `repository: o/s`\n",
+        "# Shop\n\n`owner: o/r`\n",
+        "# A\n\n`repository: o/r`\n\n# B\n\n`repository: o/s`\n",
+        "# A\n\n`repository: o/r`\n- **T1** x\n# B\n\n`repository: o/r`\n- **T1** y\n  `status: retired`\n",
+    ] {
+        assert!(!check_titles_and_halves(text).is_empty(), "accepted {text}");
+    }
 }
 
 #[test]

@@ -19,6 +19,7 @@
 | `changed` | 路徑清單 | 只有 `review`。`--limit` 低於 50 時仍至少顯示 50 筆 | 契約 |
 | `tickets` | object | `review` 且帶 `--ticket` | 契約 |
 | `project_context` | object | 除了 diff 為空的 `review` 以外都會出現 | 契約 |
+| `profile_rules` | object | `review` 且至少有一個變更檔。1.4.0 起。涵蓋這次變更的設定檔規則，見下方說明 | 契約 |
 | `security_review` | object | `review` 且至少有一個變更檔 | 契約 |
 | `documents` | 路徑清單 | 同 `project_context` | 契約 |
 | `entry_candidates` | 路徑清單 | 同 `project_context` | 契約 |
@@ -46,6 +47,30 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 `call_candidates_hop_1` 列出被呼叫者或呼叫者符合搜尋詞的呼叫；`call_candidates_hop_2` 列出被呼叫者符合 hop 1 前 200 筆 edge 裡名稱的呼叫。搜尋詞如果是變更到的函式或類別名稱，就用完整路徑比對，例如 `crate.git.Git.run`、`orders.pricing.payable_cents`，所以別的 module 裡同名的函式不會列出。只有名稱、沒有路徑的被呼叫者，會從呼叫者所在的範圍往外找定義。對不到已讀檔案裡任何函式或類別的名稱，例如對變數呼叫的方法（`cart.total`）或呼叫其他套件，才退回只比對最後一段。用 `--term` 或 `trace` 給的搜尋詞，以及其他搜尋詞，都只比對最後一段。hop 2 用同樣的方式比對 hop 1 找到的名稱。`call_candidates_hop_1_name_matched` 和 `call_candidates_hop_2_name_matched` 依各 hop 的順序，列出只靠最後一段比對到的 edge，所以 hop `items` 裡這類 edge 一定也在對應的清單裡。hop 1 的被呼叫者或呼叫者有一邊用完整路徑比對到，就不會列出。回報影響前要先查證這些 edge：同一個名稱可能指的是別的函式。每份清單先列正式程式的呼叫，再列測試和 fixture 的呼叫（測試路徑、`fixtures`、`__fixtures__`、`__mocks__`、`testdata` 目錄，或 `tests`、`test` module 裡的呼叫者）。在這兩組裡，hop 2 都先列用完整路徑比對到的 edge，再列只靠最後一段比對到的。`total` 兩者都算。
 
 `project_context` 包含 `languages`（`{name: string, files: integer, example: string}` 的清單）、`manifests`（路徑清單）、`signals`（物件清單，含字串 `kind`、`name`、`path`、`evidence`，以及選擇性的整數 `line`）和 `coverage`（計數器）。`security_review` 包含 `status`（string）、`checks`（字串清單）、`dependency_changes` 和 `deployment_changes`（路徑清單）。`tickets` 包含 `status`、`source`（string）、`checks`（字串清單）和 `items`（票證網址）。
+
+### 設定檔規則
+
+`profile_rules` 針對每份適用於受審 repo 的專案設定檔，列出涵蓋這次變更的規則 ID，規則格式見[設定檔規則](../../references/evidence.md#設定檔規則)。`map` 和 `trace` 沒有這個 key，因為規則是套用在變更上的。
+
+| 欄位 | 型別 | 意思 |
+|---|---|---|
+| source | string | 設定檔從哪裡來。`installed`：binary 所在的 skill 資料夾（`<skill>/bin/repo-context-review` 讀 `<skill>/references/projects/public/*/profile.md` 和 `<skill>/references/projects/secrets/*/profile.md`）。`embedded`：binary 不是從安裝目錄執行時（例如 `cargo run`），改用建置時內嵌的公開設定檔。`given`：`--profile` 指定的檔案 |
+| repositories | 字串清單 | checkout 的 remote（`git config` 裡的 `remote.*.url` 和 `remote.*.pushurl`），照下面的規則正規化、排序、去除重複 |
+| profiles | object 清單 | `repository:` 行列出 `repositories` 其中一個的設定檔，依路徑排序；符合幾份就列幾份，沒有符合的就是空清單。帶 `--profile` 時只會有那一份，不論是否符合 |
+| unread | integer | 略過的設定檔數：symlink、超過 512 KiB、不是 UTF-8、讀不到，或依路徑排在前 100 份之後。不會印出它們的路徑 |
+
+`profiles` 的每一項：
+
+| 欄位 | 型別 | 意思 |
+|---|---|---|
+| profile | string | 相對於 skill 資料夾的路徑，例如 `references/projects/public/floci/profile.md`，或 `--profile` 給的路徑 |
+| repository | string 或 null | 跟 remote 相符的那個宣告 repo。只有帶 `--profile` 且沒有 remote 相符時才是 null |
+| rules | integer | 設定檔裡不重複的規則 ID 數 |
+| applicable | 字串清單 | 至少涵蓋一個變更路徑的 `active` 規則 ID，依設定檔順序。沒有合法 `paths` 的規則涵蓋每次變更。改名的檔案，舊路徑和新路徑都算 |
+| not_active | `{id, status}` 清單 | 因為狀態而不套用的規則：`pending`、`retired`，或 `status` 寫錯、重複時的 `invalid` |
+| invalid_fields | `{id, key, reason}` 清單 | 被忽略的標籤。`key` 是欄位名稱；key 不認得或標籤不是 `key: value` 時是 null。`reason` 是 `invalid_value`、`repeated`、`unknown_key` 或 `malformed` |
+
+輸出只有規則 ID、欄位名稱和原因代碼，不會有規則內容或設定檔裡的值，所以私有設定檔的內容不會出現在輸出裡。沒有符合的設定檔不會列出名稱。remote 網址只留下 repo 路徑：去掉 scheme、使用者名稱、密碼、host 和 port，再去掉結尾的 `/` 和 `.git`。`https://github.com/Owner/Repo.git`、`ssh://git@github.com/owner/repo` 和 `git@github.com:owner/repo.git` 都變成 `owner/repo`。Azure DevOps 的 remote 變成 `org/project/repo`：`git@ssh.dev.azure.com:v3/org/project/repo` 去掉 `v3` 這一層，`https://org@dev.azure.com/org/project/_git/repo` 去掉 `_git` 這一層。比對不分大小寫、不看 host，所以兩個 host 上路徑相同也算符合。本機路徑和 `file://` remote 不列入。同一份設定檔裡出現兩次的規則 ID（例如雙語設定檔）只算一次，欄位以第一次出現的為準。fenced code block 裡的行不讀。
 
 ## 形狀
 
@@ -131,9 +156,10 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--focus` | 優先列出與掃描的目錄 |
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
 | `--ascii` | 只有 `diagram`。用 ASCII 字元取代框線字元繪圖 |
+| `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -149,6 +175,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 每個清單的筆數（--limit） | 1 到 200，預設 24。`changed` 至少顯示 50 筆 |
 | `areas` 的目錄數 | 20 |
 | `prior_reverts_for_changed_paths` 搜尋的提交數 | 1,000 |
+| `profile_rules` 讀取的設定檔 | 100 份，每份最多 512 KiB |
 
 | Exit code | 意義 |
 |---|---|

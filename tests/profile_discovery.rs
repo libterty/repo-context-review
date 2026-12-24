@@ -1,0 +1,253 @@
+//! `profile_rules` in the review JSON: profiles found by remote (embedded or from the install
+//! the binary runs from) and the one named by `--profile`. Every profile here is synthetic.
+
+// The tests copy the built binary into a fake install, write fixture files and run them.
+#![allow(clippy::disallowed_methods)]
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::{BIN, Fixture};
+use serde_json::{Value, json};
+
+const FLOCI: &str = "references/projects/public/floci/profile.md";
+
+const SHOP: &str = "# Shop profile\n\n`repository: example-org/shop`\n\n\
+- **T1** Tests.\n  `paths: src/test/**`\n\
+- **D1** Docs.\n  `paths: docs/**`\n\
+- **C1** Everything.\n\
+- **P1** Pending.\n  `status: pending`\n\
+- **X1** Typo.\n  `status: actve` `severity: high`\n";
+
+/// A repository with one commit, then a staged change to `src/test/A.java`.
+fn changed_repo(remotes: &[(&str, &str)]) -> Fixture {
+    let fx = Fixture::minimal();
+    for (name, url) in remotes {
+        fx.git(&["remote", "add", name, url]);
+    }
+    fx.write("src/test/A.java", "class A {}\n");
+    fx.git(&["add", "-A"]);
+    fx
+}
+
+fn rules(report: &Value) -> &Value {
+    report.get("profile_rules").expect("profile_rules")
+}
+
+#[test]
+fn no_matching_profile_gives_an_empty_list() {
+    let fx = changed_repo(&[("origin", "git@github.com:example-org/other.git")]);
+    let report = fx.call(&["review", "--staged"]);
+    assert_eq!(
+        rules(&report),
+        &json!({
+            "source": "embedded",
+            "repositories": ["example-org/other"],
+            "profiles": [],
+            "unread": 0
+        })
+    );
+    let bare = changed_repo(&[]);
+    assert_eq!(
+        rules(&bare.call(&["review", "--staged"]))["repositories"],
+        json!([])
+    );
+}
+
+#[test]
+fn an_embedded_profile_matches_by_its_repository_line() {
+    let fx = changed_repo(&[
+        ("origin", "git@github.com:example-org/fork.git"),
+        ("upstream", "https://github.com/Floci-IO/floci.git"),
+    ]);
+    let report = fx.call(&["review", "--staged"]);
+    let rules = rules(&report);
+    assert_eq!(rules["source"], "embedded");
+    let [profile] = rules["profiles"].as_array().expect("profiles").as_slice() else {
+        panic!("{rules}");
+    };
+    assert_eq!(profile["profile"], FLOCI);
+    assert_eq!(profile["repository"], "floci-io/floci");
+    let applicable: Vec<&str> = profile["applicable"]
+        .as_array()
+        .expect("applicable")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    // T5 has `paths: src/test/**`, T1 has no paths, C4 does not exist under a Java test path...
+    assert!(
+        applicable.contains(&"T5") && applicable.contains(&"T1"),
+        "{applicable:?}"
+    );
+    // ...and no rule text reaches the output.
+    let text = serde_json::to_string(rules).expect("json");
+    assert!(!text.contains("Thread.sleep"), "{text}");
+}
+
+#[test]
+fn profile_names_one_file_and_skips_discovery() {
+    let fx = changed_repo(&[("upstream", "https://github.com/floci-io/floci.git")]);
+    let path = fx.tempdir().join("shop.md");
+    std::fs::write(&path, SHOP).expect("write profile");
+    let given = path.to_str().expect("utf8 path");
+    let report = fx.call(&["review", "--staged", "--profile", given]);
+    assert_eq!(
+        rules(&report),
+        &json!({
+            "source": "given",
+            "repositories": ["floci-io/floci"],
+            "profiles": [{
+                "profile": given.replace('\\', "/"),
+                "repository": null,
+                "rules": 5,
+                "applicable": ["T1", "C1"],
+                "not_active": [
+                    {"id": "P1", "status": "pending"},
+                    {"id": "X1", "status": "invalid"}
+                ],
+                "invalid_fields": [
+                    {"id": "X1", "key": "status", "reason": "invalid_value"},
+                    {"id": "X1", "key": "severity", "reason": "invalid_value"}
+                ]
+            }],
+            "unread": 0
+        })
+    );
+}
+
+#[test]
+fn an_unreadable_profile_fails_the_run() {
+    let fx = changed_repo(&[]);
+    let missing = fx.tempdir().join("missing.md");
+    let out = fx.call_fail(&[
+        "review",
+        "--staged",
+        "--profile",
+        missing.to_str().expect("utf8"),
+    ]);
+    assert_eq!(out.code, Some(1), "{out:?}");
+    assert!(out.stderr.contains("Cannot read profile"), "{}", out.stderr);
+    assert!(out.stdout.is_empty());
+    #[cfg(unix)]
+    {
+        let real = fx.tempdir().join("real.md");
+        std::fs::write(&real, SHOP).expect("write");
+        let link = fx.tempdir().join("link.md");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let out = fx.call_fail(&[
+            "review",
+            "--staged",
+            "--profile",
+            link.to_str().expect("utf8"),
+        ]);
+        assert_eq!(out.code, Some(1), "{out:?}");
+    }
+}
+
+/// `<tempdir>/skill` laid out like an install, with the built binary in `bin/`.
+fn fake_install(fx: &Fixture) -> PathBuf {
+    let skill = fx.tempdir().join("skill");
+    let write = |relative: &str, text: &str| {
+        let path = skill.join(relative);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, text).expect("write");
+    };
+    write("SKILL.md", "synthetic\n");
+    write("references/projects/public/shop/profile.md", SHOP);
+    // The folder name says nothing: only the repository line counts.
+    write(
+        "references/projects/secrets/example-repo/profile.md",
+        "# Other\n\n`repository: example-org/not-this-one`\n\n- **Z1** x\n",
+    );
+    write(
+        "references/projects/secrets/azure/profile.md",
+        "# Azure\n\n`repository: example-org/example-project/example-repo`\n\n- **A1** x\n  `paths: src/**`\n",
+    );
+    write(
+        "references/projects/secrets/empty/notes.txt",
+        "not a profile\n",
+    );
+    std::fs::create_dir_all(skill.join("bin")).expect("bin");
+    let name = Path::new(BIN).file_name().expect("binary name");
+    std::fs::copy(BIN, skill.join("bin").join(name)).expect("copy binary");
+    skill
+}
+
+fn run_installed(fx: &Fixture, skill: &Path, args: &[&str]) -> Value {
+    let name = Path::new(BIN).file_name().expect("binary name");
+    let mut cmd = Command::new(skill.join("bin").join(name));
+    cmd.args(args).current_dir(&fx.repo);
+    fx.configure(&mut cmd);
+    let out = cmd.output().expect("run installed binary");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("JSON")
+}
+
+#[test]
+fn an_installed_binary_reads_the_profiles_beside_it() {
+    let fx = changed_repo(&[
+        (
+            "origin",
+            "https://example-org@dev.azure.com/example-org/example-project/_git/example-repo",
+        ),
+        ("shop", "git@github.com:example-org/shop.git"),
+    ]);
+    let skill = fake_install(&fx);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        skill.join("references/projects/public/shop"),
+        skill.join("references/projects/public/linked"),
+    )
+    .expect("symlink");
+    let report = run_installed(&fx, &skill, &["review", "--staged"]);
+    let rules = rules(&report);
+    assert_eq!(rules["source"], "installed");
+    assert_eq!(
+        rules["repositories"],
+        json!([
+            "example-org/example-project/example-repo",
+            "example-org/shop"
+        ])
+    );
+    let found: Vec<(&str, &str, &Value)> = rules["profiles"]
+        .as_array()
+        .expect("profiles")
+        .iter()
+        .map(|p| {
+            (
+                p["profile"].as_str().unwrap_or_default(),
+                p["repository"].as_str().unwrap_or_default(),
+                &p["applicable"],
+            )
+        })
+        .collect();
+    let azure = json!(["A1"]);
+    let shop = json!(["T1", "C1"]);
+    assert_eq!(
+        found,
+        [
+            (
+                "references/projects/public/shop/profile.md",
+                "example-org/shop",
+                &shop
+            ),
+            (
+                "references/projects/secrets/azure/profile.md",
+                "example-org/example-project/example-repo",
+                &azure
+            ),
+        ]
+    );
+    let unread = if cfg!(unix) { 1 } else { 0 };
+    assert_eq!(rules["unread"], unread);
+    // Profiles that did not match are not named.
+    let text = serde_json::to_string(rules).expect("json");
+    assert!(!text.contains("not-this-one") && !text.contains("secrets/example-repo"));
+}
