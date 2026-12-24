@@ -27,7 +27,7 @@ pub(super) struct Changes {
     pub(super) prior_reverts: Option<Shown<Revert>>,
 }
 
-/// The two sides of a review and where to read them.
+/// The snapshot, for a review also its base side, and where to read them.
 pub(super) struct Reading<'a> {
     pub(super) git: &'a Git,
     pub(super) diff: &'a [OsString],
@@ -52,17 +52,7 @@ impl Reading<'_> {
         coverage: &mut Counter,
         terms: &mut TermBuilder,
     ) -> Result<Changes, String> {
-        let mut selected: Vec<&RepoPath> = changed
-            .iter()
-            .filter(|path| !rules::is_skipped(path.as_bytes()))
-            .collect();
-        selected.sort_by_cached_key(|path| {
-            (
-                !self.focus.contains(path.as_bytes()),
-                path.as_bytes().to_vec(),
-            )
-        });
-        selected.truncate(CHANGED_FILES);
+        let selected = self.select(changed);
         coverage.set("changed_skipped", changed.len() - selected.len());
         let mut edits: Vec<(&RepoPath, Edits)> = Vec::with_capacity(selected.len());
         for path in &selected {
@@ -85,26 +75,46 @@ impl Reading<'_> {
             terms.infer_stem(path);
         }
         let paths: Vec<RepoPath> = selected.iter().map(|path| (*path).clone()).collect();
-        let prior_commits = if paths.is_empty() {
-            None
-        } else {
-            Some(self.git.prior_commits(self.old, &paths)?)
-        };
-        let prior_reverts = if paths.is_empty() || self.plan == Plan::Basic {
-            None
-        } else {
-            Some(Shown::new(
-                self.git.prior_reverts(self.old, &paths)?,
-                self.limit,
-            ))
-        };
         Ok(Changes {
             hunks,
             before_scan,
             after_scan,
-            prior_commits,
-            prior_reverts,
+            prior_commits: self.prior_commits(&paths)?,
+            prior_reverts: self.prior_reverts(&paths)?,
         })
+    }
+
+    /// The first 60 changed files that are not skipped, under the focus first, then by path.
+    fn select<'c>(&self, changed: &'c [RepoPath]) -> Vec<&'c RepoPath> {
+        let mut selected: Vec<&RepoPath> = changed
+            .iter()
+            .filter(|path| !rules::is_skipped(path.as_bytes()))
+            .collect();
+        selected.sort_by_cached_key(|path| {
+            (
+                !self.focus.contains(path.as_bytes()),
+                path.as_bytes().to_vec(),
+            )
+        });
+        selected.truncate(CHANGED_FILES);
+        selected
+    }
+
+    /// The earlier commits of the selected files, if any.
+    fn prior_commits(&self, paths: &[RepoPath]) -> Result<Option<Vec<String>>, String> {
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(self.git.prior_commits(self.old, paths)?))
+    }
+
+    /// For `--plan advanced`, the earlier reverts of the selected files, if any.
+    fn prior_reverts(&self, paths: &[RepoPath]) -> Result<Option<Shown<Revert>>, String> {
+        if paths.is_empty() || self.plan == Plan::Basic {
+            return Ok(None);
+        }
+        let reverts = self.git.prior_reverts(self.old, paths)?;
+        Ok(Some(Shown::new(reverts, self.limit)))
     }
 }
 
