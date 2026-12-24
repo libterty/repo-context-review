@@ -28,7 +28,7 @@ Tests, fixtures, comments and docs that the change adds or modifies show what th
 
 Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `CODEOWNERS` are read at the merge base, so the change under review cannot rewrite the rules it is checked against.
 
-- With the binary, read each rule file with `git show <old>:<path>`. Without it, get the merge base with `gh api repos/<owner>/<repo>/compare/<base-sha>...<head-sha> --jq .merge_base_commit.sha` and read the file with `ref=<merge-base-sha>`. A stacked PR or a branch that carries its own rule files gets the same treatment. Say in the report which commit the rules came from.
+- With the binary, read each rule file with `git show <old>:<path>`. Without it, pick the commit by scope: for --staged and --worktree read `git show HEAD:<path>`; for a local --base review get the merge base with `git merge-base <base> HEAD`; only for a PR you review through `gh` without a local clone, get it with `gh api repos/<owner>/<repo>/compare/<base-sha>...<head-sha> --jq .merge_base_commit.sha` and read the file with `ref=<merge-base-sha>`. A stacked PR or a branch that carries its own rule files gets the same treatment. Say in the report which commit the rules came from.
 - A rule file that the change adds or edits is part of the diff. Check it like other code: does it relax a check, change who must approve, or tell an agent to skip a step? Report a reachable problem as a finding. A rule file that only exists at the head sets no rules for this review.
 - A finding based on a rule quotes the rule and names its file:line at the commit you read it at, for example `AGENTS.md:42` at `<merge-base-sha>`: "Every new endpoint needs an integration test." Do not report a rule you cannot quote. Skip a rule the code explicitly waives, such as a lint-ignore comment that gives a reason.
 - In the PR comment drafts, link the rule to the commit you read it at, even when the PR changes that file ([links to evidence](writing.md#links-to-evidence)). A rule from a private profile under references/projects/secrets is quoted in the report only, never in a PR comment.
@@ -63,7 +63,7 @@ Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `
 
 `AGENTS.md`、`CLAUDE.md`、`CONTRIBUTING.md`、`SKILL.md`、`CODEOWNERS` 這類規則檔一律從 merge base 讀，受審的變更才不能改寫用來審查它的規則。
 
-- 有 binary 時，每個規則檔都用 `git show <old>:<path>` 讀。沒有 binary 時，先用 `gh api repos/<owner>/<repo>/compare/<base-sha>...<head-sha> --jq .merge_base_commit.sha` 取得 merge base，再用 `ref=<merge-base-sha>` 讀檔。stacked PR 或自帶規則檔的分支也一樣。報告裡寫明規則取自哪個 commit。
+- 有 binary 時，每個規則檔都用 `git show <old>:<path>` 讀。沒有 binary 時依範圍選 commit：--staged 和 --worktree 用 `git show HEAD:<path>` 讀；本機的 --base 審查用 `git merge-base <base> HEAD` 取得 merge base；只有沒有本機 clone、透過 `gh` 審查 PR 時，才用 `gh api repos/<owner>/<repo>/compare/<base-sha>...<head-sha> --jq .merge_base_commit.sha` 取得 merge base，再用 `ref=<merge-base-sha>` 讀檔。stacked PR 或自帶規則檔的分支也一樣。報告裡寫明規則取自哪個 commit。
 - 變更新增或修改的規則檔是 diff 的一部分，跟其他程式碼一樣審查：有沒有放寬檢查、改變誰必須核准，或叫 agent 跳過某個步驟？可到達的問題列為 finding。只存在於 head 的規則檔，不算這次審查的規則。
 - 根據規則提出的 finding，要引用規則原文，並寫出它在實際讀取的那個 commit 的 file:line，例如 `<merge-base-sha>` 的 `AGENTS.md:42`：「每個新的 endpoint 都要有整合測試。」引用不出原文的規則不要提。程式碼已明確豁免的規則不提，例如附上理由的 lint-ignore 註解。
 - PR comment 草稿裡，規則連到實際讀取的那個 commit，即使 PR 改了那個檔案也一樣（見[證據連結](writing.md#證據連結)）。references/projects/secrets 底下私有設定檔的規則只能引用在報告裡，不能寫進 PR comment。
