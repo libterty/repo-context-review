@@ -1,8 +1,9 @@
-//! Builds git argument lists and the one `Command` every git call starts from.
+//! Builds git argument lists and the one `Command` every git call starts from, and is the only
+//! place that creates or runs a git process.
 
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 use crate::paths::{RepoPath, os_from_bytes};
 
@@ -182,6 +183,19 @@ pub(super) fn guard_command(dir: &Path, args: &[OsString]) -> Command {
     }
     cmd.env("LC_ALL", "C");
     cmd
+}
+
+/// Runs `cmd` to completion and returns its output, whatever the exit status.
+pub(super) fn output_of(mut cmd: Command) -> Result<Output, String> {
+    cmd.output().map_err(|err| format!("Git failed: {err}"))
+}
+
+/// Starts `cmd` with piped stdin and stdout and discarded stderr.
+pub(super) fn spawn_piped(mut cmd: Command) -> Result<Child, String> {
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    cmd.spawn().map_err(|err| format!("Git failed: {err}"))
 }
 
 pub(super) fn git_error(stderr: &str) -> String {

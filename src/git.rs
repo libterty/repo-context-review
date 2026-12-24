@@ -1,6 +1,7 @@
-//! The only module that spawns a process. Every call goes through `command`, so the fixed
-//! hardening prefix, the environment, the working directory and the argument order live in one
-//! place. Arguments are `OsString`s handed straight to the process: no shell, no joining.
+//! Git access. Only `git/command.rs` creates and runs processes. Every call goes through
+//! `command`, so the fixed hardening prefix, the environment, the working directory and the
+//! argument order live in one place. Arguments are `OsString`s handed straight to the process:
+//! no shell, no joining.
 //!
 //! Program lookup: `Command::new("git")` is resolved by std. Its documentation lists the search
 //! order on Windows as the child's PATH if set explicitly, the directory of the current executable,
@@ -14,7 +15,6 @@ mod parse;
 use std::ffi::{OsStr, OsString};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use crate::paths::{RepoPath, os_from_bytes};
 
@@ -22,7 +22,7 @@ pub use command::{
     ENV, PREFIX, REVERT_SCAN, changed_args, command, edits_args, full_args, literal_pathspec,
     log_args, rev_args, revert_log_args, run,
 };
-use command::{git_error, guard_command, os_args};
+use command::{git_error, guard_command, os_args, output_of, spawn_piped};
 pub use objects::{Object, ObjectStream};
 pub use parse::{
     Edits, REMOTE_URL_KEYS, Revert, Span, UNMERGED, parse_hunks, parse_inventory,
@@ -50,11 +50,10 @@ impl Git {
 
     /// Starts `git cat-file --batch`, which answers one object id per request.
     pub fn object_stream(&self) -> Result<ObjectStream, String> {
-        let mut cmd = command(self.dir.as_deref(), &os_args(&["cat-file", "--batch"]));
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut child = cmd.spawn().map_err(|err| format!("Git failed: {err}"))?;
+        let mut child = spawn_piped(command(
+            self.dir.as_deref(),
+            &os_args(&["cat-file", "--batch"]),
+        ))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err("Git failed: no pipe to cat-file".to_owned());
         };
@@ -75,9 +74,10 @@ impl Git {
     /// The work tree that contains `dir`, or `None` when `dir` is in no repository. Any other
     /// Git failure is an error, so a caller guarding private files fails closed.
     pub fn work_tree_of(dir: &Path) -> Result<Option<PathBuf>, String> {
-        let output = guard_command(dir, &os_args(&["rev-parse", "--show-toplevel"]))
-            .output()
-            .map_err(|err| format!("Git failed: {err}"))?;
+        let output = output_of(guard_command(
+            dir,
+            &os_args(&["rev-parse", "--show-toplevel"]),
+        ))?;
         if output.status.success() {
             let out = output.stdout;
             let trimmed = out.strip_suffix(b"\n").unwrap_or(&out);
@@ -94,9 +94,7 @@ impl Git {
     pub fn is_ignored(top: &Path, path: &Path) -> Result<bool, String> {
         let mut args = os_args(&["check-ignore", "-q", "--"]);
         args.push(path.as_os_str().to_owned());
-        let output = guard_command(top, &args)
-            .output()
-            .map_err(|err| format!("Git failed: {err}"))?;
+        let output = output_of(guard_command(top, &args))?;
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
@@ -108,9 +106,7 @@ impl Git {
     pub fn tracks_any(top: &Path, path: &Path) -> Result<bool, String> {
         let mut args = os_args(&["ls-files", "-z", "--"]);
         args.push(path.as_os_str().to_owned());
-        let output = guard_command(top, &args)
-            .output()
-            .map_err(|err| format!("Git failed: {err}"))?;
+        let output = output_of(guard_command(top, &args))?;
         if !output.status.success() {
             return Err(git_error(&String::from_utf8_lossy(&output.stderr)));
         }
@@ -151,9 +147,7 @@ impl Git {
     /// `insteadOf` rewriting). No remote is an empty list.
     pub fn remote_urls(&self) -> Result<Vec<String>, String> {
         let args = os_args(&["config", "-z", "--get-regexp", REMOTE_URL_KEYS]);
-        let output = command(self.dir.as_deref(), &args)
-            .output()
-            .map_err(|err| format!("Git failed: {err}"))?;
+        let output = output_of(command(self.dir.as_deref(), &args))?;
         match output.status.code() {
             Some(0) => Ok(parse_remote_urls(&output.stdout)),
             // `--get-regexp` exits 1 when no key matches.
