@@ -39,8 +39,8 @@ const DOCS: [(&str, &[u8]); 8] = [
     ),
     ("references/map.md", include_bytes!("../references/map.md")),
     (
-        "references/projects/floci.md",
-        include_bytes!("../references/projects/floci.md"),
+        "references/projects/public/floci/profile.md",
+        include_bytes!("../references/projects/public/floci/profile.md"),
     ),
 ];
 /// Downloads and verifies a release, then reinstalls. Network use stays in this script, which the
@@ -50,7 +50,12 @@ const UPGRADE_SCRIPT: (&str, &[u8]) = (
     include_bytes!("../scripts/repo-context-review-upgrade"),
 );
 
-const SUBDIRS: [&str; 2] = ["references", "references/projects"];
+const SUBDIRS: [&str; 4] = [
+    "references",
+    "references/projects",
+    "references/projects/public",
+    "references/projects/public/floci",
+];
 
 /// Installs for `target` and returns the directories written, in order.
 pub fn run(target: Target) -> Result<Vec<PathBuf>, String> {

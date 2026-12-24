@@ -60,6 +60,7 @@ make check
 - 根目錄的 README、貢獻指南、文件索引、操作指南和契約文件都有獨立的繁體中文版（`*.zh-TW.md`）。
 - `SKILL.md` 和 `references/*.md` 是單檔雙語，英文在前、繁體中文在後，兩半要一起改。
 - 繁體中文用台灣的用語和寫法。
+- 每份設定檔都是以 repo 命名的資料夾裡的 `profile.md`：公開 repo 放在 `references/projects/public/<repo>/profile.md`，私有 repo 放在 `references/projects/secrets/<repo>/profile.md`。公開設定檔會打包進 binary：把它加進 `src/install.rs` 的 `DOCS`，資料夾加進 `SUBDIRS`。
 - `references/projects/secrets/` 放私有 repo 的本機專用設定檔。git 會忽略它，binary 不會打包它，測試也會跳過它。不要把它加進 `src/install.rs` 的 `DOCS`。在 checkout 裡執行 `repo-context-review sync-profiles` 可以把它複製到兩個使用者安裝目錄；如果目的地在某個 Git repo 裡（例如放 `~/.claude` 的 dotfiles repo）而且會被 commit，它會拒絕。升級腳本會把設定檔搬到新安裝。
 
 ## 安全問題

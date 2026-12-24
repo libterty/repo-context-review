@@ -21,7 +21,7 @@ const DOCS: [&str; 8] = [
     "references/tickets.md",
     "references/report.md",
     "references/map.md",
-    "references/projects/floci.md",
+    "references/projects/public/floci/profile.md",
 ];
 
 fn package_file(relative: &str) -> Vec<u8> {
