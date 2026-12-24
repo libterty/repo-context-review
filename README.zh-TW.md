@@ -59,7 +59,7 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 請將 origin/main 換成實際的合併目標。想看本機修改時，可以用 `review --staged` 或 `review --worktree`。
 
-審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附兩份草稿：一則 PR summary comment，以及一份 code review，每個問題各寫成一則短 inline comment，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。不會自動發出，可以自己貼上，或請 Agent 加成 pending review。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
+審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附兩份草稿，沒有問題也一樣：一則 PR summary comment，以及一份 code review，每個問題各寫成一則短 inline comment，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。審查 GitHub 上的 PR 時，Agent 預設把 code review 加到 PR 上成為 pending review。pending review 是只有你看得到的草稿，你叫 Agent 送出之前，其他人都看不到；送出時 Agent 會先發 PR summary，再送出 review。不想發到 PR 上，就跟 Agent 說「不要發」，內容只會留在回覆裡。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
 
 PR 的 head commit 不在你的 clone 裡時（審別人的 PR 通常是這樣），Agent 會先問你，同意才把它 fetch 到另一個 ref，再用固定的 SHA 執行 CLI。也可以先自己 fetch：
 

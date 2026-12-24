@@ -2,7 +2,7 @@
 
 This guide covers the map, trace and review reports and the PR comment drafts that follow a review. The first section applies to both. The sections after it add rules for PR comments only.
 
-The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review ends with two drafts by default: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. Never post a draft unless the user says to.
+The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review always ends with two drafts, even when it has no findings: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. For a PR, the code review goes on the PR as a pending review by default, which only its author sees ([Post as a pending review](#post-as-a-pending-review)); nothing becomes visible to others until the user says to submit. Never post anything else from a review, such as a summary you wrote yourself.
 
 ## Rules for reports and comments
 
@@ -168,7 +168,10 @@ For the diagram:
 
 ### Post as a pending review
 
-When the user asks to post the drafts, post the code review as a pending review and print both bodies in your reply. The PR summary is not posted yet. Only the pending review's author sees it until it is submitted.
+After a review of a GitHub PR, post the code review as a pending review without waiting to be asked, and print both bodies in your reply. Do this when there are no findings too. The PR summary is not posted yet. Only the pending review's author sees it until it is submitted.
+
+- Do not create the pending review when the user says not to post, when the review has no PR (a local `--base` branch), or when the user already has a pending review on that PR. Print both drafts anyway, and in the last case say that the existing one blocks a new one.
+- If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
 
 - Create it in one request: `POST /repos/{owner}/{repo}/pulls/{number}/reviews` with `body` (the code review), `commit_id` (the reviewed head SHA) and `comments` (the inline comments), and no `event`. Without `event` the review stays `PENDING`.
 - GitHub allows one pending review per user per PR. A second create fails with 422 "User can only have one pending review per pull request". REST `POST /repos/{owner}/{repo}/pulls/{number}/comments` also fails with 422 while the pending review exists, so it cannot add a comment to it either.
@@ -258,7 +261,7 @@ What the drafts do with them:
 
 這份指引適用於 map、trace、review 的報告，以及審查後附上的 PR comment 草稿。第一節兩者都適用，後面幾節是 PR comment 另外要守的規則。
 
-審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面預設就附上兩份草稿：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。使用者沒說要發，就不要發出去。
+審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面一定附上兩份草稿，沒有問題也一樣：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。審查 PR 時，code review 預設發成 pending review，只有建立的人看得到（見[用 pending review 發出](#用-pending-review-發出)）；使用者說要送出之前，其他人都看不到。審查結果不要用其他形式發到 PR 上，例如自己另外寫的摘要。
 
 ## 報告和 comment 共用的規則
 
@@ -426,7 +429,10 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 
 ### 用 pending review 發出
 
-使用者要你發草稿時，把 code review 發成 pending review，並在回覆裡印出兩份內容。PR summary 這時還不發。pending review 在送出前只有建立的人看得到。
+審查 GitHub 上的 PR 後，不用等使用者要求，就把 code review 發成 pending review，並在回覆裡印出兩份內容。沒有問題時也一樣。PR summary 這時還不發。pending review 在送出前只有建立的人看得到。
+
+- 使用者說不要發、這次審查沒有 PR（本機的 `--base` 分支），或使用者在那個 PR 已經有 pending review 時，不建立 pending review。兩份草稿照樣印出；已經有 pending review 時，要說明它會擋住新的 pending review。
+- 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
 
 - 一次建立：`POST /repos/{owner}/{repo}/pulls/{number}/reviews`，同一個 request 帶 `body`（code review）、`commit_id`（審查的 head SHA）和 `comments`（inline comment），不帶 `event`。沒有 `event`，review 就會停在 `PENDING`。
 - GitHub 規定同一個人在同一個 PR 只能有一個 pending review。再建立一次會回 422「User can only have one pending review per pull request」。pending review 還在的時候，REST 的 `POST /repos/{owner}/{repo}/pulls/{number}/comments` 也會回 422，所以也不能用它把 comment 加進 pending review。
