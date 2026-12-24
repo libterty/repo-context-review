@@ -1,6 +1,7 @@
 //! `profile_rules` in the review JSON: which rules of the matching profiles cover the change.
-//! A profile matches when one of its `repository:` badges equals one of the checkout's remotes
-//! (see `remote`), or when it was named with `--profile`. Only rule IDs are written, never rule
+//! A profile matches when one of its `repository:` badges, a canonical HTTPS URL, equals the
+//! canonical URL of one of the checkout's remotes (see `remote`), comparing host and path, or
+//! when it was named with `--profile`. Only rule IDs are written, never rule
 //! text, and the paths of profiles that did not match are never written.
 
 pub mod discover;
@@ -20,7 +21,7 @@ use parse::{InvalidField, Profile, Rule, Status};
 pub struct ProfileRules {
     /// `installed`, `embedded` or `given`.
     pub source: &'static str,
-    /// The checkout's remotes in their comparable form, sorted, without repeats.
+    /// The checkout's remotes as repository paths, sorted, without repeats.
     pub repositories: Vec<String>,
     /// The matching profiles; empty when none matched.
     pub profiles: Vec<ProfileEntry>,
@@ -31,7 +32,7 @@ pub struct ProfileRules {
 #[derive(Debug, Serialize)]
 pub struct ProfileEntry {
     pub profile: String,
-    /// The declared repository that matched a remote; `None` only for `--profile`.
+    /// The declared repository URL that matched a remote; `None` only for `--profile`.
     pub repository: Option<String>,
     /// Distinct rule IDs in the profile.
     pub rules: usize,
@@ -55,13 +56,15 @@ pub fn profile_rules(
     given: Option<&Path>,
     changed: &[RepoPath],
 ) -> Result<ProfileRules, String> {
-    let mut repositories: Vec<String> = git
+    let remotes: Vec<remote::Remote> = git
         .remote_urls()?
         .iter()
         .filter_map(|url| remote::from_url(url))
         .collect();
+    let mut repositories: Vec<String> = remotes.iter().map(|r| r.path.clone()).collect();
     repositories.sort();
     repositories.dedup();
+    let urls: Vec<String> = remotes.into_iter().map(|r| r.url).collect();
     let (source, loaded, unread, require_match) = match given {
         Some(path) => ("given", vec![discover::given(path)?], 0, false),
         None => {
@@ -69,15 +72,22 @@ pub fn profile_rules(
             (found.source, found.profiles, found.unread, true)
         }
     };
+    let mut invalid_headers = 0;
     let profiles = loaded
         .iter()
         .filter_map(|profile| {
             let parsed = parse::parse(&profile.text);
-            let repository = matched(&parsed, &repositories);
+            let repository = matched(&parsed, &urls);
+            if repository.is_none() && require_match && has_invalid_header(&parsed) {
+                invalid_headers += 1;
+            }
             (repository.is_some() || !require_match)
                 .then(|| entry(&profile.name, repository, parsed, changed))
         })
         .collect();
+    if let Some(warning) = invalid_header_warning(invalid_headers) {
+        eprintln!("{warning}");
+    }
     Ok(ProfileRules {
         source,
         repositories,
@@ -86,7 +96,29 @@ pub fn profile_rules(
     })
 }
 
-/// The first declared repository that is also a remote.
+/// Whether a `repository:` badge of the profile was not a canonical HTTPS URL.
+fn has_invalid_header(profile: &Profile) -> bool {
+    profile
+        .invalid_fields
+        .iter()
+        .any(|field| field.key == Some(parse::REPOSITORY_KEY))
+}
+
+/// The stderr line for profiles that discovery skipped and whose `repository:` header is not a
+/// canonical HTTPS URL, such as a bare `owner/repo` written before 1.4.1. Only the count is
+/// printed: a private profile's path and values stay out of the output.
+fn invalid_header_warning(count: usize) -> Option<String> {
+    let noun = if count == 1 { "profile" } else { "profiles" };
+    (count > 0).then(|| {
+        format!(
+            "{}: {count} {noun} skipped: repository header is not a canonical HTTPS URL; \
+             see references/evidence.md#profile-rules",
+            crate::cli::PROGRAM
+        )
+    })
+}
+
+/// The first declared repository URL that is also the canonical URL of a remote.
 fn matched(profile: &Profile, remotes: &[String]) -> Option<String> {
     profile
         .repositories
@@ -150,7 +182,7 @@ mod tests {
             .collect()
     }
 
-    const PROFILE: &str = "# P\n`repository: example-org/shop`\n\
+    const PROFILE: &str = "# P\n`repository: https://github.com/example-org/shop`\n\
 - **T1** Tests.\n  `paths: src/test/**`\n\
 - **D1** Docs.\n  `paths: docs/** *.md`\n\
 - **C1** Everything.\n\
@@ -200,15 +232,44 @@ mod tests {
     }
 
     #[test]
+    fn the_invalid_header_warning_prints_only_a_count() {
+        assert_eq!(invalid_header_warning(0), None);
+        assert_eq!(
+            invalid_header_warning(1).as_deref(),
+            Some(
+                "repo-context-review: 1 profile skipped: repository header is not a canonical \
+                 HTTPS URL; see references/evidence.md#profile-rules"
+            )
+        );
+        assert!(invalid_header_warning(2).is_some_and(|w| w.contains(": 2 profiles skipped:")));
+        assert!(has_invalid_header(&parse::parse(
+            "# A\n`repository: o/r`\n"
+        )));
+        assert!(!has_invalid_header(&parse::parse(PROFILE)));
+    }
+
+    #[test]
     fn matching_needs_a_declared_repository_among_the_remotes() {
         let profile = parse::parse(PROFILE);
+        let url = |remote: &str| remote::from_url(remote).map(|r| r.url).expect(remote);
         assert_eq!(
-            matched(&profile, &["example-org/shop".to_owned()]).as_deref(),
-            Some("example-org/shop")
+            matched(&profile, &[url("git@github.com:Example-Org/shop.git")]).as_deref(),
+            Some("https://github.com/example-org/shop")
         );
-        assert_eq!(matched(&profile, &["example-org/other".to_owned()]), None);
         assert_eq!(
-            matched(&parse::parse("- **A1** x\n"), &["a/b".to_owned()]),
+            matched(&profile, &[url("git@github.com:example-org/other.git")]),
+            None
+        );
+        // The same path on another host is another repository.
+        assert_eq!(
+            matched(
+                &profile,
+                &[url("https://gitlab.example/example-org/shop.git")]
+            ),
+            None
+        );
+        assert_eq!(
+            matched(&parse::parse("- **A1** x\n"), &[url("git@github.com:a/b")]),
             None
         );
     }

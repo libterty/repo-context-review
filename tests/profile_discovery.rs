@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 const FLOCI: &str = "references/projects/public/floci/profile.md";
 
-const SHOP: &str = "# Shop profile\n\n`repository: example-org/shop`\n\n\
+const SHOP: &str = "# Shop profile\n\n`repository: https://github.com/example-org/shop`\n\n\
 - **T1** Tests.\n  `paths: src/test/**`\n\
 - **D1** Docs.\n  `paths: docs/**`\n\
 - **C1** Everything.\n\
@@ -110,7 +110,7 @@ fn an_embedded_profile_matches_by_its_repository_line() {
         panic!("{rules}");
     };
     assert_eq!(profile["profile"], FLOCI);
-    assert_eq!(profile["repository"], "floci-io/floci");
+    assert_eq!(profile["repository"], "https://github.com/floci-io/floci");
     let applicable: Vec<&str> = profile["applicable"]
         .as_array()
         .expect("applicable")
@@ -200,11 +200,11 @@ fn fake_install(fx: &Fixture) -> PathBuf {
     // The folder name says nothing: only the repository line counts.
     write(
         "references/projects/secrets/example-repo/profile.md",
-        "# Other\n\n`repository: example-org/not-this-one`\n\n- **Z1** x\n",
+        "# Other\n\n`repository: https://github.com/example-org/not-this-one`\n\n- **Z1** x\n",
     );
     write(
         "references/projects/secrets/azure/profile.md",
-        "# Azure\n\n`repository: example-org/example-project/example-repo`\n\n- **A1** x\n  `paths: src/**`\n",
+        "# Azure\n\n`repository: https://dev.azure.com/example-org/example-project/_git/example-repo`\n\n- **A1** x\n  `paths: src/**`\n",
     );
     write(
         "references/projects/secrets/empty/notes.txt",
@@ -276,12 +276,12 @@ fn an_installed_binary_reads_the_profiles_beside_it() {
         [
             (
                 "references/projects/public/shop/profile.md",
-                "example-org/shop",
+                "https://github.com/example-org/shop",
                 &shop
             ),
             (
                 "references/projects/secrets/azure/profile.md",
-                "example-org/example-project/example-repo",
+                "https://dev.azure.com/example-org/example-project/_git/example-repo",
                 &azure
             ),
         ]
@@ -291,4 +291,196 @@ fn an_installed_binary_reads_the_profiles_beside_it() {
     // Profiles that did not match are not named.
     let text = serde_json::to_string(rules).expect("json");
     assert!(!text.contains("not-this-one") && !text.contains("secrets/example-repo"));
+}
+
+#[test]
+fn every_github_and_azure_form_matches_the_canonical_header() {
+    let fx = changed_repo(&[
+        ("shop", "https://example.com/placeholder/shop"),
+        ("azure", "https://example.com/placeholder/azure"),
+    ]);
+    let skill = fake_install(&fx);
+    for (shop, azure) in [
+        (
+            "https://github.com/example-org/shop.git",
+            "https://example-org@dev.azure.com/example-org/example-project/_git/example-repo",
+        ),
+        (
+            "ssh://git@github.com:22/Example-Org/Shop.git",
+            "git@ssh.dev.azure.com:v3/example-org/example-project/example-repo",
+        ),
+        (
+            "git@github.com:example-org/shop",
+            "ssh://git@ssh.dev.azure.com/v3/Example-Org/Example-Project/Example-Repo",
+        ),
+    ] {
+        fx.git(&["remote", "set-url", "shop", shop]);
+        fx.git(&["remote", "set-url", "azure", azure]);
+        let report = run_installed(&fx, &skill, &["review", "--staged"]);
+        let matched: Vec<&str> = rules(&report)["profiles"]
+            .as_array()
+            .expect("profiles")
+            .iter()
+            .filter_map(|p| p["repository"].as_str())
+            .collect();
+        assert_eq!(
+            matched,
+            [
+                "https://github.com/example-org/shop",
+                "https://dev.azure.com/example-org/example-project/_git/example-repo"
+            ],
+            "{shop} {azure}"
+        );
+    }
+}
+
+#[test]
+fn the_same_path_on_another_host_does_not_match() {
+    let fx = changed_repo(&[("origin", "https://gitlab.example/floci-io/floci.git")]);
+    let report = fx.call(&["review", "--staged"]);
+    assert_eq!(rules(&report)["repositories"], json!(["floci-io/floci"]));
+    assert_eq!(rules(&report)["profiles"], json!([]));
+}
+
+#[test]
+fn a_bare_path_header_is_invalid_and_never_matches() {
+    let fx = changed_repo(&[("origin", "git@github.com:example-org/shop.git")]);
+    let path = fx.tempdir().join("old.md");
+    std::fs::write(
+        &path,
+        "# Old\n\n`repository: example-org/shop`\n\n- **T1** x\n",
+    )
+    .expect("write profile");
+    let report = fx.call(&[
+        "review",
+        "--staged",
+        "--profile",
+        path.to_str().expect("utf8"),
+    ]);
+    let [profile] = rules(&report)["profiles"]
+        .as_array()
+        .expect("profiles")
+        .as_slice()
+    else {
+        panic!("{report}");
+    };
+    assert_eq!(profile["repository"], Value::Null);
+    assert_eq!(
+        profile["invalid_fields"],
+        json!([{"id": "", "key": "repository", "reason": "invalid_value"}])
+    );
+}
+
+#[test]
+fn credentials_in_a_remote_never_reach_the_output() {
+    let fx = changed_repo(&[(
+        "origin",
+        "https://user:SECRET@github.com/floci-io/floci.git?token=SECRET#SECRET",
+    )]);
+    let out = fx.run(&["review", "--staged"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !stdout.contains("SECRET") && !stdout.contains("user:"),
+        "{stdout}"
+    );
+    let report: Value = serde_json::from_str(&stdout).expect("JSON");
+    assert_eq!(rules(&report)["repositories"], json!(["floci-io/floci"]));
+    assert_eq!(
+        rules(&report)["profiles"][0]["repository"],
+        "https://github.com/floci-io/floci"
+    );
+}
+
+/// Runs the installed binary and returns its JSON and stderr.
+fn run_installed_with_stderr(fx: &Fixture, skill: &Path, args: &[&str]) -> (Value, String) {
+    let name = Path::new(BIN).file_name().expect("binary name");
+    let mut cmd = Command::new(skill.join("bin").join(name));
+    cmd.args(args).current_dir(&fx.repo);
+    fx.configure(&mut cmd);
+    let out = cmd.output().expect("run installed binary");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    (serde_json::from_slice(&out.stdout).expect("JSON"), stderr)
+}
+
+#[test]
+fn skipped_profiles_with_an_invalid_header_are_counted_on_stderr() {
+    let fx = changed_repo(&[("origin", "git@github.com:example-org/legacy.git")]);
+    let skill = fake_install(&fx);
+    for (folder, header) in [
+        ("legacy-one", "example-org/legacy"),
+        ("legacy-two", "git@github.com:example-org/legacy-two.git"),
+    ] {
+        let dir = skill.join("references/projects/secrets").join(folder);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(
+            dir.join("profile.md"),
+            format!("# Legacy\n\n`repository: {header}`\n\n- **L1** x\n"),
+        )
+        .expect("write");
+    }
+    let (report, stderr) = run_installed_with_stderr(&fx, &skill, &["review", "--staged"]);
+    assert_eq!(rules(&report)["profiles"], json!([]));
+    assert_eq!(
+        stderr.trim_end(),
+        "repo-context-review: 2 profiles skipped: repository header is not a canonical \
+         HTTPS URL; see references/evidence.md#profile-rules"
+    );
+    assert!(
+        !stderr.contains("legacy") && !stderr.contains("example-org"),
+        "{stderr}"
+    );
+    // Valid headers that do not match print nothing.
+    let clean = changed_repo(&[("origin", "git@github.com:example-org/other.git")]);
+    let out = clean.run(&["review", "--staged"]);
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_git_suffix_in_upper_case_still_matches() {
+    let fx = changed_repo(&[("origin", "https://github.com/Floci-IO/floci.GIT")]);
+    let report = fx.call(&["review", "--staged"]);
+    assert_eq!(
+        rules(&report)["profiles"][0]["repository"],
+        "https://github.com/floci-io/floci"
+    );
+}
+
+#[test]
+fn github_ssh_on_port_443_matches_github() {
+    let fx = changed_repo(&[("origin", "ssh://git@ssh.github.com:443/floci-io/floci.git")]);
+    let report = fx.call(&["review", "--staged"]);
+    assert_eq!(
+        rules(&report)["profiles"][0]["repository"],
+        "https://github.com/floci-io/floci"
+    );
+}
+
+#[test]
+fn an_ssh_alias_matches_only_a_header_that_declares_it() {
+    let fx = changed_repo(&[("origin", "git@github-work:example-org/shop.git")]);
+    let path = fx.tempdir().join("alias.md");
+    let given = path.to_str().expect("utf8");
+    let header = "`repository: https://github.com/example-org/shop` \
+`repository: https://github-work/example-org/shop`";
+    std::fs::write(&path, format!("# Shop\n\n{header}\n\n- **T1** x\n")).expect("write");
+    let report = fx.call(&["review", "--staged", "--profile", given]);
+    let profile = &rules(&report)["profiles"][0];
+    assert_eq!(
+        profile["repository"],
+        "https://github-work/example-org/shop"
+    );
+    assert_eq!(profile["invalid_fields"], json!([]));
+    // Without the alias badge, the alias remote is another host.
+    std::fs::write(
+        &path,
+        "# Shop\n\n`repository: https://github.com/example-org/shop`\n\n- **T1** x\n",
+    )
+    .expect("write");
+    let report = fx.call(&["review", "--staged", "--profile", given]);
+    assert_eq!(rules(&report)["profiles"][0]["repository"], Value::Null);
 }

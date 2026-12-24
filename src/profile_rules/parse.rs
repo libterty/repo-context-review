@@ -27,8 +27,9 @@ impl Status {
     }
 }
 
-/// A badge that was ignored. `key` is `None` when the key is unknown or the badge is not
-/// `key: value`, so text from the profile never reaches the output.
+/// A badge that was ignored. `id` is the rule ID, or empty for a `repository:` header badge.
+/// `key` is `None` when the key is unknown or the badge is not `key: value`, so text from the
+/// profile never reaches the output.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct InvalidField {
     pub id: String,
@@ -46,13 +47,15 @@ pub struct Rule {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Profile {
-    /// Declared repositories in their comparable form, in order, without repeats.
+    /// Declared repositories as canonical HTTPS URLs, lower-cased, in order, without repeats.
     pub repositories: Vec<String>,
     pub rules: Vec<Rule>,
     pub invalid_fields: Vec<InvalidField>,
 }
 
 const KEYS: [&str; 4] = ["severity", "paths", "status", "source"];
+/// The header badge key that names the repository.
+pub const REPOSITORY_KEY: &str = "repository";
 
 pub fn parse(text: &str) -> Profile {
     let lines: Vec<&str> = text.lines().collect();
@@ -77,7 +80,11 @@ pub fn parse(text: &str) -> Profile {
             } else {
                 next(1)
             };
-            header_repositories(header, &mut profile.repositories);
+            header_repositories(
+                header,
+                &mut profile.repositories,
+                &mut profile.invalid_fields,
+            );
         } else if let Some(id) = rule_id(line)
             && seen.insert(id.to_owned())
         {
@@ -206,18 +213,32 @@ fn apply(rule: &mut Rule, key: &str, value: &str) -> bool {
     }
 }
 
-fn header_repositories(line: &str, out: &mut Vec<String>) {
+/// Adds each valid `repository:` value of a header line to `out`, once. A value that is not a
+/// canonical HTTPS URL is reported in `invalid` with an empty `id`, since it belongs to no rule.
+fn header_repositories(line: &str, out: &mut Vec<String>, invalid: &mut Vec<InvalidField>) {
     if !line.starts_with('`') {
         return;
     }
     for badge in badges(line) {
-        let Some(("repository", value)) = badge.split_once(": ") else {
+        let Some((REPOSITORY_KEY, value)) = badge.split_once(": ") else {
             continue;
         };
-        if let Some(repository) = remote::repository(value)
-            && !out.contains(&repository)
-        {
-            out.push(repository);
+        match remote::header(value) {
+            Some(repository) => {
+                if !out.contains(&repository) {
+                    out.push(repository);
+                }
+            }
+            None => {
+                let field = InvalidField {
+                    id: String::new(),
+                    key: Some(REPOSITORY_KEY),
+                    reason: "invalid_value",
+                };
+                if !invalid.contains(&field) {
+                    invalid.push(field);
+                }
+            }
         }
     }
 }
@@ -227,7 +248,7 @@ mod tests {
     use super::*;
 
     const PROFILE: &str = "# Shop profile\n\n\
-`repository: Example-Org/Shop` `repository: example-org/shop-mirror`\n\nIntro.\n\n\
+`repository: https://github.com/Example-Org/Shop` `repository: https://github.com/example-org/shop-mirror`\n\nIntro.\n\n\
 - **T1** No sleeps. ([#1](https://example.com))\n  \
 `severity: Medium` `paths: src/test/**` `status: active` `source: review`\n  - Good: `x`\n\
 - **C5** No em dashes.\n\
@@ -237,13 +258,16 @@ mod tests {
 - **X2** Twice.\n  `status: active` `status: active`\n\
 - **B1** Broken fields.\n  `severity: high` `paths: /src/**` `owner: me` `source:review`\n\
 ```markdown\n- **F1** Inside a fence.\n```\n\
-# 商店設定檔\n`repository: example-org/shop`\n- **T1** 重複的 ID。\n  `status: retired`\n";
+# 商店設定檔\n`repository: https://github.com/example-org/shop`\n- **T1** 重複的 ID。\n  `status: retired`\n";
 
     #[test]
     fn reads_repositories_from_every_title() {
         assert_eq!(
             parse(PROFILE).repositories,
-            ["example-org/shop", "example-org/shop-mirror"]
+            [
+                "https://github.com/example-org/shop",
+                "https://github.com/example-org/shop-mirror"
+            ]
         );
     }
 
@@ -325,6 +349,23 @@ mod tests {
         assert!(closes("````  ", ('`', 3)));
         assert!(!closes("~~~", ('`', 3)));
         assert!(!closes("``` x", ('`', 3)));
+    }
+
+    #[test]
+    fn a_header_that_is_not_a_canonical_url_is_reported_without_its_value() {
+        let profile = parse(
+            "# A\n\n`repository: example-org/shop` `repository: https://github.com/o/r`\n\n\
+# B\n\n`repository: example-org/shop` `repository: https://github.com/o/r.git`\n",
+        );
+        assert_eq!(profile.repositories, ["https://github.com/o/r"]);
+        assert_eq!(
+            profile.invalid_fields,
+            [InvalidField {
+                id: String::new(),
+                key: Some("repository"),
+                reason: "invalid_value",
+            }]
+        );
     }
 
     #[test]
