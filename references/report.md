@@ -256,7 +256,7 @@ amount_cents is 200 and an int for [125, 75].
 
 - `analytics/` defines its own `payable_cents()`. Should it change with this one?
 
-<details>
+<details open>
 <summary>Diagram</summary>
 
 Solid edges work as before; the dashed edge is where the amount goes wrong.

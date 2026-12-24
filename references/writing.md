@@ -142,7 +142,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<sha256 of the path>
 2. The findings, grouped under `#### 🔴 High`, `#### 🟡 Medium` and `#### 🟢 Low`, highest first. Leave out a group with no findings. Number the findings across groups.
 3. `**Confidence Score: N/5**` and one sentence on the main reason, using severity names, not `P` labels.
 4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. Leave it out when there are none.
-5. A collapsed `Diagram` section with the Mermaid diagram.
+5. A `Diagram` section with the Mermaid diagram, open by default (`<details open>`) so the diagram shows without a click. The reader can still collapse it.
 6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
 7. A last line in small text that names the reviewed commit, linked, with its subject and the counts: `<sub>Reviewed commit [3f1c9a7](…/commit/<full sha>) Return payable amounts in units · 1 file, 1 inline comment</sub>`.
 
@@ -365,7 +365,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 2. finding 依嚴重度分在 `#### 🔴 High`、`#### 🟡 Medium`、`#### 🟢 Low` 底下，由高到低。沒有 finding 的組不放。編號跨組連續。
 3. `**Confidence Score: N/5**`，再用一句話寫主要原因，用嚴重度名稱，不用 `P` 標籤。
 4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。沒有就不放。
-5. 收合的 `Diagram` 區塊，裡面放 Mermaid 圖。
+5. `Diagram` 區塊，裡面放 Mermaid 圖，預設展開（`<details open>`），不用點就看得到圖，讀者還是可以收起來。
 6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。
 7. 最後一行用小字寫審查的 commit，附連結、commit 標題和數量：`<sub>Reviewed commit [3f1c9a7](…/commit/<完整 sha>) 付款金額改用元計算 · 1 個檔案，1 則 inline comment</sub>`。
 
