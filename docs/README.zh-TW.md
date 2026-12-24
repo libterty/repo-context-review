@@ -6,4 +6,5 @@
 - [審查操作指南與金流案例](guides/review-workflow.zh-TW.md)
 - [JSON 與 CLI 契約](reference/json-and-cli.zh-TW.md)涵蓋輸出欄位、參數、掃描上限與版本政策。
 - [貢獻指南](../CONTRIBUTING.zh-TW.md)
+- [變更紀錄（英文）](../CHANGELOG.md)列出每個版本的變更。
 - [Rust 移植計畫（歷史文件）](archive/rust-port-plan.md)

@@ -1,0 +1,95 @@
+# Changelog
+
+All notable changes to repo-context-review are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+What counts as a major, minor or patch change for the CLI and JSON output is defined in the [version policy](docs/reference/json-and-cli.md#version-policy).
+
+## [Unreleased]
+
+## [1.3.1] - 2026-12-24
+
+### Added
+
+- Posted PR reviews carry a review summary above the inline comments: overview, Confidence Score, important files, a Mermaid diagram and open questions (`references/writing.md`) ([#105](https://github.com/libterty/repo-context-review/pull/105)).
+- Every `file:line` in a posted review is a permalink pinned to a full commit SHA, and lines meant only for the requester stay out of the posted summary ([#111](https://github.com/libterty/repo-context-review/pull/111), [#115](https://github.com/libterty/repo-context-review/pull/115)).
+- The agent posts a review as a pending review through the GitHub API, prints the summary in its reply, and submits only when the user says so ([#119](https://github.com/libterty/repo-context-review/pull/119)).
+- The security checklist asks to confirm that the environment, branch or tag gate a CI trust policy names exists and is protected, using read-only API calls ([#106](https://github.com/libterty/repo-context-review/pull/106), [#115](https://github.com/libterty/repo-context-review/pull/115)).
+- When the PR head commit is not in the local clone, the agent asks before fetching `pull/<n>/head`; without consent it reviews through read-only `gh`, lists what it could not check and caps the Confidence Score at 4 ([#110](https://github.com/libterty/repo-context-review/pull/110)).
+
+### Changed
+
+- `diagram` uses upstream mermaid-text pinned to a Git commit. Flowchart labels with matched `<b>`/`<i>` tags now render without the tags ([#104](https://github.com/libterty/repo-context-review/pull/104)).
+- `docs/research*.md` is split into a documentation index (`docs/README.md`), the review guide (`docs/guides/review-workflow.md`) and the JSON and CLI contract (`docs/reference/json-and-cli.md`). The old pages redirect to the new headings; the old SVG URLs no longer resolve ([#113](https://github.com/libterty/repo-context-review/pull/113), [#117](https://github.com/libterty/repo-context-review/pull/117)).
+- Contributors: every PR must close an issue in this repository (`Closes #N` in the description), reviewers and assignees are set automatically, and Qodo reviews after a code owner approves or adds the `qodo-review` label. See [CONTRIBUTING.md](CONTRIBUTING.md#pr-automation) ([#109](https://github.com/libterty/repo-context-review/pull/109), [#115](https://github.com/libterty/repo-context-review/pull/115)).
+
+## [1.3.0] - 2026-12-23
+
+### Added
+
+- `diagram [FILE]` subcommand: draws the Mermaid flowchart, sequence and ER diagrams of a Markdown report (or stdin) as terminal text, with `--ascii` for plain characters. Input over the documented limits exits 1 ([#101](https://github.com/libterty/repo-context-review/pull/101)).
+- `call_candidates_hop_1_name_matched` and `call_candidates_hop_2_name_matched` list the hop edges matched by name only, so the agent knows which edges to verify first ([#93](https://github.com/libterty/repo-context-review/pull/93)).
+- Saved repository map format for `--plan advanced` reviews (`references/map.md`), with a staleness check before use ([#90](https://github.com/libterty/repo-context-review/pull/90)).
+
+### Changed
+
+- Tests, fixtures, comments and docs that the reviewed change itself adds no longer count as evidence that a suspicious behavior is intended ([#89](https://github.com/libterty/repo-context-review/pull/89)).
+
+### Fixed
+
+- Call candidates match a changed function by its full path instead of its last name segment, which drops same-name false matches; each hop lists production code before tests and fixtures. The order of `items` in `call_candidates_hop_*` changes ([#91](https://github.com/libterty/repo-context-review/pull/91)).
+- Hop 2 lists full-path matches before name-only matches ([#95](https://github.com/libterty/repo-context-review/pull/95)).
+
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- `--plan basic|advanced` for `map`, `trace` and `review`. `basic` is the default and prints the same output as 1.1.0; `advanced` adds `"plan": "advanced"` ([#78](https://github.com/libterty/repo-context-review/pull/78)).
+- `review --plan advanced` adds `prior_reverts_for_changed_paths`: commits on the changed paths whose message mentions revert, rollback, incident or hotfix, from local `git log` only ([#81](https://github.com/libterty/repo-context-review/pull/81)).
+- Rust call candidates up to two hops, and `parse_errors.rust` ([#86](https://github.com/libterty/repo-context-review/pull/86)).
+- Report format (`references/report.md`): a Mermaid diagram per mode, and for reviews a Confidence Score, an impact line and `P0`/`P1`/`P2` finding labels ([#69](https://github.com/libterty/repo-context-review/pull/69)).
+- The agent suggests rerunning with `--plan advanced` when the review JSON shows deployment, dependency, CI or large changes ([#79](https://github.com/libterty/repo-context-review/pull/79)).
+- Project profiles can add an optional threat model (assets, trust boundaries, entry points), read together with `security_review` ([#80](https://github.com/libterty/repo-context-review/pull/80), [#83](https://github.com/libterty/repo-context-review/pull/83)).
+
+### Changed
+
+- The writing guide (`references/writing.md`) applies to map, trace and review reports as well as comment drafts. Claims must match how far they were verified, and cited docs are quoted rather than screenshotted ([#67](https://github.com/libterty/repo-context-review/pull/67), [#68](https://github.com/libterty/repo-context-review/pull/68)).
+- Contributors: pull requests are no longer tested on macOS. The macOS arm64 tests run in the `macOS` workflow after a change reaches `main` ([#82](https://github.com/libterty/repo-context-review/pull/82)).
+
+## [1.1.0] - 2026-12-23
+
+### Added
+
+- `sync-profiles [DIR]` subcommand: copies the private profiles in `references/projects/secrets/` of a checkout into both user installs, and refuses a target that a Git repository would commit ([#60](https://github.com/libterty/repo-context-review/pull/60)).
+- `install user` also writes `bin/repo-context-review-upgrade` on macOS and Linux. The script downloads a release with `gh`, verifies the checksum, attestation and `--version`, restores the old install on failure and carries private profiles over. The binary itself still never uses the network ([#60](https://github.com/libterty/repo-context-review/pull/60)).
+- Floci review profile rules G13 to G16 ([#62](https://github.com/libterty/repo-context-review/pull/62)).
+
+## [1.0.1] - 2026-12-22
+
+### Changed
+
+- Profiles under `references/projects/secrets/` are ignored by Git and never embedded in the binary. The agent applies them like any project profile but never quotes them in a PR comment, issue or external service ([#56](https://github.com/libterty/repo-context-review/pull/56)).
+- The macOS arm64 release binary is cross-compiled on Linux. It still targets macOS 11.0 or later ([#59](https://github.com/libterty/repo-context-review/pull/59)).
+
+## [1.0.0] - 2026-12-22
+
+First release. The skill runs a Rust binary, and the JSON output and CLI are a stable contract from this version.
+
+### Added
+
+- `map`, `trace NAME` and `review` (`--base`, `--staged` or `--worktree`) commands, and `install user` / `install project` for Codex and Claude Code ([#53](https://github.com/libterty/repo-context-review/pull/53)).
+- Call candidates up to two hops for Python, TypeScript, JavaScript and Go, parsed with tree-sitter ([#48](https://github.com/libterty/repo-context-review/pull/48), [#50](https://github.com/libterty/repo-context-review/pull/50), [#51](https://github.com/libterty/repo-context-review/pull/51)).
+- `project_context` and `security_review` in the output, with the evidence and security checklists the agent follows ([#44](https://github.com/libterty/repo-context-review/pull/44)).
+- `review --ticket URL` to check a change against ticket specs; the CLI never fetches the URL ([#39](https://github.com/libterty/repo-context-review/pull/39)).
+- Floci review profile for floci-io/floci ([#38](https://github.com/libterty/repo-context-review/pull/38), [#54](https://github.com/libterty/repo-context-review/pull/54)).
+- Frozen JSON and CLI contract with a version policy ([#52](https://github.com/libterty/repo-context-review/pull/52)).
+- Release archives for four platforms with `SHA256SUMS` and build provenance attestations ([#46](https://github.com/libterty/repo-context-review/pull/46)).
+
+[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/libterty/repo-context-review/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/libterty/repo-context-review/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/libterty/repo-context-review/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/libterty/repo-context-review/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/libterty/repo-context-review/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/libterty/repo-context-review/releases/tag/v1.0.0
