@@ -74,6 +74,28 @@ impl<'a> Active<'a> {
         }
     }
 
+    /// How an edge matches: by its callee, or in hop 1 also by its caller, whichever ranks
+    /// higher.
+    fn edge_hit(&self, defs: &Definitions, edge: &Edge, first_hop: bool) -> Option<Match> {
+        let callee = self.hit(defs, &edge.callee, &edge.caller);
+        let caller = if first_hop {
+            self.hit(defs, &edge.caller, &edge.caller)
+        } else {
+            None
+        };
+        callee.max(caller)
+    }
+
+    /// Whether a full path is neither in `full` nor has a last segment in `names`.
+    fn lacks_path(&self, path: &str) -> bool {
+        !self.full.contains(path) && !self.names.contains(last_segment(path))
+    }
+
+    /// Whether a last segment is neither in `names` nor the last segment of a path in `full`.
+    fn lacks_segment(&self, segment: &str) -> bool {
+        !self.names.contains(segment) && !self.covered.contains(segment)
+    }
+
     /// A name that stands for a known definition matches only by its full path; any other
     /// name falls back to its last segment.
     fn hit(&self, defs: &Definitions, name: &str, caller: &str) -> Option<Match> {
@@ -151,13 +173,7 @@ pub fn expand<'d, 'a: 'd>(
     let mut hops: [Vec<&Edge>; 2] = [Vec::new(), Vec::new()];
     for (depth, hop) in hops.iter_mut().enumerate() {
         for edge in edges {
-            let callee = active.hit(defs, &edge.callee, &edge.caller);
-            let caller = if depth == 0 {
-                active.hit(defs, &edge.caller, &edge.caller)
-            } else {
-                None
-            };
-            let Some(how) = callee.max(caller) else {
+            let Some(how) = active.edge_hit(defs, edge, depth == 0) else {
                 continue;
             };
             if seen.insert(edge) {
@@ -167,36 +183,37 @@ pub fn expand<'d, 'a: 'd>(
                 }
             }
         }
-        let mut names: HashSet<&str> = HashSet::new();
-        let mut full: HashSet<&str> = HashSet::new();
-        for edge in hop.iter().take(HOP_CARRY) {
-            for name in [edge.caller.as_str(), edge.callee.as_str()] {
-                if !(name.contains('.') || is_identifier(name)) {
-                    continue;
-                }
-                match defs.resolve(name, &edge.caller) {
-                    Some(path) => {
-                        // Hop 1 already holds every edge that names a term.
-                        if !active.full.contains(path) && !active.names.contains(last_segment(path))
-                        {
-                            full.insert(path);
-                        }
-                    }
-                    None => {
-                        let segment = last_segment(name);
-                        if !active.names.contains(segment) && !active.covered.contains(segment) {
-                            names.insert(segment);
-                        }
-                    }
-                }
-            }
-        }
-        active = Active::new(names, full);
+        active = next_active(hop, defs, &active);
     }
     let [first, second] = &mut hops;
     first.sort_by_key(|edge| is_test_code(edge));
     second.sort_by_key(|edge| (is_test_code(edge), by_name.contains(edge)));
     Expansion { hops, by_name }
+}
+
+/// The names the next hop looks for: those that the first `HOP_CARRY` edges of `hop` hold and
+/// `active` does not look for already.
+fn next_active<'d>(hop: &[&'d Edge], defs: &'d Definitions, active: &Active<'_>) -> Active<'d> {
+    let mut names: HashSet<&str> = HashSet::new();
+    let mut full: HashSet<&str> = HashSet::new();
+    for edge in hop.iter().take(HOP_CARRY) {
+        for name in [edge.caller.as_str(), edge.callee.as_str()] {
+            if !(name.contains('.') || is_identifier(name)) {
+                continue;
+            }
+            match defs.resolve(name, &edge.caller) {
+                // Hop 1 already holds every edge that names a term.
+                Some(path) if active.lacks_path(path) => {
+                    full.insert(path);
+                }
+                None if active.lacks_segment(last_segment(name)) => {
+                    names.insert(last_segment(name));
+                }
+                Some(_) | None => {}
+            }
+        }
+    }
+    Active::new(names, full)
 }
 
 #[cfg(test)]
