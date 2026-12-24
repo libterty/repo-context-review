@@ -162,9 +162,30 @@ For the diagram:
 
 - The diagram is required. Leave it out only when the report leaves its diagram out, and write the same one line instead of the section.
 - Put one sentence above the diagram, inside the section, that says what solid and dashed edges mean.
-- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters, without file:line. Put file:line in the findings and the inline comments, as permalinks. This is the one exception to the report's rule that every node carries its file:line ([diagram rules](report.md#diagram)).
+- Start a flowchart with this line, right after the opening fence: `%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%`. By default Mermaid draws each node label as HTML inside a box whose width it measures first. When the browser then draws the text wider than that measure, the box cuts off the end of the label. This depends on the browser, the font and the zoom, not on the label's length: on one review, a 17-character label lost its last letter while an 18-character label showed in full. With `htmlLabels` off, labels are plain SVG text and each node is sized to fit it. Set both keys: newer Mermaid versions read the top-level one, older ones the one under `flowchart`.
+- Keep each label to a few words on one line, without file:line. No character count guarantees a label shows in full, and line breaks inside a node have not helped either; the [rendered check](#check-the-diagram) does. Put file:line in the findings and the inline comments, as permalinks. This is the one exception to the report's rule that every node carries its file:line ([diagram rules](report.md#diagram)).
 - Label edges with words the author understands, such as "no evidence" or "points to a removed clause". The report's `?` label means unverified to you; the author cannot read it.
-- Open the rendered page and check the diagram before you call the review done.
+
+### Check the diagram
+
+The diagram gets two checks: a review before it is posted, and a look at the rendered page after the review is submitted.
+
+Before you post, have a separate reviewer read the diagram. Use a subagent that has none of the review's context. Give it only the diagram, the PR summary's Description, the finding titles and the rules in [For the diagram](#code-review). Do not give it the report, the code or the review threads: it should read the diagram as the PR author will. It checks three things:
+
+- Each node label and edge label reads on its own for the PR author, without the reviewer's words.
+- The diagram shows the path the findings are about.
+- The diagram follows the rules above.
+
+It returns a revised diagram. Apply it, or say in your reply why you kept your version. If you cannot start a subagent, say so in your reply; do not review the diagram yourself and call it reviewed.
+
+After the review is submitted, check the rendered diagram. Before that you cannot: GitHub's web UI does not show a pending review's body.
+
+1. Open the PR page in a browser and find the submitted review.
+2. Expand its Diagram section if it is collapsed.
+3. Look at the drawn diagram, such as in a screenshot, and compare each node and edge label with the source. The page's text is always complete, even where the drawing cuts a label off, so reading the text proves nothing.
+4. If a label is cut off, shorten or reword it, and check that the flowchart starts with the `init` line above. Update the review body with `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` and `body`, and check again.
+
+Say in your reply whether you checked the rendered diagram, and how, such as "checked in a browser screenshot: all 6 labels show in full". If you have no browser tool, say plainly that the diagram was not checked on the rendered page, and give the user the PR link to check it. Never say it was checked when it was not.
 
 ### Post as a pending review
 
@@ -424,9 +445,30 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 
 - 圖一定要有。只有報告本身省略圖的時候才能省略，並用同一行說明取代整個區塊。
 - 在區塊裡、圖的上方，用一句話說明實線和虛線的意思。
-- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字，不寫 file:line。file:line 放在 finding 和 inline comment，寫成 permalink。報告規定每個節點都要寫 file:line（見[圖的規則](report.md#圖)），只有這裡例外。
+- flowchart 的第一行（緊接在程式碼區塊的開頭標記下面）寫：`%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%`。Mermaid 預設把節點標籤畫成 HTML，放進一個先量好寬度的框裡。瀏覽器實際畫出來的字比量到的寬時，框就會把標籤的尾巴切掉。會不會被切，看的是瀏覽器、字型和縮放比例，不是標籤長度：有一次審查，17 個字元的標籤少了最後一個字母，18 個字元的卻完整顯示。把 `htmlLabels` 關掉，標籤改用一般的 SVG 文字，節點會照文字的寬度畫。兩個設定都要寫：新版 Mermaid 讀最外層的，舊版讀 `flowchart` 底下的。
+- 每個標籤只寫一行、幾個字，不寫 file:line。沒有哪個字數能保證標籤完整顯示，節點裡換行也沒用過；要靠[發出後看實際畫面](#檢查圖)。file:line 放在 finding 和 inline comment，寫成 permalink。報告規定每個節點都要寫 file:line（見[圖的規則](report.md#圖)），只有這裡例外。
 - 連線的標籤寫作者看得懂的字，例如「缺證據」「引用已刪的條文」。報告裡的 `?` 是寫給自己的「還沒查證」，作者看不懂。
-- 交差前打開 PR 頁面，確認圖有完整顯示。
+
+### 檢查圖
+
+圖要檢查兩次：發出前請別人審一次，review 送出後再看一次 PR 頁面上實際畫出來的樣子。
+
+發出前，請另一個審查者看圖。用一個完全沒有這次審查脈絡的 subagent，只給它圖、PR summary 的 Description、各個 finding 的標題，和[圖的規則](#第二份code-review)。不要給報告、程式碼或 review 討論串：它要用 PR 作者的角度看圖。它檢查三件事：
+
+- 每個節點和連線的標籤，PR 作者不靠審查者解釋也看得懂。
+- 圖畫的是 finding 在講的那條路徑。
+- 圖符合上面的規則。
+
+它會交回一張修改後的圖。照著改，或在回覆裡說明為什麼保留原本的版本。沒辦法開 subagent 時，在回覆裡講出來；不要自己審完就說審過了。
+
+review 送出後，檢查畫出來的圖。送出前沒辦法檢查：GitHub 網頁不會顯示 pending review 的本文。
+
+1. 用瀏覽器打開 PR 頁面，找到送出的 review。
+2. Diagram 區塊收起來的話，把它展開。
+3. 看畫出來的圖（例如截圖），把每個節點和連線的標籤跟原始碼對一遍。就算畫面上的標籤被切掉，頁面裡的文字還是完整的，所以讀文字證明不了什麼。
+4. 有標籤被切掉時，把它縮短或換個說法，並確認 flowchart 開頭有上面那行 `init`。用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body` 更新 review 本文，再檢查一次。
+
+回覆裡要說有沒有檢查畫出來的圖、怎麼檢查的，例如「用瀏覽器截圖檢查過：6 個標籤都完整顯示」。沒有瀏覽器工具時，直接說沒有在 PR 頁面上檢查圖，並附上 PR 連結請使用者自己看。沒檢查就不能說檢查過。
 
 ### 用 pending review 發出
 

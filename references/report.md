@@ -25,7 +25,7 @@ Use Mermaid in a fenced `mermaid` block. GitHub, most IDE previews and PR commen
 Rules:
 
 - Every node maps to a file:line in the report. Put the location in the label: `B["checkout.py:41 charge()"]`.
-- The code review posted on the PR is the one exception. Its diagram is required (item 5 of the [code review layout](writing.md#code-review)), but its labels stay short and leave out file:line, because GitHub cuts off long node text. The file:line goes in the findings and inline comments instead. The diagram in the requester's report keeps file:line in every label.
+- The code review posted on the PR is the one exception. Its diagram is required (item 5 of the [code review layout](writing.md#code-review)), but its labels stay short and leave out file:line. The file:line goes in the findings and inline comments instead. A flowchart there starts with an `init` line that turns off HTML labels, because GitHub can cut off the end of a label even when it is short ([For the diagram](writing.md#code-review)). The diagram in the requester's report keeps file:line in every label.
 - Draw an unverified edge dashed and label it `?`: `A -.->|?| B` in a flowchart. In a sequence diagram use a dashed arrow with a label starting `?`, such as `A-->>B: ? report reads total`. Never draw a call candidate or a text hit as a solid edge until you have checked it.
 - Mark changed nodes and nodes with a finding in the node text, such as `B["billing.py:7 changed"]` or `C["checkout.py:41 P1"]`, so the diagram reads without color. A `classDef` style may add color on top. In a sequence diagram add `Note over X: changed` or `Note over X: P1`.
 - In a flowchart label asynchronous edges `async`. In a sequence diagram use `-)` for a fire-and-forget message.
@@ -295,6 +295,7 @@ amount_cents is 200 and an int for [125, 75].
 Solid edges work as before; the dashed edge is where the amount goes wrong.
 
 ```mermaid
+%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
 flowchart LR
   API["POST /checkout"] --> Checkout["place_order()"]
   Checkout --> Billing["payable_cents() changed"]
@@ -349,7 +350,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 規則：
 
 - 每個節點都要對得到報告裡的 file:line，位置直接寫在標籤裡：`B["checkout.py:41 charge()"]`。
-- 發到 PR 上的 code review 是唯一的例外。它的圖一定要有（[code review 版面](writing.md#第二份code-review)第 5 點），但標籤要短、不寫 file:line，因為 GitHub 會把太長的節點文字切掉。file:line 改放在 finding 和 inline comment。給要求審查的人的報告，圖上每個標籤還是要寫 file:line。
+- 發到 PR 上的 code review 是唯一的例外。它的圖一定要有（[code review 版面](writing.md#第二份code-review)第 5 點），但標籤要短、不寫 file:line。file:line 改放在 finding 和 inline comment。那裡的 flowchart 開頭要加一行 `init`，關掉 HTML 標籤，因為標籤再短，GitHub 也可能把尾巴切掉（見[圖的規則](writing.md#第二份code-review)）。給要求審查的人的報告，圖上每個標籤還是要寫 file:line。
 - 沒查證的邊畫虛線並標 `?`：flowchart 寫 `A -.->|?| B`；sequenceDiagram 用虛線箭頭，標籤以 `?` 開頭，例如 `A-->>B: ? 報表讀 total`。呼叫候選或文字命中，沒核對前不能畫成實線。
 - 改動的節點和有 finding 的節點直接寫在節點文字裡，例如 `B["billing.py:7 changed"]`、`C["checkout.py:41 P1"]`，沒有顏色也看得懂。可以再用 `classDef` 加顏色。sequenceDiagram 用 `Note over X: changed` 或 `Note over X: P1`。
 - flowchart 的非同步邊標 `async`；sequenceDiagram 的單向非同步訊息用 `-)`。
@@ -443,5 +444,6 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 
 - [Greptile: Anatomy of a Review](https://www.greptile.com/docs/code-review/first-pr-review) — the score, diagram types and P0–P2 labels this format adapts / 本格式參考的分數、圖的種類與 P0–P2 分級
 - [GitHub: Creating diagrams](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) — Mermaid on GitHub / GitHub 上的 Mermaid
+- [Mermaid issue #8608](https://github.com/mermaid-js/mermaid/issues/8608): HTML labels sit in a box sized from a measured width, and the box clips text drawn wider than that / HTML 標籤放在依量到的寬度畫出的框裡，字畫得比較寬就會被切掉
 
 The impact levels, the coverage cap and the merge checks are this project's own rules. 影響分級、覆蓋率上限和合併前檢查是本專案自己定的規則。
