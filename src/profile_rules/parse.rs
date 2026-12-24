@@ -58,14 +58,16 @@ pub fn parse(text: &str) -> Profile {
     let lines: Vec<&str> = text.lines().collect();
     let mut profile = Profile::default();
     let mut seen = HashSet::new();
-    let mut fenced = false;
+    let mut fence: Option<(char, usize)> = None;
     for (index, line) in lines.iter().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fenced = !fenced;
+        if let Some(open) = fence {
+            if closes(line, open) {
+                fence = None;
+            }
             continue;
         }
-        if fenced {
+        if let Some((marker, length, _)) = fence_run(line) {
+            fence = Some((marker, length));
             continue;
         }
         let next = |offset: usize| lines.get(index + offset).copied().unwrap_or_default();
@@ -88,6 +90,30 @@ pub fn parse(text: &str) -> Profile {
         }
     }
     profile
+}
+
+/// A fence line as CommonMark defines it: at most three spaces, then three or more backticks
+/// or tildes. Returns the character, the run length and the rest of the line. A backtick fence's
+/// info string cannot contain a backtick.
+fn fence_run(line: &str) -> Option<(char, usize, &str)> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    if indent > 3 {
+        return None;
+    }
+    let body = line.get(indent..)?;
+    let marker = body.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let rest = body.trim_start_matches(marker);
+    let length = body.len() - rest.len();
+    let valid = length >= 3 && !(marker == '`' && rest.contains('`'));
+    valid.then_some((marker, length, rest))
+}
+
+/// Whether `line` closes a fence opened with `open`: the same character, at least as many,
+/// and nothing after it but spaces.
+fn closes(line: &str, open: (char, usize)) -> bool {
+    fence_run(line).is_some_and(|(marker, length, rest)| {
+        marker == open.0 && length >= open.1 && rest.trim().is_empty()
+    })
 }
 
 /// The ID of a rule line `- **ID** text`: upper-case ASCII letters, then digits.
@@ -260,6 +286,45 @@ mod tests {
         ]
         .map(|(id, key, reason)| (id.to_owned(), key, reason));
         assert_eq!(fields, expected);
+    }
+
+    #[test]
+    fn a_fence_closes_only_on_its_own_marker_and_length() {
+        let text = "- **A1** Before.\n\
+````markdown\n\
+~~~\n\
+- **F1** Inside, after a tilde line.\n\
+```\n\
+- **F2** Inside, after a shorter backtick line.\n\
+```` not a close\n\
+- **F3** Inside, after a run with text.\n\
+`````\n\
+- **B1** After the fence.\n  `status: retired`\n\
+~~~~\n- **F4** In a tilde fence.\n```\n- **F5** Still in it.\n~~~~~\n\
+- **B2** After the tilde fence.\n";
+        let profile = parse(text);
+        let ids: Vec<&str> = profile.rules.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["A1", "B1", "B2"]);
+        assert_eq!(
+            profile.rules.get(1).map(|r| r.status),
+            Some(Status::Retired)
+        );
+    }
+
+    #[test]
+    fn fence_lines_follow_commonmark() {
+        assert_eq!(fence_run("```rust"), Some(('`', 3, "rust")));
+        assert_eq!(fence_run("   ~~~~"), Some(('~', 4, "")));
+        assert_eq!(
+            fence_run("    ```"),
+            None,
+            "four spaces is code, not a fence"
+        );
+        assert_eq!(fence_run("``"), None);
+        assert_eq!(fence_run("``` a`b"), None);
+        assert!(closes("````  ", ('`', 3)));
+        assert!(!closes("~~~", ('`', 3)));
+        assert!(!closes("``` x", ('`', 3)));
     }
 
     #[test]

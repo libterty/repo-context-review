@@ -57,6 +57,47 @@ fn no_matching_profile_gives_an_empty_list() {
 }
 
 #[test]
+fn only_remote_url_and_pushurl_keys_are_read() {
+    let fx = changed_repo(&[("origin", "git@github.com:example-org/fork.git")]);
+    fx.git(&[
+        "config",
+        "remote.origin.pushurl",
+        "https://example.com/example-org/push.git",
+    ]);
+    // Other keys that end in `url` are not remotes, and must not make Floci match.
+    fx.git(&[
+        "config",
+        "remote.origin.fetchurl",
+        "https://github.com/floci-io/floci.git",
+    ]);
+    fx.git(&[
+        "config",
+        "remote.origin.proxyurl",
+        "https://example.com/proxy/x",
+    ]);
+    fx.git(&["config", "remote.url", "https://example.com/not/remote"]);
+    let report = fx.call(&["review", "--staged"]);
+    assert_eq!(
+        rules(&report)["repositories"],
+        json!(["example-org/fork", "example-org/push"])
+    );
+    assert_eq!(rules(&report)["profiles"], json!([]));
+}
+
+#[test]
+fn a_token_in_a_remote_query_never_reaches_the_output() {
+    let fx = changed_repo(&[(
+        "origin",
+        "https://example.com/example-org/shop.git?token=SECRET#frag",
+    )]);
+    let out = fx.run(&["review", "--staged"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!stdout.contains("SECRET"), "{stdout}");
+    let report: Value = serde_json::from_str(&stdout).expect("JSON");
+    assert_eq!(rules(&report)["repositories"], json!(["example-org/shop"]));
+}
+
+#[test]
 fn an_embedded_profile_matches_by_its_repository_line() {
     let fx = changed_repo(&[
         ("origin", "git@github.com:example-org/fork.git"),

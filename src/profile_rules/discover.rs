@@ -5,7 +5,7 @@
 //! files over `MAX_BYTES` or beyond the first `MAX_PROFILES`.
 
 use std::fs;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use crate::install::DOCS;
@@ -83,7 +83,7 @@ fn embedded() -> Found {
 
 fn installed(root: &Path) -> Found {
     let mut unread = 0;
-    let mut candidates: Vec<String> = Vec::new();
+    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
     let projects = root.join(PROJECTS[0]).join(PROJECTS[1]);
     let layers_ok = [root.join(PROJECTS[0]), projects.clone()]
         .iter()
@@ -93,17 +93,12 @@ fn installed(root: &Path) -> Found {
             list_group(&projects, group, &mut candidates, &mut unread);
         }
     }
+    // Only folders that hold a profile.md reach the cap.
     candidates.sort();
     unread += candidates.len().saturating_sub(MAX_PROFILES);
     candidates.truncate(MAX_PROFILES);
     let mut profiles = Vec::new();
-    for name in candidates {
-        let path = root.join(&name);
-        // A folder without a profile.md holds no profile.
-        if fs::symlink_metadata(&path).is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
-        {
-            continue;
-        }
+    for (name, path) in candidates {
         match read_capped(&path) {
             Ok(text) => profiles.push(Loaded { name, text }),
             Err(_) => unread += 1,
@@ -116,9 +111,11 @@ fn installed(root: &Path) -> Found {
     }
 }
 
-/// Adds `references/projects/<group>/<dir>/profile.md` for every real directory in the group.
-/// A missing group is normal (`secrets` usually is); a symlinked one counts as unread.
-fn list_group(projects: &Path, group: &str, out: &mut Vec<String>, unread: &mut usize) {
+/// Adds the name and path of `references/projects/<group>/<dir>/profile.md` for every real
+/// directory in the group that holds one. A folder without a profile.md is not a profile. A
+/// missing group is normal (`secrets` usually is); a symlinked one, a symlinked folder or a
+/// profile.md that cannot be inspected counts as unread.
+fn list_group(projects: &Path, group: &str, out: &mut Vec<(String, PathBuf)>, unread: &mut usize) {
     let dir = projects.join(group);
     match fs::symlink_metadata(&dir) {
         Ok(meta) if meta.is_dir() => {}
@@ -140,11 +137,16 @@ fn list_group(projects: &Path, group: &str, out: &mut Vec<String>, unread: &mut 
         if meta.file_type().is_symlink() {
             *unread += 1;
         } else if meta.is_dir() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            out.push(format!(
-                "{}/{}/{group}/{name}/{FILE}",
-                PROJECTS[0], PROJECTS[1]
-            ));
+            let path = entry.path().join(FILE);
+            match fs::symlink_metadata(&path) {
+                Ok(_) => {
+                    let folder = entry.file_name().to_string_lossy().into_owned();
+                    let name = format!("{}/{}/{group}/{folder}/{FILE}", PROJECTS[0], PROJECTS[1]);
+                    out.push((name, path));
+                }
+                Err(err) if err.kind() == ErrorKind::NotFound => {}
+                Err(_) => *unread += 1,
+            }
         }
     }
 }
@@ -167,4 +169,50 @@ fn read_capped(path: &Path) -> Result<String, String> {
         return Err(format!("larger than {MAX_BYTES} bytes"));
     }
     String::from_utf8(bytes).map_err(|_| "not UTF-8".to_owned())
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)] // the tests lay out a fake install in a temporary folder
+mod tests {
+    use super::*;
+
+    fn folder(root: &Path, group: &str, name: &str, profile: bool) {
+        let dir = root.join("references/projects").join(group).join(name);
+        fs::create_dir_all(&dir).expect("mkdir");
+        if profile {
+            fs::write(dir.join(FILE), format!("# {name}\n")).expect("write");
+        }
+    }
+
+    #[test]
+    fn empty_folders_neither_use_the_cap_nor_count_as_unread() {
+        let root = tempfile::tempdir().expect("tempdir");
+        for index in 0..MAX_PROFILES + 20 {
+            folder(root.path(), "public", &format!("a{index:03}"), false);
+        }
+        folder(root.path(), "public", "zz-shop", true);
+        folder(root.path(), "secrets", "zz-private", true);
+        let found = installed(root.path());
+        let names: Vec<&str> = found.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "references/projects/public/zz-shop/profile.md",
+                "references/projects/secrets/zz-private/profile.md"
+            ]
+        );
+        assert_eq!(found.unread, 0);
+    }
+
+    #[test]
+    fn profiles_beyond_the_cap_count_as_unread() {
+        let root = tempfile::tempdir().expect("tempdir");
+        for index in 0..MAX_PROFILES + 3 {
+            folder(root.path(), "public", &format!("p{index:03}"), true);
+        }
+        folder(root.path(), "public", "empty", false);
+        let found = installed(root.path());
+        assert_eq!(found.profiles.len(), MAX_PROFILES);
+        assert_eq!(found.unread, 3);
+    }
 }

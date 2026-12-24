@@ -70,7 +70,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | not_active | `{id, status}` 清單 | 因為狀態而不套用的規則：`pending`、`retired`，或 `status` 寫錯、重複時的 `invalid` |
 | invalid_fields | `{id, key, reason}` 清單 | 被忽略的標籤。`key` 是欄位名稱；key 不認得或標籤不是 `key: value` 時是 null。`reason` 是 `invalid_value`、`repeated`、`unknown_key` 或 `malformed` |
 
-輸出只有規則 ID、欄位名稱和原因代碼，不會有規則內容或設定檔裡的值，所以私有設定檔的內容不會出現在輸出裡。沒有符合的設定檔不會列出名稱。remote 網址只留下 repo 路徑：去掉 scheme、使用者名稱、密碼、host 和 port，再去掉結尾的 `/` 和 `.git`。`https://github.com/Owner/Repo.git`、`ssh://git@github.com/owner/repo` 和 `git@github.com:owner/repo.git` 都變成 `owner/repo`。Azure DevOps 的 remote 變成 `org/project/repo`：`git@ssh.dev.azure.com:v3/org/project/repo` 去掉 `v3` 這一層，`https://org@dev.azure.com/org/project/_git/repo` 去掉 `_git` 這一層。比對不分大小寫、不看 host，所以兩個 host 上路徑相同也算符合。本機路徑和 `file://` remote 不列入。同一份設定檔裡出現兩次的規則 ID（例如雙語設定檔）只算一次，欄位以第一次出現的為準。fenced code block 裡的行不讀。
+輸出只有規則 ID、欄位名稱和原因代碼，不會有規則內容或設定檔裡的值，所以私有設定檔的內容不會出現在輸出裡。沒有符合的設定檔不會列出名稱。只讀 `remote.<name>.url` 和 `remote.<name>.pushurl` 這兩種 key。remote 網址只留下 repo 路徑：去掉 query、fragment、scheme、使用者名稱、密碼、host 和 port，再去掉結尾的 `/` 和 `.git`。剩下的路徑若還有 `?`、`#`、`@` 或 `:`，就不列入。`https://github.com/Owner/Repo.git`、`ssh://git@github.com/owner/repo` 和 `git@github.com:owner/repo.git` 都變成 `owner/repo`。Azure DevOps 的 remote 變成 `org/project/repo`：`git@ssh.dev.azure.com:v3/org/project/repo` 去掉 `v3` 這一層，`https://org@dev.azure.com/org/project/_git/repo` 去掉 `_git` 這一層。只有這兩個 host 會去掉這兩層，其他 host 會保留，所以 `https://git.example/org/_git/repo` 是 `org/_git/repo`。除此之外，比對不分大小寫、不看 host，所以兩個 host 上路徑相同也算符合。本機路徑和 `file://` remote 不列入。同一份設定檔裡出現兩次的規則 ID（例如雙語設定檔）只算一次，欄位以第一次出現的為準。fenced code block 裡的行不讀。
 
 ## 形狀
 

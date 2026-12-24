@@ -166,18 +166,32 @@ pub fn parse_reverts(out: &[u8]) -> Result<Vec<Revert>, String> {
     Ok(found)
 }
 
-/// A pathspec that matches exactly this path: no glob, no magic.
-/// The values of `git config -z --get-regexp` output: `key\nvalue\0` per entry.
-pub fn parse_config_values(out: &[u8]) -> Vec<String> {
+/// The regex for `git config --get-regexp` that selects `remote.<name>.url` and
+/// `remote.<name>.pushurl`. `parse_remote_urls` checks each key again.
+pub const REMOTE_URL_KEYS: &str = r"^remote\..+\.(url|pushurl)$";
+
+/// The values of `remote.<name>.url` and `remote.<name>.pushurl` in `git config -z
+/// --get-regexp` output (`key\nvalue\0` per entry). Any other key, such as
+/// `remote.<name>.fetchurl`, is skipped.
+pub fn parse_remote_urls(out: &[u8]) -> Vec<String> {
     out.split(|byte| *byte == 0)
         .filter_map(|entry| {
             let newline = entry.iter().position(|byte| *byte == b'\n')?;
+            let key = entry.get(..newline)?.to_ascii_lowercase();
+            let name = key.strip_prefix(b"remote.")?;
+            let remote = name
+                .strip_suffix(b".url")
+                .or_else(|| name.strip_suffix(b".pushurl"))?;
+            if remote.is_empty() {
+                return None;
+            }
             let value = entry.get(newline + 1..)?;
             Some(String::from_utf8_lossy(value).into_owned())
         })
         .collect()
 }
 
+/// A pathspec that matches exactly this path: no glob, no magic.
 pub fn literal_pathspec(path: &[u8]) -> OsString {
     let mut spec = b":(literal)".to_vec();
     spec.extend_from_slice(path);
@@ -365,12 +379,12 @@ impl Git {
     /// Every `remote.<name>.url` and `remote.<name>.pushurl` value, as configured (no
     /// `insteadOf` rewriting). No remote is an empty list.
     pub fn remote_urls(&self) -> Result<Vec<String>, String> {
-        let args = os_args(&["config", "-z", "--get-regexp", r"^remote\..*url$"]);
+        let args = os_args(&["config", "-z", "--get-regexp", REMOTE_URL_KEYS]);
         let output = command(self.dir.as_deref(), &args)
             .output()
             .map_err(|err| format!("Git failed: {err}"))?;
         match output.status.code() {
-            Some(0) => Ok(parse_config_values(&output.stdout)),
+            Some(0) => Ok(parse_remote_urls(&output.stdout)),
             // `--get-regexp` exits 1 when no key matches.
             Some(1) if output.stdout.is_empty() => Ok(Vec::new()),
             _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
@@ -819,13 +833,23 @@ mod tests {
     }
 
     #[test]
-    fn config_values_are_read_from_nul_separated_entries() {
-        let out = b"remote.origin.url\ngit@example.com:o/r.git\0remote.up.pushurl\nhttps://example.com/o/s\0";
+    fn only_url_and_pushurl_keys_are_read() {
+        let out = b"remote.origin.url\ngit@example.com:o/r.git\0\
+remote.up.pushurl\nhttps://example.com/o/s\0\
+remote.my.mirror.url\nhttps://example.com/o/t\0\
+remote.origin.fetchurl\nhttps://example.com/x/fetch\0\
+remote.origin.proxyurl\nhttps://example.com/x/proxy\0\
+remote..url\nhttps://example.com/x/empty\0";
         assert_eq!(
-            parse_config_values(out),
-            ["git@example.com:o/r.git", "https://example.com/o/s"]
+            parse_remote_urls(out),
+            [
+                "git@example.com:o/r.git",
+                "https://example.com/o/s",
+                "https://example.com/o/t"
+            ]
         );
-        assert!(parse_config_values(b"").is_empty());
+        assert!(parse_remote_urls(b"").is_empty());
+        assert_eq!(REMOTE_URL_KEYS, r"^remote\..+\.(url|pushurl)$");
     }
 
     #[test]

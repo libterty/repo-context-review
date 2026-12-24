@@ -67,7 +67,8 @@ The line right below the profile's `# Title`, or below one blank line after it, 
 - The value is the repository path without the host: `owner/repo` for GitHub, `org/project/repo` for Azure DevOps. Write one badge per repository, separated by one space, for a fork or mirror: `` `repository: example-org/shop` `repository: example-fork/shop` ``.
 - A profile with a title in each language repeats the line under each title, with the same values.
 - The binary matches this line against the reviewed checkout's Git remotes, ignoring case and host, and lists the rules of each matching profile in `profile_rules` ([JSON contract](../docs/reference/json-and-cli.md#profile-rules)). Only this line counts: the profile's folder name can differ from the repository name. A profile without the line never matches by remote; name it with `review --profile PATH`.
-- Remotes are reduced to their path: `https://github.com/example-org/shop.git` and `git@github.com:example-org/shop.git` become `example-org/shop`; `git@ssh.dev.azure.com:v3/example-org/example-project/example-repo` and `https://example-org@dev.azure.com/example-org/example-project/_git/example-repo` become `example-org/example-project/example-repo`.
+- Remotes are reduced to their path: `https://github.com/example-org/shop.git` and `git@github.com:example-org/shop.git` become `example-org/shop`; `git@ssh.dev.azure.com:v3/example-org/example-project/example-repo` and `https://example-org@dev.azure.com/example-org/example-project/_git/example-repo` become `example-org/example-project/example-repo`. A query (`?…`) or fragment (`#…`) is dropped, so a token in it never reaches the output.
+- The host is otherwise ignored, with one exception: the `v3` segment is dropped only on `ssh.dev.azure.com`, and the `_git` segment only in the HTTPS form on `dev.azure.com`. On any other host they stay part of the path, so `https://git.example/org/_git/repo.git` is `org/_git/repo`.
 
 **Fields**
 
@@ -177,7 +178,8 @@ C5 沒有欄位行，所以是 `Medium`、適用整個 repo、`active`，來源�
 - 值是不含 host 的 repo 路徑：GitHub 寫 `owner/repo`，Azure DevOps 寫 `org/project/repo`。fork 或 mirror 就一個 repo 寫一個標籤，中間空一格：`` `repository: example-org/shop` `repository: example-fork/shop` ``。
 - 每種語言各有一個標題的設定檔，每個標題底下都要寫這一行，值相同。
 - binary 拿這一行跟受審 checkout 的 Git remote 比對（不分大小寫、不看 host），把每份符合的設定檔的規則列在 `profile_rules`（見 [JSON 契約](../docs/reference/json-and-cli.zh-TW.md#設定檔規則)）。只看這一行：設定檔的資料夾名稱可以跟 repo 名稱不同。沒有這一行的設定檔不會依 remote 比對到，要用 `review --profile PATH` 指定。
-- remote 只留下路徑：`https://github.com/example-org/shop.git` 和 `git@github.com:example-org/shop.git` 都變成 `example-org/shop`；`git@ssh.dev.azure.com:v3/example-org/example-project/example-repo` 和 `https://example-org@dev.azure.com/example-org/example-project/_git/example-repo` 都變成 `example-org/example-project/example-repo`。
+- remote 只留下路徑：`https://github.com/example-org/shop.git` 和 `git@github.com:example-org/shop.git` 都變成 `example-org/shop`；`git@ssh.dev.azure.com:v3/example-org/example-project/example-repo` 和 `https://example-org@dev.azure.com/example-org/example-project/_git/example-repo` 都變成 `example-org/example-project/example-repo`。query（`?…`）和 fragment（`#…`）會去掉，裡面的 token 不會出現在輸出裡。
+- 除了一個例外，比對都不看 host：只有在 `ssh.dev.azure.com` 才去掉 `v3` 這一層，只有 `dev.azure.com` 的 HTTPS 網址才去掉 `_git` 這一層。其他 host 會保留這兩層，所以 `https://git.example/org/_git/repo.git` 是 `org/_git/repo`。
 
 **欄位**
 
