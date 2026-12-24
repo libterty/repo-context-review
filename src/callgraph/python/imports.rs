@@ -37,46 +37,64 @@ impl<'s> super::Walker<'s> {
         node: Node<'t>,
         cursor: &mut TreeCursor<'t>,
     ) -> Result<(), ParseFailure> {
+        let (level, module) = match node.child_by_field_name("module_name") {
+            Some(from) if from.kind() == "relative_import" => self.relative_module(from, cursor),
+            Some(from) => (0, self.dotted(from, cursor)),
+            None if node.kind() == "future_import_statement" => (0, "__future__".to_owned()),
+            None => (0, String::new()),
+        };
+        let prefix = self.absolute_prefix(level, module);
+        for (name, alias) in self.imported_names(node, cursor)? {
+            let full = format!("{prefix}.{name}");
+            let key = alias.map_or(name, str::to_owned);
+            self.aliases.insert(key, full.trim_matches('.').to_owned());
+        }
+        Ok(())
+    }
+
+    /// The number of leading dots of `..a.b`, and `a.b`.
+    fn relative_module<'t>(&self, from: Node<'t>, cursor: &mut TreeCursor<'t>) -> (usize, String) {
         let mut level = 0;
         let mut module = String::new();
-        match node.child_by_field_name("module_name") {
-            Some(from) if from.kind() == "relative_import" => {
-                for part in children(from, cursor) {
-                    match part.kind() {
-                        "import_prefix" => {
-                            level = self.text(part).bytes().filter(|b| *b == b'.').count();
-                        }
-                        "dotted_name" => module = self.dotted(part, cursor),
-                        _ => {}
-                    }
-                }
+        for part in children(from, cursor) {
+            match part.kind() {
+                "import_prefix" => level = self.text(part).bytes().filter(|b| *b == b'.').count(),
+                "dotted_name" => module = self.dotted(part, cursor),
+                _ => {}
             }
-            Some(from) => module = self.dotted(from, cursor),
-            None if node.kind() == "future_import_statement" => {
-                "__future__".clone_into(&mut module)
-            }
-            None => {}
         }
-        let prefix = if level == 0 {
-            module
+        (level, module)
+    }
+
+    /// `module` imported `level` dots up from this file, as a name from the repository root.
+    fn absolute_prefix(&self, level: usize, module: String) -> String {
+        if level == 0 {
+            return module;
+        }
+        // `from .. import c` in orders/a/b.py: up two from the module orders.a.b. In a
+        // package's __init__.py the first dot is the package itself.
+        let package: Vec<&str> = self.module.split('.').collect();
+        let up = level - usize::from(self.is_init);
+        let keep = if up == 0 {
+            package.len()
         } else {
-            // `from .. import c` in orders/a/b.py: up two from the module orders.a.b. In a
-            // package's __init__.py the first dot is the package itself.
-            let package: Vec<&str> = self.module.split('.').collect();
-            let up = level - usize::from(self.is_init);
-            let keep = if up == 0 {
-                package.len()
-            } else {
-                package.len().saturating_sub(up)
-            };
-            let mut parts: Vec<&str> = package.get(..keep).unwrap_or_default().to_vec();
-            if !module.is_empty() {
-                parts.push(&module);
-            }
-            parts.join(".")
+            package.len().saturating_sub(up)
         };
+        let mut parts: Vec<&str> = package.get(..keep).unwrap_or_default().to_vec();
+        if !module.is_empty() {
+            parts.push(&module);
+        }
+        parts.join(".")
+    }
+
+    /// The names after `import`, each with its alias, in source order.
+    fn imported_names<'t>(
+        &self,
+        node: Node<'t>,
+        cursor: &mut TreeCursor<'t>,
+    ) -> Result<Vec<(String, Option<&'s str>)>, ParseFailure> {
         let module_node = node.child_by_field_name("module_name").map(|n| n.id());
-        let mut names: Vec<(String, Option<&str>)> = Vec::new();
+        let mut names = Vec::new();
         for item in children(node, cursor) {
             if Some(item.id()) == module_node {
                 continue;
@@ -87,12 +105,10 @@ impl<'s> super::Walker<'s> {
                 "aliased_import" => {
                     let name = item.child_by_field_name("name");
                     let alias = item.child_by_field_name("alias");
-                    match (name, alias) {
-                        (Some(name), Some(alias)) => {
-                            (self.dotted(name, cursor), Some(self.text(alias)))
-                        }
-                        _ => continue,
-                    }
+                    let (Some(name), Some(alias)) = (name, alias) else {
+                        continue;
+                    };
+                    (self.dotted(name, cursor), Some(self.text(alias)))
                 }
                 _ => continue,
             };
@@ -102,12 +118,7 @@ impl<'s> super::Walker<'s> {
             }
             names.push((name, alias));
         }
-        for (name, alias) in names {
-            let full = format!("{prefix}.{name}");
-            let key = alias.map_or(name, str::to_owned);
-            self.aliases.insert(key, full.trim_matches('.').to_owned());
-        }
-        Ok(())
+        Ok(names)
     }
 }
 

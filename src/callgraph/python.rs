@@ -9,8 +9,9 @@
 //! credited to the definition it belongs to.
 //!
 //! Where each part lives: this file holds the walk itself (the state, the work stack and
-//! `visit`, which dispatches each node); `order` has the order `ast` visits a parameter
-//! list in; `scopes` the functions and classes with their spans; `imports` the names
+//! `visit`, which dispatches each node); `order` has the order `ast` visits the
+//! children of a call, a dict, a conditional expression and a parameter list in, and the level
+//! of each child of a statement; `scopes` the functions and classes with their spans; `imports` the names
 //! `import` statements bind; `calls` the call sites and the edges they record. `misparsed_as_alias`, the parse repair
 //! `visit` applies to a `type_alias_statement`, stays here next to that dispatch.
 
@@ -26,7 +27,9 @@ use tree_sitter::{Node, TreeCursor};
 
 use super::{Edge, Extract, FunctionSpan, Lang, Limits, ParseFailure};
 
-use order::parameter_parts;
+use order::{
+    argument_parts, call_parts, child_levels, conditional_parts, dictionary_parts, parameter_parts,
+};
 
 #[derive(Debug, Default)]
 pub(super) struct Analysis {
@@ -206,65 +209,21 @@ impl<'s> Walker<'s> {
             }
             "call" => {
                 self.call(node);
-                next.children = ordered(
-                    [
-                        node.child_by_field_name("function"),
-                        node.child_by_field_name("arguments"),
-                    ]
-                    .into_iter()
-                    .flatten(),
-                    level,
-                );
+                next.children = ordered(call_parts(node), level);
             }
             "argument_list" => {
-                let kids = children(node, cursor);
-                let (keywords, positional): (Vec<_>, Vec<_>) = kids
-                    .into_iter()
-                    .partition(|c| matches!(c.kind(), "keyword_argument" | "dictionary_splat"));
-                next.children = ordered(positional.into_iter().chain(keywords), level);
+                next.children = ordered(argument_parts(children(node, cursor)), level);
             }
             "dictionary" => {
-                let kids = children(node, cursor);
-                let keys = kids
-                    .iter()
-                    .filter(|c| c.kind() == "pair")
-                    .filter_map(|c| c.child_by_field_name("key"));
-                let values = kids.iter().filter_map(|c| match c.kind() {
-                    "pair" => c.child_by_field_name("value"),
-                    _ => Some(*c),
-                });
-                next.children = ordered(keys.chain(values), level);
+                next.children = ordered(dictionary_parts(children(node, cursor)), level);
             }
             "conditional_expression" => {
-                let kids = children(node, cursor);
-                next.children = match kids.as_slice() {
-                    [body, test, orelse] => ordered([*test, *body, *orelse], level),
-                    _ => ordered(kids, level),
-                };
+                next.children = ordered(conditional_parts(children(node, cursor)), level);
             }
             "parameters" | "lambda_parameters" => {
                 next.children = ordered(parameter_parts(children(node, cursor)), level);
             }
-            _ => {
-                let kind = node.kind();
-                let mut elifs = 0;
-                next.children = children(node, cursor)
-                    .into_iter()
-                    .map(|child| {
-                        let below = match (kind, child.kind()) {
-                            ("module", _) | (_, "block") => level + 1,
-                            ("if_statement", "elif_clause") => {
-                                elifs += 1;
-                                level + elifs
-                            }
-                            ("if_statement", "else_clause") => level + elifs,
-                            (_, "except_clause" | "except_group_clause") => level + 1,
-                            _ => level,
-                        };
-                        (child, below)
-                    })
-                    .collect();
-            }
+            kind => next.children = child_levels(kind, children(node, cursor), level),
         }
         Ok(next)
     }
