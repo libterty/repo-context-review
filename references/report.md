@@ -8,7 +8,7 @@ Every map, trace and review report carries a diagram. A review also opens with a
 |---|---|
 | `map` | Revision, diagram, entry points, module responsibilities, external boundaries, invariants, evidence |
 | `trace` | Impact, diagram, verified path, unknown boundaries |
-| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, decision questions if any, coverage line, then the PR summary draft and the code review draft with its comments |
+| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, [existing findings](#existing-findings) for a PR, decision questions if any, coverage line, then the PR summary draft and the code review draft with its comments |
 
 A review of an empty diff has no score, impact line or diagram. Say the diff is empty.
 
@@ -59,6 +59,19 @@ Some choices in a change are the author's call: a default, a limit or timeout, a
 ```markdown
 - **Uploads over 240 KiB are rejected.** `upload/limits.py:12` sets `MAX_UPLOAD_BYTES = 245760` and returns 413 above it. Most phone photos are larger. Should large photos be accepted and resized on the server, or is a fast rejection the behavior you want?
 ```
+
+## Existing findings
+
+A PR review adds an `Existing findings` section after the findings. It covers what was already on the PR when you reviewed it ([Existing review threads](writing.md#existing-review-threads)) and stays in the requester's report; the posted bodies do not repeat it.
+
+- One bullet per finding an automated reviewer left: the verdict, the thread URL or plain file:line, the finding in one line, then your evidence. For example `- Partly agree, P2: <thread URL>. Says retries never stop; they stop at RETRY_LIMIT (retry.py:12), but the missing backoff it notes is real.`
+  - `Agree`: the issue reaches an observable effect at the reviewed head. Give it the `P` label you would give your own finding.
+  - `Partly agree`: the issue is real, but its cause, severity, scope or fix differs. Say which part, and label the part you agree with.
+  - `Disagree`: cite evidence from outside the change, as for any issue you dismiss. Without it, call the finding unconfirmed and name the missing evidence instead of giving a verdict.
+- Judge each finding at the reviewed head. When the review's `commit_id` is older and a later commit fixed the issue, add `fixed at <short sha>`.
+- Then one bullet per open thread from a person that you listed under `Already raised`, and one per settled thread you raised again, with what got worse.
+- An existing finding you agree or partly agree with counts toward the Confidence Score and the impact line like your own findings.
+- When the PR has no review threads or comments, write `Existing findings: none.`
 
 ## Impact
 
@@ -313,7 +326,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 |---|---|
 | `map` | 版本、圖、入口、模組責任、外部邊界、不可破壞的行為、來源 |
 | `trace` | 影響、圖、已查證的路徑、未知邊界 |
-| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、有的話再加決策提問、查核範圍，最後是 PR summary 草稿，以及 code review 草稿和底下的 comment |
+| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、PR 的[既有的 finding](#既有的-finding)、有的話再加決策提問、查核範圍，最後是 PR summary 草稿，以及 code review 草稿和底下的 comment |
 
 空 diff 的 review 不給分數、影響分級和圖，直接說 diff 是空的。
 
@@ -364,6 +377,19 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 ```markdown
 - **超過 240 KiB 的上傳會被拒絕。** `upload/limits.py:12` 把 `MAX_UPLOAD_BYTES` 設成 `245760`，超過就回 413。手機拍的照片大多比這個大。大張照片要收下來在伺服器端縮圖，還是直接擋掉才是你要的行為？
 ```
+
+## 既有的 finding
+
+PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當下 PR 上已經有的內容（見[既有的 review 討論串](writing.md#既有的-review-討論串)）。這一段只放在給要求審查的人的報告裡，發到 PR 的兩份內容不重複寫。
+
+- 自動 reviewer 留的每個 finding 一點：判斷、討論串網址或純文字 file:line、一行講它提了什麼，再接你的證據。例如 `- 部分同意，P2：<討論串網址>。它說重試不會停，實際上到 RETRY_LIMIT（retry.py:12）就停；沒有 backoff 這點是對的。`
+  - 同意：問題在這次審查的 head 會造成看得到的影響。標上你自己的 finding 會標的 `P` 等級。
+  - 部分同意：問題存在，但原因、嚴重度、範圍或修法不一樣。寫出哪個部分不一樣，等級依你同意的部分標。
+  - 不同意：要有變更以外的證據，跟排除任何疑點一樣。沒有的話不下判斷，改寫這個 finding 待確認，並寫出缺哪份證據。
+- 每個 finding 都以這次審查的 head 判斷。那則 review 的 `commit_id` 比較舊，而且問題已經被後來的 commit 修好時，加註 `fixed at <短 sha>`。
+- 接著列出放在 `Already raised` 底下、人留的未解決討論串，以及重提的已處理討論串，每個一點，重提的要寫出哪裡變糟。
+- 同意或部分同意的既有 finding，跟你自己的 finding 一樣計入 Confidence Score 和影響分級。
+- PR 上沒有任何 review 討論串或留言時，寫 `Existing findings：無。`
 
 ## 影響分級
 
