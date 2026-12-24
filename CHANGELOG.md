@@ -8,7 +8,16 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
-## [1.4.1] - 2026-12-24
+## [1.5.0] - 2026-12-24
+
+### Migration
+
+This release changes how profiles are matched. A `repository:` header written as a bare path in 1.4.0, such as `` `repository: owner/repo` ``, no longer matches; review prints a count of skipped profiles on stderr. Rewrite each header to the repository's canonical HTTPS URL:
+
+- GitHub: `` `repository: https://github.com/<owner>/<repo>` ``
+- Azure DevOps: `` `repository: https://dev.azure.com/<org>/<project>/_git/<repo>` ``
+
+Then run `repo-context-review sync-profiles` for private profiles. `suggest-rules` and `research` offer the rewrite when they find an old header.
 
 ### Changed
 
@@ -119,8 +128,8 @@ First release. The skill runs a Rust binary, and the JSON output and CLI are a s
 - Frozen JSON and CLI contract with a version policy ([#52](https://github.com/libterty/repo-context-review/pull/52)).
 - Release archives for four platforms with `SHA256SUMS` and build provenance attestations ([#46](https://github.com/libterty/repo-context-review/pull/46)).
 
-[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.4.1...HEAD
-[1.4.1]: https://github.com/libterty/repo-context-review/compare/v1.4.0...v1.4.1
+[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/libterty/repo-context-review/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/libterty/repo-context-review/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/libterty/repo-context-review/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/libterty/repo-context-review/compare/v1.2.0...v1.3.0
