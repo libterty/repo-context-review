@@ -785,6 +785,29 @@ function outer() {
     }
 
     #[test]
+    fn a_computed_method_name_is_reported_as_computed() {
+        let source = "class A {\n  [\"x\"]() {\n    f();\n  }\n}\n";
+        assert_eq!(edges("m.ts", source), ["m.A.<computed> -> f @3"]);
+        assert_eq!(spans("m.ts", source), ["A @1-5", "<computed> @2-4"]);
+    }
+
+    #[test]
+    fn abstract_classes_and_generator_functions_are_scopes_and_spans() {
+        let source = "\
+abstract class A {
+  m() {
+    f();
+  }
+}
+function* g() {
+  yield h();
+}
+";
+        assert_eq!(edges("m.ts", source), ["m.A.m -> f @3", "m.g -> h @7"]);
+        assert_eq!(spans("m.ts", source), ["A @1-5", "g @6-8", "m @2-4"]);
+    }
+
+    #[test]
     fn this_new_and_optional_chains() {
         let source = "\
 class S {
