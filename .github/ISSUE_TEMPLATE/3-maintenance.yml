@@ -1,5 +1,7 @@
 name: Maintenance
 description: Work that does not change observable behavior, such as performance, refactoring, CI, docs or dependencies
+labels:
+  - maintenance
 body:
   - type: markdown
     attributes:

@@ -37,6 +37,10 @@ CI runs the tests on Linux and Windows for every pull request. The macOS arm64 t
 - Fill in the PR template: what changed, how you verified it, and the checklist.
 - Do not put private code, real tokens or internal paths in issues, PRs, test data or command output you paste.
 
+### Issue labels
+
+An issue that has no label gets one from the Conventional Commits prefix of its title: `feat`, `ci` and `build` get `enhancement`; `fix` gets `bug`; `docs` gets `documentation`, or `enhancement` when its scope is `skill`, `references`, `report` or `security`, because those change how the agent behaves; `refactor`, `chore`, `perf`, `test` and `style` get `maintenance`. An issue that already has a label is left alone, so a label you set by hand wins.
+
 ### PR automation
 
 - **Every PR needs a linked issue.** Add `Closes #N` (or `Fixes #N`, `Resolves #N`) to the PR description, where `#N` is an issue in this repository. The required `linked-issue` check fails until the description has one; editing the description re-runs it. The PR must target `main`. Issues linked only under Development in the PR sidebar do not count, and neither does a keyword inside code or a quote. Dependabot PRs are exempt.
