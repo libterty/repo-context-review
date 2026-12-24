@@ -8,9 +8,17 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-24
+
 ### Added
 
-- `check-draft --kind summary|review --head SHA [FILE]`: checks a PR summary or code review draft against the posted format in `references/writing.md` before it is posted, offline. It exits 1 with one line per problem. The skill posts only a body that passed, in the same command as the check, and the README has an optional Claude Code hook that enforces it on one machine.
+- `check-draft --kind summary|review --head SHA [FILE]` checks a PR summary or code review draft against the posted format in `references/writing.md` before it is posted, offline. It exits 1 with one line per problem and 2 on a usage error. The skill posts only a body that passed, in the same command as the check, and the README has an optional Claude Code `PreToolUse` hook that enforces it on one machine ([#161](https://github.com/libterty/repo-context-review/pull/161)).
+- The README lists the agent commands `upgrade`, `sync-profiles`, `suggest-rules` and `research` ([#156](https://github.com/libterty/repo-context-review/pull/156)).
+
+### Changed
+
+- A review of a PR or branch always ends with the PR summary and code review drafts, also when it has no findings. For a GitHub PR the agent creates the code review as a pending review by default, visible only to you; nothing is shown to others until you tell it to submit. Say "don't post" to keep everything in the reply ([#158](https://github.com/libterty/repo-context-review/pull/158)).
+- The code review's diagram is reviewed by a separate subagent before it is posted, and checked on the rendered PR page after it is submitted. Posted flowcharts start with an `init` line that turns off Mermaid's HTML labels, because GitHub cut off labels of any length; the 25-character guideline is gone ([#162](https://github.com/libterty/repo-context-review/pull/162)).
 
 ## [1.5.0] - 2026-12-24
 
@@ -132,7 +140,8 @@ First release. The skill runs a Rust binary, and the JSON output and CLI are a s
 - Frozen JSON and CLI contract with a version policy ([#52](https://github.com/libterty/repo-context-review/pull/52)).
 - Release archives for four platforms with `SHA256SUMS` and build provenance attestations ([#46](https://github.com/libterty/repo-context-review/pull/46)).
 
-[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/libterty/repo-context-review/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/libterty/repo-context-review/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/libterty/repo-context-review/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/libterty/repo-context-review/compare/v1.3.0...v1.3.1
