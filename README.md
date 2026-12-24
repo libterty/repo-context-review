@@ -59,7 +59,7 @@ $repo-context-review review --base origin/main Check whether unchanged callers s
 
 Use the actual target branch. For a local review, use `review --staged` or `review --worktree`.
 
-When you review a PR or a branch (a PR link or `--base`), you get the review report first, then a review summary draft and one short draft comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. Nothing is posted. Copy the drafts yourself, or ask the agent to add them as a pending review. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
+When you review a PR or a branch (a PR link or `--base`), you get the review report first, then two drafts: a PR summary comment and a code review with one short inline comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. Nothing is posted. Copy the drafts yourself, or ask the agent to add them as a pending review. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
 
 When the PR's head commit is not in your clone (the usual case for someone else's PR), the agent asks before fetching it into a separate ref and runs the CLI on the pinned SHAs. You can also fetch it yourself first:
 

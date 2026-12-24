@@ -8,7 +8,7 @@ Every map, trace and review report carries a diagram. A review also opens with a
 |---|---|
 | `map` | Revision, diagram, entry points, module responsibilities, external boundaries, invariants, evidence |
 | `trace` | Impact, diagram, verified path, unknown boundaries |
-| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, coverage line, then the review summary draft and draft comments |
+| `review` | `Confidence Score: N/5` with a one-sentence reason, impact line, summary (2 or 3 bullets), diagram, ticket table if any, findings by severity, coverage line, then the PR summary draft and the code review draft with its comments |
 
 A review of an empty diff has no score, impact line or diagram. Say the diff is empty.
 
@@ -25,7 +25,7 @@ Use Mermaid in a fenced `mermaid` block. GitHub, most IDE previews and PR commen
 Rules:
 
 - Every node maps to a file:line in the report. Put the location in the label: `B["checkout.py:41 charge()"]`.
-- The review summary posted on the PR is the one exception. Its diagram is required (item 4 of the [summary layout](writing.md#review-summary)), but its labels stay short and leave out file:line, because GitHub cuts off long node text. The file:line goes in the summary's table, bullets and inline comments instead. The diagram in the requester's report keeps file:line in every label.
+- The code review posted on the PR is the one exception. Its diagram is required (item 5 of the [code review layout](writing.md#code-review)), but its labels stay short and leave out file:line, because GitHub cuts off long node text. The file:line goes in the findings and inline comments instead. The diagram in the requester's report keeps file:line in every label.
 - Draw an unverified edge dashed and label it `?`: `A -.->|?| B` in a flowchart. In a sequence diagram use a dashed arrow with a label starting `?`, such as `A-->>B: ? report reads total`. Never draw a call candidate or a text hit as a solid edge until you have checked it.
 - Mark changed nodes and nodes with a finding in the node text, such as `B["billing.py:7 changed"]` or `C["checkout.py:41 P1"]`, so the diagram reads without color. A `classDef` style may add color on top. In a sequence diagram add `Note over X: changed` or `Note over X: P1`.
 - In a flowchart label asynchronous edges `async`. In a sequence diagram use `-)` for a fire-and-forget message.
@@ -116,24 +116,148 @@ sequenceDiagram
 Coverage: all changed files read; `shallow` false; `analytics/` not traced.
 ````
 
-The review summary for the same review, as posted on the PR (see [Review summary](writing.md#review-summary)). The report keeps plain file:line; the summary links each one to a pinned commit. `example-org/shop` and both SHAs are fictional, so the links are placeholders that do not open.
+The same review as posted on the PR (see [Posted review](writing.md#posted-review)): the PR summary comment, then the code review body. The report keeps plain file:line; the bodies link each one to a pinned commit. `example-org/shop`, PR 42 and both SHAs are fictional, so the links are placeholders that do not open. The diff anchor is the SHA-256 of `billing.py`. The inline comment on `billing.py:7` is not shown.
 
 ````markdown
-## Review summary
+### PR summary
 
-This PR changes `payable_cents()` to return units instead of cents. Checkout still sends the result to the gateway as `amount_cents`, so an order of 200 cents goes out as `2.0`. It should not merge until the gateway receives cents again.
+Return the amount from `payable_cents()` in currency units instead of cents.
 
-**Confidence Score: 2/5**
+`✨ Enhancement` `🕐 <10 Minutes`
 
-- [`billing.py:7`](https://github.com/example-org/shop/blob/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3/billing.py#L7) returns `2.0` for `[125, 75]` instead of `200`, and [`checkout.py:41`](https://github.com/example-org/shop/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/checkout.py#L41) passes it on as `amount_cents`. A strict gateway could reject the call; a permissive one could charge 1% of the amount.
+<details>
+<summary>Description</summary>
 
-### Important files changed
+- `payable_cents()` divides the sum of the order lines by 100 and rounds to two places, so `[125, 75]` returns `2.0` instead of `200`.
+- The function keeps its name. Its caller in checkout is unchanged and still sends the result to the gateway as `amount_cents`.
+- No tests change.
 
-| File | Change |
-|------|--------|
-| [`billing.py`](https://github.com/example-org/shop/blob/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3/billing.py#L7) | `payable_cents()` divides by 100 and rounds, so it returns units. Checkout and the gateway still expect cents |
+</details>
 
-### Flow
+<details>
+<summary>Merge Risk <code>🔴 High</code></summary>
+
+The change is one line, but every checkout payment takes its amount from it, and a wrong amount moves money wrongly.
+
+<details>
+<summary>Blast radius <code>🟡 Medium</code> <code>💥 1 caller</code></summary>
+
+- [`checkout.py:41`](https://github.com/example-org/shop/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/checkout.py#L41) imports `payable_cents` as `due` and passes the result to the gateway.
+- `POST /checkout` reaches it through `place_order()`, so every order goes through the change.
+- `analytics/` defines its own `payable_cents()`. Its callers were not traced.
+
+</details>
+
+<details>
+<summary>Behavioral complexity <code>🟢 Low</code> <code>🧩 Unit change</code></summary>
+
+- One expression changes at [`billing.py:7`](https://github.com/example-org/shop/blob/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3/billing.py#L7), with no new branch.
+- The return value changes from an integer in cents to a float in units, while the name still says cents.
+
+</details>
+
+<details>
+<summary>Potential damage <code>🔴 High</code> <code>🩹 Wrong charge</code></summary>
+
+- [`docs/adr/004-payment.md:1`](https://github.com/example-org/shop/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/docs/adr/004-payment.md#L1) says gateway amounts are integer cents.
+- A strict gateway could reject every checkout. A permissive one could charge 1% of the amount, and a charge already made is not undone by a revert.
+
+</details>
+
+<sub>Assessed commit [3f1c9a7](https://github.com/example-org/shop/commit/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3)</sub>
+
+</details>
+
+<details>
+<summary>High-Level Assessment</summary>
+
+Other ways to get the amount in units:
+
+<details>
+<summary><b>1. Keep payable_cents() in cents and add a units function</b></summary>
+
+- ➕ Checkout and the gateway keep receiving integer cents, as the payment ADR requires
+- ➕ Callers that want units ask for them by name
+- ➖ Two functions to keep in step
+
+</details>
+
+<details>
+<summary><b>2. Convert to units only where amounts are shown</b></summary>
+
+- ➕ Amounts stay in cents everywhere except display
+- ➖ Each place that shows an amount has to convert it
+
+</details>
+
+**Recommendation:** Option 1. The [payment ADR](https://github.com/example-org/shop/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/docs/adr/004-payment.md#L1) fixes gateway amounts as integer cents, and a separate units function leaves the checkout path as it was.
+
+</details>
+
+<details>
+<summary>Files changed (1) <code>+1 / -1</code></summary>
+
+<details>
+<summary>✨ Enhancement (1) <code>+1 / -1</code></summary>
+
+<details>
+<summary><code>billing.py</code> Return the sum in units, rounded to two places <code>+1 / -1</code></summary>
+
+- `payable_cents()` divides by 100 and rounds. The name still says cents.
+
+[billing.py](https://github.com/example-org/shop/pull/42/files#diff-4275264ca642c789908523ba44afde3a218fd5e9a4a27e047095564126c3b80a)
+
+</details>
+
+</details>
+
+</details>
+````
+
+````markdown
+### Code review
+
+`🔴 High (0)` `🟡 Medium (1)` `🟢 Low (0)`
+
+#### 🟡 Medium
+
+<details>
+<summary>1. The gateway receives units where it expects cents <code>Correctness</code></summary>
+
+[`billing.py:7`](https://github.com/example-org/shop/blob/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3/billing.py#L7), used at [`checkout.py:41`](https://github.com/example-org/shop/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/checkout.py#L41)
+
+An order of `[125, 75]` reaches the gateway as `amount_cents=2.0` instead of `200`. A strict gateway could reject the call; a permissive one could charge 1% of the amount. `payable_cents()` now divides by 100, and checkout still sends its result as `amount_cents`, which the [payment ADR](https://github.com/example-org/shop/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/docs/adr/004-payment.md#L1) defines as integer cents.
+
+<details>
+<summary>Fix prompt</summary>
+
+```text
+Issue
+payable_cents() in billing.py now returns currency units (2.0 for [125, 75]).
+checkout.py sends its result to the payment gateway as amount_cents, which must be integer cents.
+
+Focus lines
+- billing.py[7]
+- checkout.py[41]
+
+Recommended fix
+Make payable_cents() return the integer sum in cents again. If a value in units is needed,
+add a separate function and keep checkout on cents. Add a test at the gateway call that
+amount_cents is 200 and an int for [125, 75].
+```
+
+</details>
+
+</details>
+
+**Confidence Score: 2/5**: one Medium finding on the payment path, where a wrong amount reaches the gateway.
+
+**Open questions**
+
+- `analytics/` defines its own `payable_cents()`. Should it change with this one?
+
+<details>
+<summary>Diagram</summary>
 
 Solid edges work as before; the dashed edge is where the amount goes wrong.
 
@@ -144,11 +268,11 @@ flowchart LR
   Checkout -.->|"2.0, not 200"| Gateway["gateway charge()"]
 ```
 
-`analytics/` defines its own `payable_cents()`. Should it change with this one?
+</details>
 
 Changed lines link to head `3f1c9a7`; files outside the diff link to base `9e8d7c6`.
 
-<sub>Reviewed 1 file, 1 inline comment</sub>
+<sub>Reviewed commit [3f1c9a7](https://github.com/example-org/shop/commit/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3) Return payable amounts in units · 1 file, 1 inline comment</sub>
 ````
 
 A map diagram:
@@ -175,7 +299,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 |---|---|
 | `map` | 版本、圖、入口、模組責任、外部邊界、不可破壞的行為、來源 |
 | `trace` | 影響、圖、已查證的路徑、未知邊界 |
-| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、查核範圍，最後是 review 總評草稿和 comment 草稿 |
+| `review` | `Confidence Score: N/5` 加一句理由、影響分級那一行、摘要（2 到 3 點）、圖、有 ticket 時的需求對照表、依嚴重度排列的 finding、查核範圍，最後是 PR summary 草稿，以及 code review 草稿和底下的 comment |
 
 空 diff 的 review 不給分數、影響分級和圖，直接說 diff 是空的。
 
@@ -192,7 +316,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 規則：
 
 - 每個節點都要對得到報告裡的 file:line，位置直接寫在標籤裡：`B["checkout.py:41 charge()"]`。
-- 發到 PR 上的 review 總評是唯一的例外。總評的圖一定要有（[總評版面](writing.md#review-總評)第 4 點），但標籤要短、不寫 file:line，因為 GitHub 會把太長的節點文字切掉。file:line 改放在總評的表格、條列和 inline comment。給要求審查的人的報告，圖上每個標籤還是要寫 file:line。
+- 發到 PR 上的 code review 是唯一的例外。它的圖一定要有（[code review 版面](writing.md#第二份code-review)第 5 點），但標籤要短、不寫 file:line，因為 GitHub 會把太長的節點文字切掉。file:line 改放在 finding 和 inline comment。給要求審查的人的報告，圖上每個標籤還是要寫 file:line。
 - 沒查證的邊畫虛線並標 `?`：flowchart 寫 `A -.->|?| B`；sequenceDiagram 用虛線箭頭，標籤以 `?` 開頭，例如 `A-->>B: ? 報表讀 total`。呼叫候選或文字命中，沒核對前不能畫成實線。
 - 改動的節點和有 finding 的節點直接寫在節點文字裡，例如 `B["billing.py:7 changed"]`、`C["checkout.py:41 P1"]`，沒有顏色也看得懂。可以再用 `classDef` 加顏色。sequenceDiagram 用 `Note over X: changed` 或 `Note over X: P1`。
 - flowchart 的非同步邊標 `async`；sequenceDiagram 的單向非同步訊息用 `-)`。
@@ -247,7 +371,7 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 
 ## 範例
 
-格式同上面英文段落的範例，案例是[金流案例](../docs/guides/review-workflow.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查發到 PR 上的 [review 總評](writing.md#review-總評)版本：報告維持純文字 file:line，總評把每個 file:line 連到固定的 commit。`example-org/shop` 和兩個 SHA 都是虛構的，所以這些連結只是示意，點了打不開。
+格式同上面英文段落的範例，案例是[金流案例](../docs/guides/review-workflow.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查[發到 PR 上的版本](writing.md#發到-pr-上的內容)：先是 PR summary comment，再來是 code review 本文。報告維持純文字 file:line，這兩份把每個 file:line 連到固定的 commit。`example-org/shop`、PR 42 和兩個 SHA 都是虛構的，所以這些連結只是示意，點了打不開。
 
 ## Sources / 參考依據
 

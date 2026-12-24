@@ -2,7 +2,7 @@
 
 This guide covers the map, trace and review reports and the PR comment drafts that follow a review. The first section applies to both. The sections after it add rules for PR comments only.
 
-The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review ends with a review summary and these drafts by default. Local reviews of staged or worktree changes get them only on request. Never post a draft unless the user says to.
+The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review ends with two drafts by default: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. Never post a draft unless the user says to.
 
 ## Rules for reports and comments
 
@@ -20,7 +20,7 @@ The review report and the PR comment have different readers. The report goes to 
 
 - Anchor the comment on the changed line that causes the problem, not on the line where the symptom shows up. Mention the consuming file:line in the text as a [permalink](#links-to-evidence).
 - When the cause is a removal, anchor on the deleted line in the old revision, not on whatever replaced it, and name both the deleted line and the line to change. A comment about something that was taken out reads as unrelated when it sits on a new line that does not show the removal.
-- Give every comment one explicit ask. A finding with nothing to change on any line belongs in the review summary, not inline; an inline comment that only describes a risk leaves the author guessing what you want.
+- Give every comment one explicit ask. A finding with nothing to change on any line belongs in the code review body, not inline; an inline comment that only describes a risk leaves the author guessing what you want.
 - Keep it short: one or two sentences on what goes wrong, one sentence on the cause, one sentence on the fix. Then add a code block if it helps. Leave analysis, alternatives you ruled out and your verification steps in the report.
 - Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name.
 - Mark minor items with the team's prefix, such as `NIT:`. Use a `suggestion` block when the fix fits on the commented lines.
@@ -32,70 +32,159 @@ The review report and the PR comment have different readers. The report goes to 
 - State the result, not how you checked it. Write "writes to `conf/app.yaml` produce no event". Do not write "I verified this with a real kernel". If something is unverified, say what.
 - When you cite an external document, quote the deciding sentence next to the link. Do not attach a screenshot: it cannot be searched or copied, and it stops matching the page once the docs change.
 
-## Review summary
+## Posted review
 
-A posted review carries a summary body above the inline comments, laid out like a review bot's summary such as Greptile's. Write it for the author and the other reviewers. Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, and notes about the tooling. Keep what is still unverified, but write it as an open question that names the missing evidence (item 5), not as a note on what you did not check.
+What goes on the PR is two bodies. Write both for the author and the other reviewers.
 
-1. A `## Review summary` heading, one paragraph on what the change does, and one sentence on whether it can merge as it is. When the PR is already merged, say instead what state the merged change leaves.
-2. `**Confidence Score: N/5**`, then one bullet per finding.
-3. `### Important files changed`: a table of each file, linked to the line range the sentence is about, and one sentence on what changed in it, naming the finding if it has one.
-4. A Mermaid diagram of the flow or references the findings sit on, with one sentence above it that says what solid and dashed edges mean. The diagram is required. Leave it out only when the report leaves its diagram out, and write the same one line instead.
-5. Open questions that belong to no single line, such as scope or rollout.
-6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
-7. A last line in small text: `<sub>Reviewed N files, M inline comments</sub>`.
+- The **PR summary** is a normal PR comment: what the PR does, how risky it is to merge, other ways it could have been built, and the changed files by kind.
+- The **code review** is the body of the pending review, with the inline comments attached: the findings by severity, the Confidence Score, open questions and the diagram.
+
+Rules for both bodies:
+
+- Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, JSON key names and notes about the tooling. Write `checkout.py:41 calls it`, not `call_candidates_hop_1 has one edge`.
+- Keep what is still unverified, but write it as an open question that names the missing evidence, not as a note on what you did not check.
+- Fixed labels stay in English in every language: section names (`Description`, `Merge Risk`, `Blast radius`, `Behavioral complexity`, `Potential damage`, `High-Level Assessment`, `Files changed`, `Open questions`, `Diagram`, `Fix prompt`), level and severity names, change types, review times, finding categories, `Confidence Score`, `Assessed commit` and `Reviewed commit`. Everything else is in the team's review language.
+- Every file:line the author should open is a permalink ([Links to evidence](#links-to-evidence)).
+
+### Collapsible sections
+
+Both bodies use `<details>` sections so a reader can open only what they need. GitHub renders Markdown inside them only when the markup follows these rules:
+
+- Put a blank line after `<summary>…</summary>`, and after `<dd>` if you indent with `<dl><dd>`, before any Markdown. Without it, lists, tables, fences and links show as raw text.
+- Put a blank line before `</details>` when the section ends with Markdown.
+- Inside `<summary>` write HTML only: `<code>` for badges, `<b>` for bold, `<a href="…">` for a link. Markdown there is not rendered. Escape `<` as `&lt;` inside HTML, such as `<code>🕐 &lt;10 Minutes</code>`.
+- Use only tags GitHub keeps: `details`, `summary`, `code`, `b`, `sub`, `br`, `pre`, `a`, `dl`, `dd`. No styles, scripts or images.
+- A Mermaid fence inside `<details>` renders when the section is opened. Check it on the rendered page.
 
 ```markdown
-## Review summary
+<details>
+<summary>Description</summary>
 
-This PR adds retry handling to the export job and moves its settings into `config.yaml`. It does not change the API. Two findings below should be fixed before merge.
+- First point.
+- Second point.
 
-**Confidence Score: 3/5**
-
-- A failed upload is retried without a limit, so the job never ends.
-- `EXPORT_TIMEOUT` is read before the new config is loaded.
-
-### Important files changed
-
-| File | Change |
-|------|--------|
-| [`export/job.py`](https://github.com/…/export/job.py#L20-L34) | Adds retries. The retry loop has no limit |
-| [`export/config.py`](https://github.com/…/export/config.py#L8-L15) | Moves settings into `config.yaml` |
-
-### Flow
-
-Solid edges work as described; dashed edges are where the findings are.
-
-(mermaid diagram)
-
-Should the old environment variables keep working for one release?
-
-Changed lines link to head `3f1c9a7`; other files link to base `9e8d7c6`.
-
-<sub>Reviewed 4 files, 2 inline comments</sub>
+</details>
 ```
 
-For the diagram in a PR body:
+### PR summary
 
-- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters, without file:line. Put file:line in the table, the bullets and the inline comments, as permalinks. This is the one exception to the report's rule that every node carries its file:line ([diagram rules](report.md#diagram)).
+1. A `### PR summary` heading, then one line that states the PR's purpose, then labels as inline code: the change types and the estimated review time.
+2. `Description`: a few bullets on what the PR does and what it leaves as it was. No findings here.
+3. `Merge Risk`, with the overall level in the summary line.
+4. `High-Level Assessment`, when it applies.
+5. `Files changed (N) +A / -D`.
+
+Each of items 2 to 5 is a collapsed `<details>` section.
+
+**Change types.** Use these labels, most significant first, at most three in the title area. Choose by what each file's change does, so a test file in a bug-fix PR counts as Tests.
+
+| Label | The change |
+|---|---|
+| `🐞 Bug fix` | Corrects behavior that was wrong before |
+| `✨ Enhancement` | Adds behavior or changes existing behavior on purpose |
+| `♻️ Refactor` | Changes structure, keeps behavior |
+| `🧪 Tests` | Test code and fixtures only |
+| `📝 Documentation` | Docs, comments and examples only |
+| `⚙️ Configuration` | Build, CI, deployment or settings files |
+| `📦 Dependencies` | Manifests and lockfiles |
+| `🔒 Security` | Its purpose is a security control: authentication, authorization, secrets, input validation |
+
+**Review time.** Count added plus deleted lines, without lockfiles, generated or vendored files and snapshots. Move one bucket up when Behavioral complexity is High, and one bucket down when every file is Tests or Documentation. The estimate is for a reviewer who knows the repository reading the diff once.
+
+| Label | Lines |
+|---|---|
+| `🕐 <10 Minutes` | Up to 50 |
+| `🕐 10–20 Minutes` | 51 to 200 |
+| `🕐 20–40 Minutes` | 201 to 500 |
+| `🕐 40+ Minutes` | Over 500 |
+
+#### Merge Risk
+
+Merge Risk rates what could go wrong if this change is wrong, on three dimensions. It is about the change itself; the findings are in the code review. Each dimension is its own collapsed section: the level badge, one short tag badge, then two to four bullets of evidence with permalinks.
+
+| Dimension | 🟢 Low | 🟡 Medium | 🔴 High |
+|---|---|---|---|
+| Blast radius: who is affected if the change is wrong. Tag starts `💥`, such as `💥 1 caller` | Nothing outside the changed files calls or reads the changed code, or only tests and docs change | Verified callers or readers in other modules, an internal interface with consumers outside the diff, or an asynchronous consumer | A public API, CLI, file format or event that other repositories or clients consume, a shared module most flows pass through, or deployment, CI or permission settings |
+| Behavioral complexity: how much new behavior a reviewer has to reason through. Tag starts `🧩`, such as `🧩 Unit change` | A rename, a move, a constant, one expression with no new branch, or a refactor with the same output | New branches, a data transformation, or a change in units, format or error meaning on one path | Several interacting conditions, concurrency or ordering, retries, caching, state transitions, migrations, or paths that must handle old and new data together |
+| Potential damage: the worst plausible result if the change ships wrong. Tag starts `🩹`, such as `🩹 Wrong charge` | A wrong message, log line or doc, or a failure that shows at once and is safe to retry. Nothing is stored | Wrong results or a broken feature that users notice. A revert or a fix clears it, and no wrong data stays behind | A security control bypassed, data lost or corrupted, money moved wrongly, wrong state that persists, or effects that cannot be undone, such as sent messages or external charges |
+
+- Rate each dimension from what you verified: the hunks, the callers and readers you checked, schema and migration files, and the `security_review` checks you confirmed (`access_control`, `data_handling`, `deployment_changes`, `dependency_changes` and the rest).
+- Do not rate a dimension Low because evidence is missing. If callers were not traced, rate from what you know, say in a bullet what was not traced, and add an open question to the code review.
+- The overall level is a judgment across the three, not the highest of them. Write one sentence of reasoning at the top of the section. All three Low is Low. A High potential damage on a reachable path is usually High overall, even when the change is one line. A wide blast radius with Low complexity and Low damage, such as a rename that a test shows keeps the same output, can be Medium.
+- The overall level usually matches the report's [impact line](report.md#impact). When it differs, the reasoning sentence says why.
+- End the section with `<sub>Assessed commit [3f1c9a7](https://github.com/<owner>/<repo>/commit/<full sha>)</sub>`, the head the rating is for.
+
+#### High-Level Assessment
+
+List other ways the author could have reached the PR's purpose, each as a collapsed section with a bold title, then `➕` and `➖` bullets. End with `**Recommendation:**` and one or two sentences: keep the PR's approach, or switch, and why.
+
+- Each alternative needs a source: a pattern the repository already uses, a doc or ADR, or a constraint you found in the code. Link it. Do not invent alternatives to fill the section.
+- Leave the section out when the PR is trivial (a typo, a version bump, a one-line config change) or when you found no grounded alternative. Leave it out silently: the reader loses nothing.
+
+#### Files changed
+
+The summary line is `Files changed (N) <code>+A / -D</code>`. Inside, one collapsed section per change type, such as `✨ Enhancement (2) <code>+40 / -5</code>`, in the order of the table above. Inside each, one collapsed section per file:
+
+- Summary line: the path in `<code>`, a one-line summary of the change, and the file's `<code>+a / -d</code>`.
+- Body: up to three bullets when one line is not enough, then a link to the file in the PR diff, with the path as the link text.
+
+```text
+https://github.com/<owner>/<repo>/pull/<number>/files#diff-<sha256 of the path>
+```
+
+- The anchor is the SHA-256 of the file's path as it is in the head, with no trailing newline: `printf %s 'src/billing.py' | shasum -a 256`. For a renamed file, use the new path and say `renamed from <old path>` in the body.
+- Take the per-file counts from `git diff --numstat <base>...<head>` or `gh api repos/{owner}/{repo}/pulls/{number}/files --paginate`. A binary file shows `binary` instead of counts.
+- GitHub limits a comment to 65,536 characters. When the summary would pass it, drop the per-file bullets first, then list Tests and Documentation files as plain lines without their own section.
+
+### Code review
+
+1. A `### Code review` heading, then the counts by severity as badges: `🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`, zeros included.
+2. The findings, grouped under `#### 🔴 High`, `#### 🟡 Medium` and `#### 🟢 Low`, highest first. Leave out a group with no findings. Number the findings across groups.
+3. `**Confidence Score: N/5**` and one sentence on the main reason, using severity names, not `P` labels.
+4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. Leave it out when there are none.
+5. A collapsed `Diagram` section with the Mermaid diagram.
+6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
+7. A last line in small text that names the reviewed commit, linked, with its subject and the counts: `<sub>Reviewed commit [3f1c9a7](…/commit/<full sha>) Return payable amounts in units · 1 file, 1 inline comment</sub>`.
+
+The severities map to the report's labels in [Finding severity](report.md#finding-severity): `P0` is High (must fix before merge), `P1` is Medium (should fix), `P2` is Low (consider). Open questions stay unlabeled.
+
+Each finding is a collapsed section:
+
+- Summary line: the number, a short title that says what goes wrong, and one category badge: `Correctness`, `Security`, `Reliability`, `Performance`, `Compatibility`, `Tests`, `Maintainability` or `Requirements` (a ticket requirement not met).
+- First line of the body: the file:line range as a permalink. Add the consuming file:line when the cause and the symptom are in different places.
+- Then the description: what a user or operator would observe, the cause, and the evidence, in a short paragraph.
+- Then a collapsed `Fix prompt` section with a fenced `text` block the author can paste into their own coding agent. It has three parts: `Issue` (one or two sentences), `Focus lines` (one bullet per range, as `path[start-end]` or `path[line]` with repository-relative paths and head line numbers; for a deleted line write `path[line] (deleted, base)`), and `Recommended fix` (what to change and which test to add). Write it so it stands alone: no links, no reviewer context, nothing from a private profile, and no step that pushes, posts, deletes data or reaches the network.
+
+Each finding that has a line to change also gets an inline comment, as before ([One finding, one comment](#one-finding-one-comment)). The inline comment stays short; the finding in the body carries the description and the fix prompt.
+
+For the diagram:
+
+- The diagram is required. Leave it out only when the report leaves its diagram out, and write the same one line instead of the section.
+- Put one sentence above the diagram, inside the section, that says what solid and dashed edges mean.
+- GitHub cuts off long node text, and line breaks inside a node do not help. Keep each label to one short line, about 25 Latin or 10 CJK characters, without file:line. Put file:line in the findings and the inline comments, as permalinks. This is the one exception to the report's rule that every node carries its file:line ([diagram rules](report.md#diagram)).
 - Label edges with words the author understands, such as "no evidence" or "points to a removed clause". The report's `?` label means unverified to you; the author cannot read it.
-- Open the rendered page and check the diagram before you call the summary done.
+- Open the rendered page and check the diagram before you call the review done.
 
 ### Post as a pending review
 
-When the user asks to post the drafts, post them as a pending review. Only its author sees a pending review until it is submitted.
+When the user asks to post the drafts, post the code review as a pending review and print both bodies in your reply. The PR summary is not posted yet. Only the pending review's author sees it until it is submitted.
 
-- Create it in one request: `POST /repos/{owner}/{repo}/pulls/{number}/reviews` with `body` (the review summary), `commit_id` (the reviewed head SHA) and `comments` (the inline comments), and no `event`. Without `event` the review stays `PENDING`.
+- Create it in one request: `POST /repos/{owner}/{repo}/pulls/{number}/reviews` with `body` (the code review), `commit_id` (the reviewed head SHA) and `comments` (the inline comments), and no `event`. Without `event` the review stays `PENDING`.
 - GitHub allows one pending review per user per PR. A second create fails with 422 "User can only have one pending review per pull request". REST `POST /repos/{owner}/{repo}/pulls/{number}/comments` also fails with 422 while the pending review exists, so it cannot add a comment to it either.
-- To add an inline comment to the pending review, use GraphQL `addPullRequestReviewThread` with `pullRequestReviewId`, the review's node id. To change the summary, use REST `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body`, or GraphQL `updatePullRequestReview`. Both keep the review `PENDING`.
-- GitHub's web UI does not show the stored summary of a pending review. Print the summary in your reply as well, so the user can read what will be posted.
-- Stop at the pending review until the user explicitly says to submit. Then call `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events` with only `event` and no `body`. Use `COMMENT` unless the user explicitly asks to approve (`APPROVE`) or to request changes (`REQUEST_CHANGES`); a plain "submit" is not either. Read the review back and check that `state` changed and `body` is not empty.
-- Do not ask the user to submit through GitHub's **Finish your review** panel. The panel does not show the stored summary, text typed there replaces it, and submitting with an empty box clears it. Inline comments survive either way.
+- To add an inline comment to the pending review, use GraphQL `addPullRequestReviewThread` with `pullRequestReviewId`, the review's node id. To change the code review body, use REST `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body`, or GraphQL `updatePullRequestReview`. Both keep the review `PENDING`. To change the PR summary before it is posted, change the draft in your reply.
+- GitHub's web UI does not show the stored body of a pending review. That is why both bodies go in your reply: the user reads there what will be posted.
+- Stop at the pending review until the user explicitly says to submit. Then post in this order, so the page reads summary, then review:
+  1. Post the PR summary: `POST /repos/{owner}/{repo}/issues/{number}/comments` with `body`.
+  2. Submit the review: `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events` with only `event` and no `body`. Use `COMMENT` unless the user explicitly asks to approve (`APPROVE`) or to request changes (`REQUEST_CHANGES`); a plain "submit" is not either.
+- If step 1 fails, do not submit the review; tell the user. If step 2 fails after step 1 worked, retry only step 2; do not post the summary again.
+- Read both back: the comment's `body` is not empty, and the review's `state` changed and its `body` is not empty.
+- Do not ask the user to submit through GitHub's **Finish your review** panel. The panel does not show the stored body, text typed there replaces it, and submitting with an empty box clears it. Inline comments survive either way.
 - To discard a pending review you created, call `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with the id you got when you created it. Its inline comments go with it.
 - Never delete a pending review you did not create. If the user already has one on the PR, say so: it blocks a new one.
 
 ### Links to evidence
 
-In the review summary and the inline comment drafts, write every file:line the author should open as a permalink pinned to a commit. Plain `checkout.py:41` cannot be clicked on GitHub, and a branch link moves when someone pushes.
+In both bodies and the inline comment drafts, write every file:line the author should open as a permalink pinned to a commit. Plain `checkout.py:41` cannot be clicked on GitHub, and a branch link moves when someone pushes.
 
 ```text
 https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
@@ -104,13 +193,15 @@ https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 - Use `#L<n>` for a single line, and the full 40-character SHA, not a short SHA or a branch name.
 - A deleted line links to the base SHA, where it still exists. This wins over the next rule, even when the file is one the PR changes.
 - Other lines in files the PR changes link to the PR head SHA. Files outside the diff, such as a caller you checked, link to the base SHA, or to the commit you actually read if it differs.
-- Say once in the summary (item 6) which commit each kind of link points at, up to three kinds, such as `Changed lines link to head 3f1c9a7; deleted lines and other files link to base 9e8d7c6.`
-- Use the file:line as the link text, such as `[checkout.py:41](https://github.com/…/checkout.py#L41)`, so the summary reads like the report.
+- Say once in the code review (item 6) which commit each kind of link points at, up to three kinds, such as `Changed lines link to head 3f1c9a7; deleted lines and other files link to base 9e8d7c6.`
+- Use the file:line as the link text, such as `[checkout.py:41](https://github.com/…/checkout.py#L41)`, so the bodies read like the report.
+- A commit link uses the full SHA in the URL and the 7-character short SHA as its text: `[3f1c9a7](https://github.com/<owner>/<repo>/commit/<full sha>)`.
+- The file links in `Files changed` point at the PR diff, not a blob ([Files changed](#files-changed)).
 - Check every link before you show the drafts: the file exists at that SHA and the cited lines are the ones you mean, for example `git show <sha>:<path> | sed -n '<start>,<end>p'`. A link to the wrong line looks valid and misleads the author more than no link.
 - When the evidence is a platform setting, such as a ruleset, an Actions policy or an environment, link its settings page if the reader can open it. Otherwise name the read-only API path, such as `GET /repos/<owner>/<repo>/rulesets/<id>`. Do not paste the JSON.
 - Keep plain file:line in the requester's report and in its Mermaid labels. The requester has the checkout open; the link is for the author on GitHub. On another host, use its permalink to a commit.
 
-See the [payment example](report.md#example) for a summary with links.
+See the [payment example](report.md#example) for both bodies with links.
 
 ## Tone
 
@@ -126,12 +217,13 @@ See the [payment example](report.md#example) for a summary with links.
 5. Would the comment still make sense if it were read alone, out of order?
 6. Does each claim go only as far as what you verified?
 7. Does every file:line the author should open link to a pinned commit, does each link show the intended lines at that SHA, and are the requester-only lines gone?
+8. On the rendered page, does every `<details>` section open with its lists, tables and diagram rendered, not shown as raw Markdown?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
 這份指引適用於 map、trace、review 的報告，以及審查後附上的 PR comment 草稿。第一節兩者都適用，後面幾節是 PR comment 另外要守的規則。
 
-審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面預設就附上 review 總評和 comment 草稿。審查本機的暫存或工作區修改時，使用者要求才寫。使用者沒說要發，就不要發出去。
+審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面預設就附上兩份草稿：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。使用者沒說要發，就不要發出去。
 
 ## 報告和 comment 共用的規則
 
@@ -151,7 +243,7 @@ See the [payment example](report.md#example) for a summary with links.
 
 - comment 放在造成問題的那一行，不是放在症狀出現的地方。使用端的 file:line 寫進內文，寫成 [permalink](#證據連結)。
 - 問題出在被刪掉的程式碼時，comment 標在舊版的刪除那一行，不要標在取代它的新行，並在內文同時點出被刪的那行和要改的那行。把「某段被拿掉了」標在一行看不出刪除的新程式碼上，讀的人看不出關聯。
-- 每則 comment 都要有一個明確的請求。某個問題在任何一行上都沒有東西要改，就寫進 review 總結，不要做成 inline comment；只描述風險、沒說要幹嘛的 inline comment，作者只能用猜的。
+- 每則 comment 都要有一個明確的請求。某個問題在任何一行上都沒有東西要改，就寫進 code review 本文，不要做成 inline comment；只描述風險、沒說要幹嘛的 inline comment，作者只能用猜的。
 - 寫短：問題一到兩句、原因一句、建議一句，需要的話再接程式碼。分析過程、排除過的可能和驗證步驟留在報告裡。
 - 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住，不要用函式名稱開頭。
 - 小問題用團隊習慣的前綴，例如 `NIT：`。修法剛好落在被留言的那幾行，就用 `suggestion` 區塊。
@@ -163,70 +255,159 @@ See the [payment example](report.md#example) for a summary with links.
 - 寫結果，不寫自己怎麼驗證：寫「改 `conf/app.yaml` 不會產生事件」，不要寫「我用真的 kernel 測過」。沒驗證到的部分直接說哪裡沒驗證。
 - 引用外部文件時，在連結旁邊貼上關鍵的那一句原文，不要放截圖：截圖不能搜尋、不能複製，文件改版後也對不上。
 
-## Review 總評
+## 發到 PR 上的內容
 
-發出去的 review 在 inline comment 上面要有一段總評，版面照 Greptile 這類 review bot 的總結。總評寫給作者和其他 reviewer 看，不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、工具相關的說明。還沒驗證的地方要留著，但寫成待確認事項（第 5 點），講清楚缺哪份證據，不要寫成「哪些沒查」的工作紀錄。
+發到 PR 上的是兩份內容，都寫給作者和其他 reviewer 看。
 
-1. 標題 `## Review 摘要`，一段講這個變更做了什麼，再一句講能不能直接合併。PR 已經合併的話，改講合併後的程式碼處在什麼狀態。
-2. `**Confidence Score：N/5**`，下面每個問題一行。
-3. `### 主要變更檔案`：表格列出檔案，每個檔案連到說明所講的那段行號，再用一句說明改了什麼，有問題就直接點出來。
-4. 一張 Mermaid 圖，畫出問題所在的流程或引用關係，圖上方用一句話說明實線和虛線的意思。這張圖一定要有，只有報告本身省略圖的時候才能省略，並寫上同一行說明。
-5. 不屬於任何一行的待確認事項，例如範圍或上線安排。
-6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。
-7. 最後一行用小字：`<sub>看過 N 個檔案，M 則 inline comment</sub>`。
+- **PR summary** 是一般的 PR comment：這個 PR 做了什麼、合併的風險多高、還有哪些做法，以及依種類分組的變更檔案。
+- **Code review** 是 pending review 的本文，加上掛在底下的 inline comment：依嚴重度分組的 finding、Confidence Score、待確認事項和圖。
+
+兩份共用的規則：
+
+- 不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、JSON 欄位名稱、工具相關的說明。寫「`checkout.py:41` 會呼叫它」，不要寫「`call_candidates_hop_1` 有一條邊」。
+- 還沒驗證的地方要留著，但寫成待確認事項，講清楚缺哪份證據，不要寫成「哪些沒查」的工作紀錄。
+- 固定的標籤不管用哪種語言都維持英文：區塊名稱（`Description`、`Merge Risk`、`Blast radius`、`Behavioral complexity`、`Potential damage`、`High-Level Assessment`、`Files changed`、`Open questions`、`Diagram`、`Fix prompt`）、等級和嚴重度名稱、變更種類、審查時間、finding 類別、`Confidence Score`、`Assessed commit` 和 `Reviewed commit`。其他內容用團隊平常 review 的語言寫。
+- 作者需要點開看的 file:line 都寫成 permalink（見[證據連結](#證據連結)）。
+
+### 可收合區塊
+
+兩份都用 `<details>` 分區，讀的人只要打開需要的部分。GitHub 只有在照下面的規則寫時，才會顯示區塊裡的 Markdown：
+
+- `<summary>…</summary>` 後面先空一行，用 `<dl><dd>` 縮排的話 `<dd>` 後面也要空一行，再接 Markdown。沒空行的話，條列、表格、程式碼區塊和連結都會變成原始文字。
+- 區塊最後是 Markdown 時，`</details>` 前面也要空一行。
+- `<summary>` 裡面只能寫 HTML：標籤用 `<code>`，粗體用 `<b>`，連結用 `<a href="…">`，寫 Markdown 不會顯示。HTML 裡的 `<` 要寫成 `&lt;`，例如 `<code>🕐 &lt;10 Minutes</code>`。
+- 只用 GitHub 會保留的標籤：`details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd`。不要用 style、script 或圖片。
+- 放在 `<details>` 裡的 Mermaid 區塊，打開區塊就會顯示。要在 PR 頁面上確認。
 
 ```markdown
-## Review 摘要
+<details>
+<summary>Description</summary>
 
-這個 PR 幫匯出工作加上重試，並把設定搬到 `config.yaml`，API 沒有變動。下面兩個問題建議合併前修掉。
+- 第一點。
+- 第二點。
 
-**Confidence Score：3/5**
-
-- 上傳失敗會無限重試，工作永遠不會結束。
-- `EXPORT_TIMEOUT` 在新設定載入前就讀了。
-
-### 主要變更檔案
-
-| 檔案 | 說明 |
-|------|------|
-| [`export/job.py`](https://github.com/…/export/job.py#L20-L34) | 加上重試，重試迴圈沒有上限 |
-| [`export/config.py`](https://github.com/…/export/config.py#L8-L15) | 設定搬到 `config.yaml` |
-
-### 流程
-
-實線是照預期運作的部分，虛線是有問題的地方。
-
-（mermaid 圖）
-
-舊的環境變數要不要再保留一個版本？
-
-改到的行連到 head `3f1c9a7`，其他檔案連到 base `9e8d7c6`。
-
-<sub>看過 4 個檔案，2 則 inline comment</sub>
+</details>
 ```
 
-PR 裡的 Mermaid 圖：
+### 第一份：PR summary
 
-- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字，不寫 file:line。file:line 放在表格、條列和 inline comment，寫成 permalink。報告規定每個節點都要寫 file:line（見[圖的規則](report.md#圖)），只有這裡例外。
+1. 標題 `### PR summary`，接一行講這個 PR 的目的，再用 inline code 列出標籤：變更種類和預估審查時間。
+2. `Description`：幾個條列，講這個 PR 做了什麼、哪些維持原樣。這裡不寫 finding。
+3. `Merge Risk`，摘要那一行放整體等級。
+4. `High-Level Assessment`，適用時才放。
+5. `Files changed (N) +A / -D`。
+
+第 2 到第 5 項都是收合的 `<details>` 區塊。
+
+**變更種類。** 用下表的標籤，重要的放前面，標題區最多三個。依每個檔案改的內容判斷，所以修 bug 的 PR 裡的測試檔算 Tests。
+
+| 標籤 | 變更內容 |
+|---|---|
+| `🐞 Bug fix` | 修正原本錯誤的行為 |
+| `✨ Enhancement` | 新增行為，或刻意改變既有行為 |
+| `♻️ Refactor` | 改結構，行為不變 |
+| `🧪 Tests` | 只有測試程式和測試資料 |
+| `📝 Documentation` | 只有文件、註解和範例 |
+| `⚙️ Configuration` | 建置、CI、部署或設定檔 |
+| `📦 Dependencies` | 套件清單和 lockfile |
+| `🔒 Security` | 目的是資安控制：登入、授權、密鑰、輸入驗證 |
+
+**審查時間。** 算新增加刪除的行數，不算 lockfile、產生出來的檔案、vendor 進來的檔案和 snapshot。Behavioral complexity 是 High 時往上一級；所有檔案都是 Tests 或 Documentation 時往下一級。預估的是熟悉這個 repo 的 reviewer 把 diff 讀一遍要多久。
+
+| 標籤 | 行數 |
+|---|---|
+| `🕐 <10 Minutes` | 50 行以內 |
+| `🕐 10–20 Minutes` | 51 到 200 行 |
+| `🕐 20–40 Minutes` | 201 到 500 行 |
+| `🕐 40+ Minutes` | 超過 500 行 |
+
+#### 合併風險（Merge Risk）
+
+Merge Risk 從三個面向評估：這次變更如果有錯，會出什麼事。評的是變更本身，finding 放在 code review。每個面向各自是一個收合區塊：等級標籤、一個短標籤，再接二到四點有 permalink 的證據。
+
+| 面向 | 🟢 Low | 🟡 Medium | 🔴 High |
+|---|---|---|---|
+| Blast radius：變更有錯時影響到誰。短標籤以 `💥` 開頭，例如 `💥 1 個呼叫端` | 變更檔案以外沒有程式呼叫或讀取改到的程式，或只改測試和文件 | 其他模組有已查證的呼叫端或讀取端、有 diff 以外使用端的內部介面，或非同步的使用端 | 其他 repo 或用戶端在用的公開 API、CLI、檔案格式或事件，多數流程都會經過的共用模組，或部署、CI、權限設定 |
+| Behavioral complexity：reviewer 要想清楚多少新行為。短標籤以 `🧩` 開頭，例如 `🧩 單位改變` | 改名、搬移、常數、沒有新分支的單一運算式，或輸出不變的重構 | 新的分支、資料轉換，或某條路徑上單位、格式、錯誤意義的改變 | 多個條件互相影響、並行或順序、重試、快取、狀態轉換、migration，或要同時處理新舊資料的路徑 |
+| Potential damage：變更有錯又上線時，合理範圍內最糟的結果。短標籤以 `🩹` 開頭，例如 `🩹 扣款金額錯誤` | 訊息、log 或文件寫錯，或馬上看得出來、重試也沒關係的失敗，不會存下任何資料 | 結果錯誤或功能壞掉，使用者會發現。revert 或修正後就沒事，不會留下錯的資料 | 繞過資安控制、資料遺失或毀損、金額算錯、錯的狀態被存下來，或無法撤回的效果，例如已寄出的訊息或已送出的外部扣款 |
+
+- 每個面向都依查證過的內容評：diff、查過的呼叫端和讀取端、schema 和 migration 檔，以及確認過的 `security_review` 項目（`access_control`、`data_handling`、`deployment_changes`、`dependency_changes` 等）。
+- 不要因為缺證據就評 Low。呼叫端沒追完的話，依已知的部分評，在條列裡寫出哪裡沒追，並在 code review 加一則待確認事項。
+- 整體等級是綜合三個面向的判斷，不是取最高的那個。區塊最上面用一句話寫理由。三個都是 Low 就是 Low。可到達的路徑上 Potential damage 是 High，就算只改一行，整體通常也是 High。Blast radius 很大但 complexity 和 damage 都是 Low，例如有測試證明輸出不變的改名，可以是 Medium。
+- 整體等級通常跟報告的[影響分級](report.md#影響分級)一致。不一致時，理由那一句要說明為什麼。
+- 區塊最後寫 `<sub>Assessed commit [3f1c9a7](https://github.com/<owner>/<repo>/commit/<完整 sha>)</sub>`，也就是這次評估的 head。
+
+#### 其他做法（High-Level Assessment）
+
+列出作者要達成 PR 目的還有哪些做法，每個做法一個收合區塊，標題用粗體，接 `➕` 和 `➖` 條列。最後寫 `**Recommendation:**`，用一兩句話說要維持 PR 的做法還是換一種，以及原因。
+
+- 每個做法都要有出處：repo 裡已經在用的模式、文件或 ADR，或在程式碼裡找到的限制，並附上連結。不要為了填滿這個區塊自己編做法。
+- PR 很小（錯字、版本號、一行設定）或找不到有根據的做法時，整個區塊不放，也不用另外說明，讀的人不會少看到什麼。
+
+#### 變更檔案（Files changed）
+
+摘要那一行是 `Files changed (N) <code>+A / -D</code>`。裡面每種變更種類一個收合區塊，例如 `✨ Enhancement (2) <code>+40 / -5</code>`，順序照上面的表。每種裡面每個檔案一個收合區塊：
+
+- 摘要那一行：`<code>` 包住的路徑、一行說明改了什麼，再接這個檔案的 `<code>+a / -d</code>`。
+- 內容：一行講不完時最多再寫三點，最後連到這個檔案在 PR diff 的位置，連結文字用路徑。
+
+```text
+https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
+```
+
+- 錨點是檔案在 head 的路徑算出來的 SHA-256，結尾不能有換行：`printf %s 'src/billing.py' | shasum -a 256`。改名的檔案用新路徑，並在內容寫 `renamed from <舊路徑>`。
+- 每個檔案的行數從 `git diff --numstat <base>...<head>` 或 `gh api repos/{owner}/{repo}/pulls/{number}/files --paginate` 取得。二進位檔不寫行數，寫 `binary`。
+- GitHub 的 comment 最多 65,536 個字元。超過的話，先拿掉每個檔案的條列，再把 Tests 和 Documentation 的檔案改成一行一個，不另外分區塊。
+
+### 第二份：Code review
+
+1. 標題 `### Code review`，接各嚴重度的數量標籤：`🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`，0 也要寫。
+2. finding 依嚴重度分在 `#### 🔴 High`、`#### 🟡 Medium`、`#### 🟢 Low` 底下，由高到低。沒有 finding 的組不放。編號跨組連續。
+3. `**Confidence Score: N/5**`，再用一句話寫主要原因，用嚴重度名稱，不用 `P` 標籤。
+4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。沒有就不放。
+5. 收合的 `Diagram` 區塊，裡面放 Mermaid 圖。
+6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。
+7. 最後一行用小字寫審查的 commit，附連結、commit 標題和數量：`<sub>Reviewed commit [3f1c9a7](…/commit/<完整 sha>) 付款金額改用元計算 · 1 個檔案，1 則 inline comment</sub>`。
+
+嚴重度對應到報告[Finding 嚴重度](report.md#finding-嚴重度)的標籤：`P0` 是 High（合併前必修），`P1` 是 Medium（應該修），`P2` 是 Low（可以考慮）。待確認事項不標嚴重度。
+
+每個 finding 是一個收合區塊：
+
+- 摘要那一行：編號、一個說明哪裡會壞的短標題，和一個類別標籤：`Correctness`、`Security`、`Reliability`、`Performance`、`Compatibility`、`Tests`、`Maintainability` 或 `Requirements`（ticket 的需求沒做到）。
+- 內容第一行：寫成 permalink 的 file:line 範圍。原因和症狀不在同一個地方時，再加上使用端的 file:line。
+- 接著一小段說明：使用者或維運會看到什麼、原因和證據。
+- 最後是收合的 `Fix prompt` 區塊，放一個 `text` 程式碼區塊，讓作者貼給自己的 coding agent。分成三段：`Issue`（一到兩句）、`Focus lines`（一個範圍一點，寫成 `path[start-end]` 或 `path[line]`，路徑從 repo 根目錄算，行號用 head 的；被刪掉的行寫 `path[line] (deleted, base)`），和 `Recommended fix`（要改什麼、要加哪個測試）。內容要能單獨看懂：不放連結、不放審查過程、不放私有設定檔的內容，也不要有 push、發文、刪資料或連網的步驟。
+
+有要改的行的 finding，照舊另外發一則 inline comment（見[一個問題一則 comment](#一個問題一則-comment)）。inline comment 維持簡短，說明和 fix prompt 放在本文的 finding 裡。
+
+圖的規則：
+
+- 圖一定要有。只有報告本身省略圖的時候才能省略，並用同一行說明取代整個區塊。
+- 在區塊裡、圖的上方，用一句話說明實線和虛線的意思。
+- GitHub 會把太長的節點文字切掉，節點裡換行也沒用。每個標籤只寫一行短字，大約 25 個英文字元或 10 個中文字，不寫 file:line。file:line 放在 finding 和 inline comment，寫成 permalink。報告規定每個節點都要寫 file:line（見[圖的規則](report.md#圖)），只有這裡例外。
 - 連線的標籤寫作者看得懂的字，例如「缺證據」「引用已刪的條文」。報告裡的 `?` 是寫給自己的「還沒查證」，作者看不懂。
 - 交差前打開 PR 頁面，確認圖有完整顯示。
 
 ### 用 pending review 發出
 
-使用者要你發草稿時，用 pending review 發。pending review 在送出前只有建立的人看得到。
+使用者要你發草稿時，把 code review 發成 pending review，並在回覆裡印出兩份內容。PR summary 這時還不發。pending review 在送出前只有建立的人看得到。
 
-- 一次建立：`POST /repos/{owner}/{repo}/pulls/{number}/reviews`，同一個 request 帶 `body`（review 總評）、`commit_id`（審查的 head SHA）和 `comments`（inline comment），不帶 `event`。沒有 `event`，review 就會停在 `PENDING`。
+- 一次建立：`POST /repos/{owner}/{repo}/pulls/{number}/reviews`，同一個 request 帶 `body`（code review）、`commit_id`（審查的 head SHA）和 `comments`（inline comment），不帶 `event`。沒有 `event`，review 就會停在 `PENDING`。
 - GitHub 規定同一個人在同一個 PR 只能有一個 pending review。再建立一次會回 422「User can only have one pending review per pull request」。pending review 還在的時候，REST 的 `POST /repos/{owner}/{repo}/pulls/{number}/comments` 也會回 422，所以也不能用它把 comment 加進 pending review。
-- 要在 pending review 裡加 inline comment，用 GraphQL 的 `addPullRequestReviewThread`，帶上 review 的 node id 當 `pullRequestReviewId`。要改總評，用 REST 的 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`，或用 GraphQL 的 `updatePullRequestReview`。兩種做法改完 review 都還是 `PENDING`。
-- GitHub 網頁不會顯示 pending review 存好的總評。回覆裡也要印出總評，使用者才看得到會發出去的內容。
-- 使用者明確說要送出之前，停在 pending review。說要送出後，呼叫 `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events`，只帶 `event`，不帶 `body`。`event` 用 `COMMENT`，除非使用者明確說要核准（`APPROVE`）或要求修改（`REQUEST_CHANGES`）；只說「送出」不算。送出後再讀一次這個 review，確認 `state` 變了、`body` 不是空的。
-- 不要請使用者從 GitHub 的 **Finish your review** 面板送出。面板不會顯示存好的總評，在面板打的字會取代總評，空著直接送出會把總評清掉。inline comment 兩種情況都會保留。
+- 要在 pending review 裡加 inline comment，用 GraphQL 的 `addPullRequestReviewThread`，帶上 review 的 node id 當 `pullRequestReviewId`。要改 code review 本文，用 REST 的 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`，或用 GraphQL 的 `updatePullRequestReview`。兩種做法改完 review 都還是 `PENDING`。PR summary 還沒發，要改就直接改回覆裡的草稿。
+- GitHub 網頁不會顯示 pending review 存好的本文，所以兩份內容都要印在回覆裡，使用者才看得到會發出去的內容。
+- 使用者明確說要送出之前，停在 pending review。說要送出後，照下面的順序發，頁面上才會先看到 summary 再看到 review：
+  1. 發 PR summary：`POST /repos/{owner}/{repo}/issues/{number}/comments`，帶 `body`。
+  2. 送出 review：`POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events`，只帶 `event`，不帶 `body`。`event` 用 `COMMENT`，除非使用者明確說要核准（`APPROVE`）或要求修改（`REQUEST_CHANGES`）；只說「送出」不算。
+- 第 1 步失敗就不要送出 review，直接跟使用者說。第 1 步成功、第 2 步失敗時，只重試第 2 步，不要再發一次 summary。
+- 兩份都要再讀一次：comment 的 `body` 不是空的，review 的 `state` 變了、`body` 不是空的。
+- 不要請使用者從 GitHub 的 **Finish your review** 面板送出。面板不會顯示存好的本文，在面板打的字會取代本文，空著直接送出會把本文清掉。inline comment 兩種情況都會保留。
 - 要捨棄自己建立的 pending review，呼叫 `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`，帶建立時拿到的 id。底下的 inline comment 會一起刪掉。
 - 不是你建立的 pending review 不要刪。使用者在這個 PR 已經有 pending review 時要講出來，因為它會擋住新的 pending review。
 
 ### 證據連結
 
-總評和 inline comment 草稿裡，作者需要點開看的 file:line 都寫成固定在某個 commit 的 permalink。純文字的 `checkout.py:41` 在 GitHub 上點不了，連到分支的連結也會在有人 push 之後跑掉。
+兩份內容和 inline comment 草稿裡，作者需要點開看的 file:line 都寫成固定在某個 commit 的 permalink。純文字的 `checkout.py:41` 在 GitHub 上點不了，連到分支的連結也會在有人 push 之後跑掉。
 
 ```text
 https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
@@ -235,13 +416,15 @@ https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 - 只有一行就寫 `#L<n>`。SHA 要寫完整 40 個字元，不要用短 SHA 或分支名稱。
 - 被刪掉的行連到 base SHA，那一行在那裡還找得到。這條優先於下一條，就算檔案是 PR 有改到的也一樣。
 - PR 有改到的檔案，其他行連到 PR head SHA。diff 以外的檔案，例如你查過的呼叫端，連到 base SHA；實際讀的是別的 commit，就連到那個 commit。
-- 在總評裡（第 6 點）說一次每種連結指向哪個 commit，最多三種，例如 `改到的行連到 head 3f1c9a7，刪掉的行和其他檔案連到 base 9e8d7c6。`
+- 在 code review 裡（第 6 點）說一次每種連結指向哪個 commit，最多三種，例如 `改到的行連到 head 3f1c9a7，刪掉的行和其他檔案連到 base 9e8d7c6。`
 - 連結文字就用 file:line，例如 `[checkout.py:41](https://github.com/…/checkout.py#L41)`，讀起來跟報告一樣。
+- commit 連結的網址用完整 SHA，連結文字用 7 個字元的短 SHA：`[3f1c9a7](https://github.com/<owner>/<repo>/commit/<完整 sha>)`。
+- `Files changed` 裡的檔案連到 PR diff，不是連到 blob（見[變更檔案](#變更檔案files-changed)）。
 - 給草稿前每個連結都要檢查：檔案在那個 SHA 存在，行號也是你要指的那幾行，例如 `git show <sha>:<path> | sed -n '<start>,<end>p'`。連到錯的行，連結看起來一樣正常，卻比沒有連結更會誤導作者。
 - 證據是平台設定時，例如 ruleset、Actions 政策或 environment，讀者打得開設定頁就連到設定頁；打不開就寫出唯讀的 API 路徑，例如 `GET /repos/<owner>/<repo>/rulesets/<id>`。不要貼 JSON。
 - 給要求審查的人的報告和報告裡的 Mermaid 標籤維持純文字 file:line。要求審查的人手上就有程式碼，連結是給在 GitHub 上看的作者用的。不是 GitHub 的平台，就用該平台固定到 commit 的連結。
 
-有連結的總評範例見[金流案例](report.md#example)。
+兩份內容附連結的範例見[金流案例](report.md#example)。
 
 ## 語氣
 
@@ -257,6 +440,7 @@ https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>
 5. 這則 comment 單獨拿出來看、不照順序看，還讀得懂嗎？
 6. 每個說法都只講到自己查證過的程度嗎？
 7. 作者要點開看的 file:line 都連到固定的 commit 了嗎？每個連結在那個 SHA 都指到要指的行嗎？只有要求審查的人需要的內容都拿掉了嗎？
+8. 在 PR 頁面上，每個 `<details>` 區塊打開後，條列、表格和圖都有正常顯示，而不是原始的 Markdown 嗎？
 
 ## 範例
 
