@@ -50,13 +50,6 @@ const UPGRADE_SCRIPT: (&str, &[u8]) = (
     include_bytes!("../scripts/repo-context-review-upgrade"),
 );
 
-const SUBDIRS: [&str; 4] = [
-    "references",
-    "references/projects",
-    "references/projects/public",
-    "references/projects/public/floci",
-];
-
 /// Installs for `target` and returns the directories written, in order.
 pub fn run(target: Target) -> Result<Vec<PathBuf>, String> {
     match target {
@@ -158,10 +151,8 @@ fn write_target(
             created.push((layer.clone(), last));
         }
     }
-    for sub in SUBDIRS {
-        make_dir(&target.join(sub))?;
-    }
     for (relative, data) in DOCS {
+        make_parents(target, relative)?;
         write_new(&target.join(relative), data, false)?;
     }
     if let Some((name, data)) = binary {
@@ -171,6 +162,20 @@ fn write_target(
         if !cfg!(windows) {
             let (script, bytes) = UPGRADE_SCRIPT;
             write_new(&bin.join(script), bytes, true)?;
+        }
+    }
+    Ok(())
+}
+
+/// Creates the missing folders between `target` and the file at `relative`, one level at a
+/// time, so a new entry in `DOCS` needs no separate folder list. `make_dir` refuses a symlink.
+fn make_parents(target: &Path, relative: &str) -> Result<(), String> {
+    let mut layer = target.to_path_buf();
+    let parent = Path::new(relative).parent().unwrap_or(Path::new(""));
+    for part in parent.components() {
+        layer.push(part);
+        if !is_real_dir(&layer) {
+            make_dir(&layer)?;
         }
     }
     Ok(())
