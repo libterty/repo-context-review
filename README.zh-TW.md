@@ -10,15 +10,15 @@
 
 需要 Git 2.30 以上。無須安裝 Python、架設索引服務或申請 Greptile 帳號。
 
-**從 Release 安裝。** 從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔和 `SHA256SUMS`，驗證後解壓縮，再執行 `install user`。以下以 1.5.0 的 macOS arm64 為例，請換成你的檔名。Linux 請把 `shasum -a 256 -c` 換成 `sha256sum -c`。
+**從 Release 安裝。** 從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔和 `SHA256SUMS`，驗證後解壓縮，再執行 `install user`。以下以 1.6.0 的 macOS arm64 為例，請換成你的檔名。Linux 請把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```bash
 shasum -a 256 -c SHA256SUMS --ignore-missing
-gh attestation verify repo-context-review-1.5.0-aarch64-apple-darwin.tar.gz \
+gh attestation verify repo-context-review-1.6.0-aarch64-apple-darwin.tar.gz \
   --repo libterty/repo-context-review \
   --signer-workflow libterty/repo-context-review/.github/workflows/release.yml
-tar -xzf repo-context-review-1.5.0-aarch64-apple-darwin.tar.gz
-./repo-context-review-1.5.0-aarch64-apple-darwin/repo-context-review install user
+tar -xzf repo-context-review-1.6.0-aarch64-apple-darwin.tar.gz
+./repo-context-review-1.6.0-aarch64-apple-darwin/repo-context-review install user
 ```
 
 `install user` 會同時安裝到 `~/.agents/skills/repo-context-review` 和 `~/.claude/skills/repo-context-review`，所有專案都能用，並把 binary 複製到各 Skill 的 `bin/` 資料夾。Agent 會使用這份副本。
@@ -32,7 +32,7 @@ tar -xzf repo-context-review-1.5.0-aarch64-apple-darwin.tar.gz
 **從原始碼安裝。** 需要 Rust toolchain 和 C compiler。`cargo install` 會把 binary 放在 `~/.cargo/bin`，請確認這個資料夾在 PATH 內。
 
 ```bash
-cargo install --git https://github.com/libterty/repo-context-review --tag v1.5.0 --locked
+cargo install --git https://github.com/libterty/repo-context-review --tag v1.6.0 --locked
 repo-context-review install user
 ```
 
