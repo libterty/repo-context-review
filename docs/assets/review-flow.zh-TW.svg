@@ -1,49 +1,102 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 664" width="760" height="664" role="img" aria-labelledby="title" xml:lang="zh-TW">
-  <title id="title">審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。</title>
-  <rect width="760" height="664" rx="16" fill="#f6f8fb"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1102" width="760" height="1102" role="img" aria-labelledby="title" xml:lang="zh-TW">
+  <title id="title">兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景（Git 歷史、測試、merge base 上的規則檔、設定檔規則、資安檢查清單、ticket 與 review 討論串），核對受影響的路徑、比較修改前後的行為，並試著推翻每個問題。交付（審查 PR 時）：附證據列出問題，撰寫 PR summary 與 code review 草稿，用 check-draft 檢查格式，請沒有審查脈絡的 subagent 審圖，建立 pending review，你說送出才送出，最後到 PR 頁面檢查畫出來的圖。抓取本機沒有的 PR head 和送出 review 都由你決定。</title>
+  <rect width="760" height="1102" rx="16" fill="#f6f8fb"/>
   <g font-family="Arial, Helvetica, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif" fill="#142e49">
-    <rect x="300" y="16" width="160" height="46" rx="10" fill="#193653" stroke="#193653"/>
-    <text id="label-A" x="380" y="45" text-anchor="middle" font-weight="600" font-size="19" fill="#fff">Git diff</text>
-    <path d="M380 62V79" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 76h10l-5 8Z" fill="#597189"/>
-    <rect x="196" y="84" width="368" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-B" x="380" y="113" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">辨識變更的函式與資料契約</text>
-    <path d="M380 130V148 M195 160V148H565V160" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M190 160h10l-5 8Z" fill="#597189"/>
-    <path d="M560 160h10l-5 8Z" fill="#597189"/>
-    <rect x="24" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a9c7ed"/>
-    <path d="M25 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#e3efff"/>
-    <text id="label-C" x="195" y="197" text-anchor="middle" font-weight="700" font-size="19" fill="#184e98">追查依賴關係</text>
-    <circle cx="46" cy="237" r="4" fill="#184e98"/>
-    <text id="label-D" x="62" y="243" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">上游呼叫端</text>
-    <circle cx="46" cy="280" r="4" fill="#184e98"/>
-    <text id="label-E" x="62" y="286" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">下游依賴</text>
-    <circle cx="46" cy="323" r="4" fill="#184e98"/>
-    <text id="label-F" x="62" y="329" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">跨服務資料流</text>
-    <rect x="394" y="168" width="342" height="180" rx="10" fill="#ffffff" stroke="#a1d5ca"/>
-    <path d="M395 215v-36q0-10 10-10h320q10 0 10 10v36Z" fill="#dff5f0"/>
-    <text id="label-I" x="565" y="197" text-anchor="middle" font-weight="700" font-size="19" fill="#0d6863">查證專案背景</text>
-    <circle cx="416" cy="237" r="4" fill="#0d6863"/>
-    <text id="label-H" x="432" y="243" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">Git 歷史與 ADR</text>
-    <circle cx="416" cy="280" r="4" fill="#0d6863"/>
-    <text id="label-J" x="432" y="286" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">測試與架構文件</text>
-    <circle cx="416" cy="323" r="4" fill="#0d6863"/>
-    <text id="label-K" x="432" y="329" text-anchor="start" font-weight="500" font-size="19" fill="#142e49">AGENTS.md 與 CLAUDE.md</text>
-    <path d="M195 348V368H565V348 M380 368V380" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 378h10l-5 8Z" fill="#597189"/>
-    <rect x="225" y="386" width="310" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-G" x="380" y="415" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">核對受影響的路徑</text>
-    <path d="M380 432V451" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 448h10l-5 8Z" fill="#597189"/>
-    <rect x="225" y="456" width="310" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-L" x="380" y="485" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">比較修改前後的行為</text>
-    <path d="M380 502V521" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 518h10l-5 8Z" fill="#597189"/>
-    <rect x="225" y="526" width="310" height="46" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-M" x="380" y="555" text-anchor="middle" font-weight="600" font-size="19" fill="#142e49">檢查防護條件與反例</text>
-    <path d="M380 572V591" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
-    <path d="M375 588h10l-5 8Z" fill="#597189"/>
-    <rect x="225" y="596" width="310" height="46" rx="10" fill="#193653" stroke="#193653"/>
-    <text id="label-N" x="380" y="625" text-anchor="middle" font-weight="600" font-size="19" fill="#fff">列出問題與證據</text>
+    <rect x="12" y="12" width="736" height="620" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#d3dde8"/>
+    <text id="label-1" x="32" y="42" text-anchor="start" font-weight="700" font-size="20" fill="#193653">1  分析</text>
+    <rect x="12" y="644" width="736" height="446" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#d3dde8"/>
+    <text id="label-2" x="32" y="674" text-anchor="start" font-weight="700" font-size="20" fill="#193653">2  交付</text>
+    <text id="label-3" x="510" y="674" text-anchor="start" font-weight="500" font-size="16" fill="#3d5670">審查 PR 時</text>
+    <path d="M255 616V685" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 682h10l-5 8Z" fill="#597189"/>
+    <rect x="546" y="26" width="26" height="20" rx="5" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="5 3"/>
+    <text id="label-4" x="582" y="42" text-anchor="start" font-weight="600" font-size="16" fill="#7a4500">由你決定</text>
+    <rect x="40" y="64" width="430" height="42" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-5" x="255" y="91" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">固定 SHA 的 Git diff</text>
+    <path d="M470 85H494" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="494" y="60" width="242" height="50" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-6" x="615" y="81" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">本機沒有 PR head？</text>
+    <text id="label-7" x="615" y="101" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">經你同意才 fetch</text>
+    <path d="M255 106V116" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 113h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="121" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-8" x="255" y="148" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">辨識變更的函式與資料契約</text>
+    <path d="M255 163V177 M179 190V177H543V190" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M174 187h10l-5 8Z" fill="#597189"/>
+    <path d="M538 187h10l-5 8Z" fill="#597189"/>
+    <rect x="24" y="195" width="310" height="233" rx="10" fill="#ffffff" stroke="#a9c7ed"/>
+    <path d="M25 239v-33q0-10 10-10h288q10 0 10 10v33Z" fill="#e3efff"/>
+    <text id="label-9" x="179" y="224" text-anchor="middle" font-weight="700" font-size="18" fill="#184e98">追查依賴關係</text>
+    <circle cx="44" cy="261" r="4" fill="#184e98"/>
+    <text id="label-10" x="58" y="267" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">上游呼叫端</text>
+    <circle cx="44" cy="290" r="4" fill="#184e98"/>
+    <text id="label-11" x="58" y="296" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">下游依賴</text>
+    <circle cx="44" cy="319" r="4" fill="#184e98"/>
+    <text id="label-12" x="58" y="325" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">跨服務資料流</text>
+    <rect x="350" y="195" width="386" height="233" rx="10" fill="#ffffff" stroke="#a1d5ca"/>
+    <path d="M351 239v-33q0-10 10-10h364q10 0 10 10v33Z" fill="#dff5f0"/>
+    <text id="label-13" x="543" y="224" text-anchor="middle" font-weight="700" font-size="18" fill="#0d6863">查證專案背景</text>
+    <circle cx="370" cy="261" r="4" fill="#0d6863"/>
+    <text id="label-14" x="384" y="267" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Git 歷史與 ADR</text>
+    <circle cx="370" cy="290" r="4" fill="#0d6863"/>
+    <text id="label-15" x="384" y="296" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">測試與文件</text>
+    <circle cx="370" cy="319" r="4" fill="#0d6863"/>
+    <text id="label-16" x="384" y="325" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">merge base 上的規則檔</text>
+    <circle cx="370" cy="348" r="4" fill="#0d6863"/>
+    <text id="label-17" x="384" y="354" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">符合的設定檔規則</text>
+    <circle cx="370" cy="377" r="4" fill="#0d6863"/>
+    <text id="label-18" x="384" y="383" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">資安檢查清單</text>
+    <circle cx="370" cy="406" r="4" fill="#0d6863"/>
+    <text id="label-19" x="384" y="412" text-anchor="start" font-weight="500" font-size="18" fill="#142e49">Ticket 與 review 討論串</text>
+    <path d="M179 428V442H543V428 M255 442V455" stroke="#597189" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M250 452h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="460" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-20" x="255" y="487" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">核對受影響的路徑</text>
+    <path d="M255 502V512" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 509h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="517" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-21" x="255" y="544" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">比較修改前後的行為</text>
+    <path d="M255 559V569" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 566h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="574" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-22" x="255" y="601" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">試著推翻每個問題</text>
+    <path d="M470 595H494" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="494" y="570" width="242" height="50" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-23" x="615" y="591" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">符合觸發條件時</text>
+    <text id="label-24" x="615" y="611" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">建議 --plan advanced</text>
+    <rect x="40" y="690" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-25" x="255" y="717" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">附證據列出問題</text>
+    <path d="M255 732V742" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 739h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="747" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-26" x="255" y="774" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">撰寫 PR summary 與 code review 草稿</text>
+    <path d="M255 789V799" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 796h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="804" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-27" x="255" y="831" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">check-draft 檢查格式</text>
+    <path d="M255 846V856" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 853h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="861" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-28" x="255" y="888" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">沒有審查脈絡的 subagent 審圖</text>
+    <path d="M255 903V913" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 910h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="918" width="430" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-29" x="255" y="945" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">在 PR 上建立 pending review</text>
+    <path d="M470 939H494" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="494" y="914" width="242" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
+    <text id="label-30" x="615" y="935" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">送出前</text>
+    <text id="label-31" x="615" y="955" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">只有你看得到</text>
+    <path d="M255 960V970" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 967h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="975" width="430" height="42" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-32" x="255" y="1002" text-anchor="middle" font-weight="700" font-size="18" fill="#7a4500">你說送出</text>
+    <path d="M470 996H494" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <rect x="494" y="971" width="242" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
+    <text id="label-33" x="615" y="992" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">先發 PR summary，</text>
+    <text id="label-34" x="615" y="1012" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">再送出 review</text>
+    <path d="M255 1017V1027" stroke="#597189" stroke-width="2" fill="none"/>
+    <path d="M250 1024h10l-5 8Z" fill="#597189"/>
+    <rect x="40" y="1032" width="430" height="42" rx="10" fill="#193653" stroke="#193653"/>
+    <text id="label-35" x="255" y="1059" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">到 PR 頁面檢查畫出來的圖</text>
   </g>
 </svg>

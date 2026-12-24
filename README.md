@@ -87,7 +87,7 @@ The agent opens each ticket in a browser tool such as Claude in Chrome, using yo
 
 ## How the review works
 
-![Review workflow. Trace dependencies from the diff, check project history and tests, then verify behavior and report evidence.](docs/assets/review-flow.svg)
+![Review workflow in two stages. Analyze: from the diff at pinned SHAs, trace dependencies and check project context, then verify behavior and try to disprove each finding. Deliver: report with evidence, check the drafts and the diagram, post a pending review, and submit only when you say so.](docs/assets/review-flow.svg)
 
 ## Project detection and security review
 

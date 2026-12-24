@@ -87,7 +87,7 @@ Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 sessi
 
 ## 審查流程
 
-![審查流程。從 Git diff 追查依賴關係，交叉比對專案紀錄與測試，確認行為差異並列出證據。](docs/assets/review-flow.zh-TW.svg)
+![兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景，確認行為差異並試著推翻每個問題。交付：附證據列出問題，檢查草稿和圖，建立 pending review，你說送出才送出。](docs/assets/review-flow.zh-TW.svg)
 
 ## 專案辨識與資安審查
 
