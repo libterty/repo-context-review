@@ -109,7 +109,26 @@ struct Signals<'a> {
     index: HashMap<(&'static str, &'static str, Vec<u8>), usize>,
 }
 
-impl Signals<'_> {
+impl<'a> Signals<'a> {
+    fn new(ranker: &'a Ranker<'a>) -> Self {
+        Signals {
+            ranker,
+            items: Vec::new(),
+            index: HashMap::new(),
+        }
+    }
+
+    /// A CI, container or infrastructure tool that the file name alone names.
+    fn add_platform(&mut self, name: &'static str, path: &RepoPath) {
+        let hint = Hint {
+            kind: "infrastructure",
+            name,
+            evidence: "filename",
+            line: None,
+        };
+        self.add(&hint, path);
+    }
+
     fn add(&mut self, hint: &Hint, path: &RepoPath) {
         let key = (hint.kind, hint.name, paths::parent(path.as_bytes()));
         let signal = Signal {
@@ -151,11 +170,7 @@ pub fn project_context(
     let ranker = Ranker::new(focus, changed);
     let mut stats = Counter::new();
     let mut languages: Vec<Language> = Vec::new();
-    let mut signals = Signals {
-        ranker: &ranker,
-        items: Vec::new(),
-        index: HashMap::new(),
-    };
+    let mut signals = Signals::new(&ranker);
     let mut manifests: Vec<&Entry> = Vec::new();
     for entry in allowed {
         let (path, _) = entry;
@@ -173,43 +188,17 @@ pub fn project_context(
             continue;
         }
         if let Some(name) = language {
-            match languages.iter_mut().find(|row| row.name == name) {
-                Some(row) => row.files += 1,
-                None => languages.push(Language {
-                    name,
-                    files: 1,
-                    example: path.clone(),
-                }),
-            }
+            count_language(&mut languages, name, path);
         }
         if let Some(name) = infrastructure {
-            let hint = Hint {
-                kind: "infrastructure",
-                name,
-                evidence: "filename",
-                line: None,
-            };
-            signals.add(&hint, path);
+            signals.add_platform(name, path);
         }
         if manifest {
             manifests.push(entry);
         }
     }
     manifests.sort_by_cached_key(|(path, _)| ranker.rank(path));
-    stats.set("manifest_count", manifests.len());
-    stats.set(
-        "manifest_skips",
-        manifests.len().saturating_sub(PROFILE_FILES),
-    );
-    let sample = manifests
-        .iter()
-        .take(PROFILE_FILES)
-        .map(|(path, id)| (path, id.as_str()));
-    blobs::scan(source, sample, &mut stats, |path, text, stats| {
-        for hint in manifest_hints(path.as_bytes(), text, stats) {
-            signals.add(&hint, path);
-        }
-    })?;
+    scan_manifests(source, &manifests, &mut stats, &mut signals)?;
     let mut candidates = signals.items;
     candidates.sort_by_cached_key(|signal| ranker.rank(&signal.path));
     languages.sort_by_key(|row| std::cmp::Reverse(row.files));
@@ -221,6 +210,41 @@ pub fn project_context(
         ),
         signals: Shown::new(candidates, limit),
         coverage: stats,
+    })
+}
+
+/// Counts a file of `name`; the first file of a language is its example.
+fn count_language(languages: &mut Vec<Language>, name: &'static str, path: &RepoPath) {
+    match languages.iter_mut().find(|row| row.name == name) {
+        Some(row) => row.files += 1,
+        None => languages.push(Language {
+            name,
+            files: 1,
+            example: path.clone(),
+        }),
+    }
+}
+
+/// Reads the first `PROFILE_FILES` of the ranked `manifests` and adds their hints to `signals`.
+fn scan_manifests(
+    source: &Source<'_>,
+    manifests: &[&Entry],
+    stats: &mut Counter,
+    signals: &mut Signals<'_>,
+) -> Result<(), String> {
+    stats.set("manifest_count", manifests.len());
+    stats.set(
+        "manifest_skips",
+        manifests.len().saturating_sub(PROFILE_FILES),
+    );
+    let sample = manifests
+        .iter()
+        .take(PROFILE_FILES)
+        .map(|(path, id)| (path, id.as_str()));
+    blobs::scan(source, sample, stats, |path, text, stats| {
+        for hint in manifest_hints(path.as_bytes(), text, stats) {
+            signals.add(&hint, path);
+        }
     })
 }
 

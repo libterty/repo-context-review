@@ -325,12 +325,7 @@ fn parse_sections(lines: &[Line], problems: &mut Vec<String>) -> Vec<Section> {
                 });
                 stack.push(sections.len() - 1);
             } else if whole == "</details>" {
-                match stack.pop().and_then(|open| sections.get_mut(open)) {
-                    Some(section) => section.end = index,
-                    None => {
-                        problems.push(format!("line {}: </details> without <details>.", index + 1))
-                    }
-                }
+                close_section(&mut sections, &mut stack, index, problems);
             } else if whole.ends_with("</summary>") {
                 let open = stack.last().and_then(|open| sections.get_mut(*open));
                 if let Some(section) = open.filter(|s| s.summary.is_empty()) {
@@ -355,6 +350,19 @@ fn parse_sections(lines: &[Line], problems: &mut Vec<String>) -> Vec<Section> {
         }
     }
     sections
+}
+
+/// Ends the innermost open section at line `index`, or reports a `</details>` with none open.
+fn close_section(
+    sections: &mut [Section],
+    stack: &mut Vec<usize>,
+    index: usize,
+    problems: &mut Vec<String>,
+) {
+    match stack.pop().and_then(|open| sections.get_mut(open)) {
+        Some(section) => section.end = index,
+        None => problems.push(format!("line {}: </details> without <details>.", index + 1)),
+    }
 }
 
 /// The raw text between `<summary>` and `</summary>`, inline code included.

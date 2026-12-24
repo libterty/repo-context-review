@@ -88,6 +88,21 @@ fn read_worktree(root: &Path, path: &RepoPath) -> Read {
     }
 }
 
+/// At most `LIMIT` bytes of a blob. `stream` is started here, on the first blob that is really
+/// requested.
+fn read_object(stream: &mut Option<ObjectStream>, git: &Git, id: &str) -> Result<Read, String> {
+    if stream.is_none() {
+        *stream = Some(git.object_stream()?);
+    }
+    match stream.as_mut() {
+        Some(stream) => match stream.blob(id, LIMIT)? {
+            Object::Blob(data) => Ok(Read::Data(data)),
+            Object::Oversize => Ok(Read::Oversize),
+        },
+        None => Err("Git failed: no object stream".to_owned()),
+    }
+}
+
 #[cfg(unix)]
 fn same_file(file: &File, before: &Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -123,18 +138,7 @@ where
         }
         let read = match source {
             Source::Worktree(root) => read_worktree(root, path),
-            Source::Objects(git) => {
-                if stream.is_none() {
-                    stream = Some(git.object_stream()?);
-                }
-                match stream.as_mut() {
-                    Some(stream) => match stream.blob(id, LIMIT)? {
-                        Object::Blob(data) => Read::Data(data),
-                        Object::Oversize => Read::Oversize,
-                    },
-                    None => return Err("Git failed: no object stream".to_owned()),
-                }
-            }
+            Source::Objects(git) => read_object(&mut stream, git, id)?,
         };
         let data = match read {
             Read::MissingOrLink => {

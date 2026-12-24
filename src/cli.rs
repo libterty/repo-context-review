@@ -186,69 +186,48 @@ fn non_empty(value: Option<OsString>) -> Option<OsString> {
 
 impl Cli {
     /// Cross-validation that clap cannot express. The error is a usage message.
-    fn validate(self) -> Result<Command, String> {
-        let base = non_empty(self.base);
-        let head = non_empty(self.head);
-        let profile = non_empty(self.profile).map(PathBuf::from);
-        let name = self.name.filter(|n| !n.is_empty());
+    fn validate(mut self) -> Result<Command, String> {
+        let base = non_empty(self.base.take());
+        let head = non_empty(self.head.take());
+        let profile = non_empty(self.profile.take()).map(PathBuf::from);
+        let name = self.name.take().filter(|n| !n.is_empty());
         if self.ascii && self.mode != Mode::Diagram {
             return Err("--ascii applies only to diagram.".to_owned());
         }
         if self.kind.is_some() && self.mode != Mode::CheckDraft {
             return Err("--kind applies only to check-draft.".to_owned());
         }
+        // Every inspection argument except `--head` and `--limit`.
+        let inspects = base.is_some()
+            || self.staged
+            || self.worktree
+            || !self.term.is_empty()
+            || !self.focus.is_empty()
+            || !self.ticket.is_empty()
+            || self.plan.is_some()
+            || profile.is_some();
         if self.mode == Mode::CheckDraft {
-            let others = base.is_some()
-                || self.staged
-                || self.worktree
-                || !self.term.is_empty()
-                || !self.focus.is_empty()
-                || !self.ticket.is_empty()
-                || self.plan.is_some()
-                || profile.is_some()
-                || self.ascii
-                || self.limit.is_some();
+            let others = inspects || self.ascii || self.limit.is_some();
             return check_draft(others, self.kind, head, name);
         }
-        let maintenance = matches!(
+        if matches!(
             self.mode,
             Mode::Install | Mode::SyncProfiles | Mode::Diagram
-        );
-        if maintenance {
-            if base.is_some()
-                || head.is_some()
-                || self.staged
-                || self.worktree
-                || !self.term.is_empty()
-                || !self.focus.is_empty()
-                || !self.ticket.is_empty()
-                || self.plan.is_some()
-                || profile.is_some()
-            {
-                let command = match self.mode {
-                    Mode::Install => "install",
-                    Mode::Diagram => "diagram",
-                    _ => "sync-profiles",
-                };
-                return Err(format!(
-                    "Do not combine {command} with inspection arguments."
-                ));
-            }
-            if self.mode == Mode::Diagram {
-                return Ok(Command::Diagram {
-                    path: name,
-                    ascii: self.ascii,
-                });
-            }
-            if self.mode == Mode::SyncProfiles {
-                return Ok(Command::SyncProfiles(name.map(PathBuf::from)));
-            }
-            return match name.as_deref() {
-                Some("user") => Ok(Command::Install(Target::User)),
-                Some("project") => Ok(Command::Install(Target::Project)),
-                _ => Err("install user | install project".to_owned()),
-            };
+        ) {
+            return maintenance_command(self.mode, inspects || head.is_some(), name, self.ascii);
         }
+        self.inspect_command(base, head, profile, name)
+    }
+
+    /// `map`, `trace` and `review`. `base`, `head`, `profile` and `name` were taken out of
+    /// `self` and emptied values dropped.
+    fn inspect_command(
+        self,
+        base: Option<OsString>,
+        head: Option<OsString>,
+        profile: Option<PathBuf>,
+        name: Option<String>,
+    ) -> Result<Command, String> {
         let review = self.mode == Mode::Review;
         if (self.mode == Mode::Trace) != name.is_some() {
             return Err("trace needs a name. map and review take no name.".to_owned());
@@ -299,6 +278,34 @@ impl Cli {
             terms: name.into_iter().chain(self.term).collect(),
             profile,
         }))
+    }
+}
+
+/// `install`, `sync-profiles` and `diagram`, which take no inspection arguments.
+fn maintenance_command(
+    mode: Mode,
+    inspects: bool,
+    name: Option<String>,
+    ascii: bool,
+) -> Result<Command, String> {
+    if inspects {
+        let command = match mode {
+            Mode::Install => "install",
+            Mode::Diagram => "diagram",
+            _ => "sync-profiles",
+        };
+        return Err(format!(
+            "Do not combine {command} with inspection arguments."
+        ));
+    }
+    match mode {
+        Mode::Diagram => Ok(Command::Diagram { path: name, ascii }),
+        Mode::SyncProfiles => Ok(Command::SyncProfiles(name.map(PathBuf::from))),
+        _ => match name.as_deref() {
+            Some("user") => Ok(Command::Install(Target::User)),
+            Some("project") => Ok(Command::Install(Target::Project)),
+            _ => Err("install user | install project".to_owned()),
+        },
     }
 }
 

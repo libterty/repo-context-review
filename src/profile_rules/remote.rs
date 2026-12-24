@@ -37,50 +37,17 @@ pub fn from_url(url: &str) -> Option<Remote> {
     // A query or fragment can carry a token; neither is part of the repository path.
     let url = url.trim();
     let url = url.split(['?', '#']).next().unwrap_or_default();
-    let mut web = false;
-    let (authority, path) = match url.split_once("://") {
-        Some((scheme, rest)) => {
-            let scheme = scheme.to_ascii_lowercase();
-            if !SCHEMES.contains(&scheme.as_str()) {
-                return None;
-            }
-            web = scheme == "https" || scheme == "http";
-            rest.split_once('/')?
-        }
-        // scp-like `[user@]host:path`. One letter before the colon is a Windows drive.
-        None => {
-            let (authority, path) = url.split_once(':')?;
-            if authority.contains('/') || authority.len() < 2 {
-                return None;
-            }
-            (authority, path)
-        }
-    };
-    let host = authority.rsplit('@').next().unwrap_or(authority);
-    let host = host.split(':').next().unwrap_or(host);
-    let host = valid_host(host)?;
-    // GitHub's SSH endpoint on port 443 serves the same repositories as `github.com`.
-    let host = if host == GITHUB_SSH_443_HOST {
-        GITHUB_HOST.to_owned()
-    } else {
-        host
-    };
+    let (web, authority, path) = split_url(url)?;
+    let host = remote_host(authority)?;
     let path = path.trim_matches('/');
     let path = strip_git_suffix(path).trim_end_matches('/');
     let mut parts: Vec<&str> = path.split('/').collect();
-    let is_segment = |parts: &[&str], at: usize, name: &str| {
-        parts
-            .get(at)
-            .is_some_and(|part| part.eq_ignore_ascii_case(name))
-    };
-    let azure = parts.len() == 4
-        && ((host == AZURE_SSH_HOST && is_segment(&parts, 0, "v3"))
-            || (web && host == AZURE_HTTPS_HOST && is_segment(&parts, 2, "_git")));
-    if azure {
-        parts.remove(if host == AZURE_SSH_HOST { 0 } else { 2 });
+    let azure = azure_segment(&host, web, &parts);
+    if let Some(at) = azure {
+        parts.remove(at);
     }
     let path = repository(&parts.join("/"))?;
-    let url = if azure {
+    let url = if azure.is_some() {
         // `org/project/repo` becomes `org/project/_git/repo`.
         let (org_project, repo) = path.rsplit_once('/')?;
         format!("{HTTPS}{AZURE_HTTPS_HOST}/{org_project}/_git/{repo}")
@@ -88,6 +55,57 @@ pub fn from_url(url: &str) -> Option<Remote> {
         format!("{HTTPS}{host}/{path}")
     };
     Some(Remote { path, url })
+}
+
+/// Whether the URL is `http(s)://`, its authority and its path, or `None` for a scheme that
+/// names no server or a local path.
+fn split_url(url: &str) -> Option<(bool, &str, &str)> {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        // scp-like `[user@]host:path`. One letter before the colon is a Windows drive.
+        let (authority, path) = url.split_once(':')?;
+        if authority.contains('/') || authority.len() < 2 {
+            return None;
+        }
+        return Some((false, authority, path));
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    if !SCHEMES.contains(&scheme.as_str()) {
+        return None;
+    }
+    let web = scheme == "https" || scheme == "http";
+    let (authority, path) = rest.split_once('/')?;
+    Some((web, authority, path))
+}
+
+/// The lower-cased host of an authority, without user name, password or port.
+fn remote_host(authority: &str) -> Option<String> {
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host.split(':').next().unwrap_or(host);
+    let host = valid_host(host)?;
+    // GitHub's SSH endpoint on port 443 serves the same repositories as `github.com`.
+    if host == GITHUB_SSH_443_HOST {
+        Some(GITHUB_HOST.to_owned())
+    } else {
+        Some(host)
+    }
+}
+
+/// On Azure DevOps, the index of the `v3` or `_git` segment that the repository path drops.
+fn azure_segment(host: &str, web: bool, parts: &[&str]) -> Option<usize> {
+    let is_segment = |at: usize, name: &str| {
+        parts
+            .get(at)
+            .is_some_and(|part| part.eq_ignore_ascii_case(name))
+    };
+    if parts.len() != 4 {
+        None
+    } else if host == AZURE_SSH_HOST && is_segment(0, "v3") {
+        Some(0)
+    } else if web && host == AZURE_HTTPS_HOST && is_segment(2, "_git") {
+        Some(2)
+    } else {
+        None
+    }
 }
 
 /// A `repository:` header value in its comparable form, lower-cased: a canonical HTTPS URL with
