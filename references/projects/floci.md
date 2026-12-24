@@ -2,7 +2,7 @@
 
 Maintained from public reviews on [floci-io/floci](https://github.com/floci-io/floci). Every rule links the review, comment or PR it comes from.
 
-Apply this profile when the reviewed repository is floci-io/floci, or to self-check a Floci change before opening it. It lists what the maintainer and the review bots (Copilot, Greptile, Qodo) have repeatedly asked for. Floci's `AGENTS.md` at the reviewed revision comes first: if it disagrees with a rule here, follow `AGENTS.md` and say so. A rule is a convention to check, not proof of a bug. Report a finding only when the change breaks a rule, cite the rule's link, and keep the evidence standards of the skill.
+Apply this profile when the reviewed repository is floci-io/floci, or to self-check a Floci change before opening it. It lists what the maintainer and the review bots (Copilot, Greptile, Qodo) have repeatedly asked for. Floci's `AGENTS.md` at the merge base comes first: if it disagrees with a rule here, follow `AGENTS.md` and say so. A rule is a convention to check, not proof of a bug. Report a finding only when the change breaks a rule, cite the rule's link, and keep the evidence standards of the skill.
 
 ## Tests
 
@@ -123,7 +123,7 @@ Lessons from the guardrail series (#11574, #11710, #11576, #11782, #11791, #1192
 
 # Floci 審查慣例
 
-審查 floci-io/floci 的變更，或開 Floci PR 之前自我檢查時套用這份清單。內容整理自 maintainer 和 review bot（Copilot、Greptile、Qodo）反覆要求的事，每條都附來源連結，維護依據是 [floci-io/floci](https://github.com/floci-io/floci) 上公開的 review。受審版本的 `AGENTS.md` 優先：跟這裡的規則衝突時照 `AGENTS.md`，並在報告中註明。規則是要檢查的慣例，不是 bug 的證據。只有變更真的違反某條規則才列為 finding，附上該條連結，查證標準照本 skill 的要求。
+審查 floci-io/floci 的變更，或開 Floci PR 之前自我檢查時套用這份清單。內容整理自 maintainer 和 review bot（Copilot、Greptile、Qodo）反覆要求的事，每條都附來源連結，維護依據是 [floci-io/floci](https://github.com/floci-io/floci) 上公開的 review。merge base 上的 `AGENTS.md` 優先：跟這裡的規則衝突時照 `AGENTS.md`，並在報告中註明。規則是要檢查的慣例，不是 bug 的證據。只有變更真的違反某條規則才列為 finding，附上該條連結，查證標準照本 skill 的要求。
 
 ## 測試
 
