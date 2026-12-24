@@ -8,6 +8,10 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Added
+
+- `check-draft --kind summary|review --head SHA [FILE]`: checks a PR summary or code review draft against the posted format in `references/writing.md` before it is posted, offline. It exits 1 with one line per problem. The skill posts only a body that passed, in the same command as the check, and the README has an optional Claude Code hook that enforces it on one machine.
+
 ## [1.5.0] - 2026-12-24
 
 ### Migration

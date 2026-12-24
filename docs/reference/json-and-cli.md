@@ -143,23 +143,24 @@ A counter key either always appears or appears only once the event happened. A m
 
 ## CLI
 
-Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, and `diagram [FILE]`. `--help` and `--version` print to stdout and exit 0.
+Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, `diagram [FILE]`, and `check-draft [FILE]`. `--help` and `--version` print to stdout and exit 0.
 
 | Flag | Meaning and rules |
 |---|---|
 | `--base` | `review` only. A ref. Compares the merge base with the head. Cannot be combined with `--staged` or `--worktree` |
 | `--staged` | `review` only. The index against HEAD. Cannot be combined with `--worktree` or `--head` |
 | `--worktree` | `review` only. Tracked files in the working tree against HEAD. Cannot be combined with `--head` |
-| `--head` | A commit to inspect, default HEAD |
+| `--head` | A commit to inspect, default HEAD. For `check-draft`, required: the full SHA of the reviewed commit |
 | `--term` | A search term, repeatable. Each term is at most 200 characters |
 | `--ticket` | `review` only. A ticket URL, repeatable. At most 10 distinct URLs, each at most 2048 characters |
 | `--focus` | A directory to list and scan first |
 | `--limit` | Items per list, an integer from 1 to 200, default 24. It changes what is shown, not what is scanned |
 | `--ascii` | `diagram` only. Draw with ASCII characters instead of box-drawing characters |
+| `--kind` | `check-draft` only, and required there. Since 1.6.0. `summary` or `review`: which body FILE is |
 | `--profile` | `review` only. Since 1.4.0. A profile file, relative to the current directory. Only this file is read for `profile_rules` and no profile is looked up by remote. It must be a regular file (not a symlink) of at most 512 KiB in UTF-8, or the run exits 1. It is read only when the review has a changed file |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--profile` applies only to `review`; with `map` or `trace` it exits 2.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head` and a file; any other flag exits 2, and `--kind` with any other command exits 2.
 
 | Limit | Value |
 |---|---|
@@ -200,6 +201,20 @@ Only `flowchart`/`graph`, `sequenceDiagram` and `erDiagram` are drawn. Syntax is
 | ER entities, relationships | 30, 60 |
 
 Raising a `diagram` limit is a minor change; lowering one is a major change.
+
+### `check-draft`
+
+Since 1.6.0. `check-draft --kind summary|review --head SHA [FILE]` reads FILE, or standard input when FILE is omitted or `-`, and checks that it is a PR summary or a code review body in the posted shape of [the writing guide](../../references/writing.md#posted-review). It prints no JSON and is outside the JSON contract; its flags, limits and exit codes are part of the CLI contract. It reads only the input: no files are written, and there is no network access. It checks shape, not whether the content is right.
+
+- Both kinds: `<details>` and `</details>` balance, and every code fence is closed (a fence indented four spaces or more is indented code, not a fence); each `</summary>` is followed by a blank line and each `</details>` follows one; sections are collapsed, except the code review's `Diagram`; only the tags `details`, `summary`, `code`, `b`, `sub`, `br`, `pre`, `a`, `dl`, `dd` outside code; every `github.com/…/blob/` link is pinned to a full SHA; no em dash in prose or Mermaid; no requester-only text in prose outside inline code and link targets (`P0`, `P1`, `P2`, a line starting `Coverage:`, the report keys such as `call_candidates_hop_1` as whole words).
+- `summary`: starts with `### PR summary`, then a purpose line; one to three change-type labels and one review-time label before the first section; top-level sections `Description` (with at least one bullet), `Merge Risk`, optional `High-Level Assessment`, `Files changed (N) <code>+A / -D</code>` (not empty), in that order; `Merge Risk` has a level and the sections `Blast radius`, `Behavioral complexity` and `Potential damage`, each with a level, its `💥`, `🧩` or `🩹` tag and evidence bullets, and ends with an `Assessed commit` link to `https://github.com/<owner>/<repo>/commit/<--head>`.
+- `review`: starts with `### Code review`, then the three severity badges; each count equals the numbered findings under that severity heading, and a heading with no findings is absent; each finding has a category and a `Fix prompt` section whose `text` block has `Issue`, `Focus lines` and `Recommended fix` lines, each followed by text (`Focus lines` by at least one `- ` item); one `**Confidence Score: N/5**`; a `<details open>` `Diagram` section with a `mermaid` block, or a `No diagram:` line; the last line, outside any code block, is the `Reviewed commit` link to `https://github.com/<owner>/<repo>/commit/<--head>`.
+
+On a pass it prints nothing and exits 0. When the body has a problem it prints one line per problem on stderr, nothing on stdout, and exits 1; an unreadable file, input that is not UTF-8 and empty input also exit 1. `--kind` is required, and `--head` must be a full commit SHA (40 or 64 hexadecimal digits); otherwise it exits 2.
+
+| Limit | Value |
+|---|---|
+| Body size | 65,536 characters, GitHub's limit for a comment or review body |
 
 ## Version policy
 

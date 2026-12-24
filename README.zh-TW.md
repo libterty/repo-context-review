@@ -129,6 +129,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `install user` | 將 Skill 安裝到個人家目錄，供 Codex 和 Claude Code 在所有專案使用。 |
 | `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
 | `diagram [FILE]` | 把報告裡的 Mermaid 圖用文字畫在終端機。見[畫出圖表](#畫出圖表)。 |
+| `check-draft [FILE]` | 發出前檢查 PR summary 或 code review 草稿是否符合發文格式。見[發出前檢查草稿](#發出前檢查草稿)。 |
 | `sync-profiles [DIR]` | 把 repo-context-review checkout（預設為目前的 Git 根目錄）的 `references/projects/secrets/` 私有設定檔複製到兩個使用者安裝目錄。見[貢獻指南](CONTRIBUTING.zh-TW.md#文件)。 |
 
 ### Agent 指令
@@ -155,10 +156,11 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--ticket URL` | `review` | 加入這次變更要符合的 ticket。每個網址各加一次，最多 10 個。只接受不含帳密的 `http`、`https` 網址。由 Agent 用瀏覽器讀取，CLI 不會去抓。 |
 | `--profile PATH` | `review` | 只讀這一份設定檔，列出其中涵蓋這次變更的規則；不再依 Git remote 比對設定檔的 `repository:` 行。路徑從目前目錄算起。 |
 | `--base REF` | `review` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。 |
-| `--head REF` | `map`、`trace`、`review --base` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。 |
+| `--head REF` | `map`、`trace`、`review --base`、`check-draft` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。`check-draft` 一定要帶審查的 commit 的完整 SHA。 |
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
 | `--ascii` | `diagram` | 只用 ASCII 字元繪圖，不用框線字元。 |
+| `--kind KIND` | `check-draft` | 一定要帶。`summary` 或 `review`，指檔案是哪一份本文。見[發出前檢查草稿](#發出前檢查草稿)。 |
 | `-h`、`--help` | 所有指令 | 顯示用法後結束。 |
 | `-V`、`--version` | 所有指令 | 顯示版本後結束。 |
 
@@ -174,6 +176,73 @@ printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
 ```
 
 只畫 `flowchart`/`graph`、`sequenceDiagram`、`erDiagram`，其他種類以 exit 1 結束。圖一大，繪圖引擎會明顯變慢，所以 CLI 會先計數，超過下列上限就在 stderr 印出訊息並以 exit 1 結束：flowchart 超過 40 個節點、50 條邊或 12 個 subgraph；sequence diagram 超過 20 個參與者，或訊息加 note 超過 100 則；ER 圖超過 30 個實體或 60 個關係；輸入超過 64 KiB；`mermaid` 區塊超過 10 個。語法採寬鬆解析：只要繪圖引擎畫得出來就輸出，即使 Mermaid 本身會拒絕。Sequence diagram 不受終端機寬度限制，可能很寬，窄的終端機會折行。
+
+### 發出前檢查草稿
+
+`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。它只檢查格式，不檢查內容對不對，而且只讀這個檔案。
+
+```bash
+repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md
+repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
+```
+
+Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。會送出 PR comment 或 review 本文的指令（`gh pr comment`、帶本文的 `gh pr review`，以及把本文送到 PR comment 或 review 的 `gh api`，包括 GraphQL 的 review mutation），除非同一個指令先對某個檔案跑 `repo-context-review check-draft`，再用 `&&` 接上、發出同一個檔案，否則會被擋下。讀取、不帶本文的 `gh pr review --approve`，以及只帶 `event` 的送出不會被擋。需要 `jq`。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
+
+```bash
+#!/usr/bin/env bash
+# Claude Code PreToolUse hook (matcher: Bash). Blocks a command that sends a PR comment or
+# review body unless the same command first runs `repo-context-review check-draft` on a file
+# and, joined by &&, posts that same file.
+set -euo pipefail
+command -v jq >/dev/null || exit 0
+cmd=$(jq -r '.tool_input.command // ""')
+body='(--body|-b |--body-file|body=|body:|--input)'
+posts=false
+if [[ $cmd == *"gh pr comment"* ]]; then
+  posts=true
+elif [[ $cmd == *"gh pr review"* ]] && [[ $cmd =~ $body ]]; then
+  posts=true
+elif [[ $cmd == *"gh api"* ]]; then
+  if [[ $cmd =~ (updatePullRequestReview|addPullRequestReview|addComment)[^A-Za-z] ]]; then
+    posts=true
+  elif [[ $cmd =~ /issues/[0-9]+/comments|/pulls/[0-9]+/reviews ]]; then
+    if [[ $cmd == */events* ]]; then
+      # Submitting with only an event is allowed; a body sent with it is not.
+      [[ $cmd =~ $body ]] && posts=true
+    elif [[ $cmd =~ (" -f "|" -F "|--field|--raw-field|--input|-X\ P|--method\ P) ]]; then
+      posts=true
+    fi
+  fi
+fi
+$posts || exit 0
+check=${cmd%%&&*}
+rest=${cmd#*&&}
+if [[ $check =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]] && [[ $rest != "$cmd" ]]; then
+  file=${check%"${check##*[![:space:]]}"}
+  file=${file##*[[:space:]]}
+  if [[ -n $file && $rest == *"$file"* ]]; then
+    exit 0
+  fi
+fi
+echo "Sending a PR comment or review body needs a passing check of that file first, in the same command:" >&2
+echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+exit 2
+```
+
+再註冊到 `~/.claude/settings.json`：
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "~/.claude/hooks/rcr-check-draft.sh" }] }
+    ]
+  }
+}
+```
+
+這個 hook 只是單台電腦上的防護，不是資安控制。它把指令當文字比對，能擋下「沒檢查就發」這種常見錯誤，但無法證明發出去的內容就是檢查過的檔案。每個安裝都會有的是 `check-draft` 和 skill 的規則。
 
 ### 其他範例
 

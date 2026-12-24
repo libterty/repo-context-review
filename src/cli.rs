@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, ValueEnum};
 
+use crate::draft::{self, DraftKind};
 use crate::tickets;
 
 pub const PROGRAM: &str = "repo-context-review";
@@ -19,6 +20,7 @@ pub enum Mode {
     Install,
     SyncProfiles,
     Diagram,
+    CheckDraft,
 }
 
 /// How much the inspection does. Each level only adds to the one before it.
@@ -40,7 +42,7 @@ pub struct Cli {
     mode: Mode,
     /// Symbol or event for `trace`; `user` or `project` for `install`; the checkout for
     /// `sync-profiles` (default: the current Git root); the file for `diagram` (default:
-    /// standard input, also `-`).
+    /// standard input, also `-`); the draft for `check-draft` (default: standard input, also `-`).
     name: Option<String>,
     /// Review the commits since the merge base with REF.
     #[arg(long, value_name = "REF", conflicts_with_all = ["staged", "worktree"])]
@@ -51,7 +53,7 @@ pub struct Cli {
     /// Review tracked files in the working tree against HEAD.
     #[arg(long)]
     worktree: bool,
-    /// Commit to inspect (default HEAD).
+    /// Commit to inspect (default HEAD); for `check-draft`, the full SHA of the reviewed commit.
     #[arg(long, value_name = "REF")]
     head: Option<OsString>,
     /// Extra search term; repeatable.
@@ -63,14 +65,13 @@ pub struct Cli {
     /// Directory to list first.
     #[arg(long, default_value = "")]
     focus: String,
-    /// Items per list.
+    /// Items per list (default 24).
     #[arg(
         long,
-        default_value_t = 24,
         value_name = "1..200",
         value_parser = clap::value_parser!(u16).range(1..=200)
     )]
-    limit: u16,
+    limit: Option<u16>,
     /// Inspection plan for map, trace and review (default basic).
     #[arg(long, value_enum, value_name = "PLAN")]
     plan: Option<Plan>,
@@ -80,6 +81,9 @@ pub struct Cli {
     /// `review` only: list the rules of this profile file instead of finding profiles by remote.
     #[arg(long, value_name = "PATH")]
     profile: Option<OsString>,
+    /// `check-draft` only: which body FILE is.
+    #[arg(long, value_enum, value_name = "KIND")]
+    kind: Option<DraftKind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +128,13 @@ pub enum Command {
     Diagram {
         path: Option<String>,
         ascii: bool,
+    },
+    /// Check a PR summary or code review draft from a file or standard input.
+    CheckDraft {
+        path: Option<String>,
+        kind: DraftKind,
+        /// The reviewed commit: a full SHA in lower case.
+        head: String,
     },
     Inspect(Inspect),
 }
@@ -182,6 +193,22 @@ impl Cli {
         let name = self.name.filter(|n| !n.is_empty());
         if self.ascii && self.mode != Mode::Diagram {
             return Err("--ascii applies only to diagram.".to_owned());
+        }
+        if self.kind.is_some() && self.mode != Mode::CheckDraft {
+            return Err("--kind applies only to check-draft.".to_owned());
+        }
+        if self.mode == Mode::CheckDraft {
+            let others = base.is_some()
+                || self.staged
+                || self.worktree
+                || !self.term.is_empty()
+                || !self.focus.is_empty()
+                || !self.ticket.is_empty()
+                || self.plan.is_some()
+                || profile.is_some()
+                || self.ascii
+                || self.limit.is_some();
+            return check_draft(others, self.kind, head, name);
         }
         let maintenance = matches!(
             self.mode,
@@ -267,12 +294,37 @@ impl Cli {
             head,
             tickets,
             focus: self.focus,
-            limit: usize::from(self.limit),
+            limit: usize::from(self.limit.unwrap_or(24)),
             plan: self.plan.unwrap_or_default(),
             terms: name.into_iter().chain(self.term).collect(),
             profile,
         }))
     }
+}
+
+/// `check-draft` takes `--kind`, a full `--head` SHA and a file; nothing else.
+fn check_draft(
+    others: bool,
+    kind: Option<DraftKind>,
+    head: Option<OsString>,
+    name: Option<String>,
+) -> Result<Command, String> {
+    if others {
+        return Err("check-draft takes only --kind, --head and a file.".to_owned());
+    }
+    let Some(kind) = kind else {
+        return Err("check-draft needs --kind summary or --kind review.".to_owned());
+    };
+    let head = head
+        .and_then(|h| h.into_string().ok())
+        .map(|h| h.to_ascii_lowercase())
+        .filter(|h| draft::is_full_sha(h))
+        .ok_or("check-draft needs --head with the full SHA of the reviewed commit.")?;
+    Ok(Command::CheckDraft {
+        path: name,
+        kind,
+        head,
+    })
 }
 
 #[cfg(test)]

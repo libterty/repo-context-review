@@ -99,7 +99,7 @@ const REVERT_WORDS: [&str; 5] = [
 /// The languages `parse_errors` may name, written `parse_errors.<language>` in the docs.
 const PARSE_ERROR_LANGUAGES: [&str; 5] = ["python", "typescript", "javascript", "go", "rust"];
 
-const FLAGS: [&str; 11] = [
+const FLAGS: [&str; 12] = [
     "--base",
     "--staged",
     "--worktree",
@@ -111,6 +111,7 @@ const FLAGS: [&str; 11] = [
     "--plan",
     "--ascii",
     "--profile",
+    "--kind",
 ];
 
 fn set(items: &[&str]) -> BTreeSet<String> {

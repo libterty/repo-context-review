@@ -15,6 +15,7 @@ use crate::callgraph::{self, Definitions, Edge, FunctionSpan, Lang};
 use crate::cli::{self, Command, Inspect, Mode, Plan, Scope};
 use crate::context::{self, Entry};
 use crate::diagram;
+use crate::draft;
 use crate::git::{Edits, Git, Revert, Span};
 use crate::install;
 use crate::output::{self, Counter, Hit, Hunks, Report, Shown, TicketsReport};
@@ -122,6 +123,15 @@ where
                 ExitCode::from(1)
             }
         },
+        Command::CheckDraft { path, kind, head } => {
+            match draft::run(path.as_deref(), kind, &head) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::from(1)
+                }
+            }
+        }
         Command::Inspect(inspect) => match inspect_repository(&inspect) {
             Ok(json) => write_stdout(&format!("{json}\n"), 0),
             Err(Failure::Usage(message)) => {

@@ -143,23 +143,24 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ## CLI
 
-指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`，以及 `diagram [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
+指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`diagram [FILE]`，以及 `check-draft [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
 
 | Flag | 說明與規則 |
 |---|---|
 | `--base` | 只有 `review`。一個 ref，比較 merge base 與 head。不能與 `--staged`、`--worktree` 並用 |
 | `--staged` | 只有 `review`。暫存區對 HEAD。不能與 `--worktree`、`--head` 並用 |
 | `--worktree` | 只有 `review`。工作區中已追蹤的檔案對 HEAD。不能與 `--head` 並用 |
-| `--head` | 要檢查的 commit，預設 HEAD |
+| `--head` | 要檢查的 commit，預設 HEAD。`check-draft` 一定要帶，值是審查的 commit 的完整 SHA |
 | `--term` | 搜尋詞，可重複。每個最多 200 字元 |
 | `--ticket` | 只有 `review`。票證網址，可重複。最多 10 個不重複的網址，每個最多 2048 字元 |
 | `--focus` | 優先列出與掃描的目錄 |
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
 | `--ascii` | 只有 `diagram`。用 ASCII 字元取代框線字元繪圖 |
+| `--kind` | 只有 `check-draft`，而且一定要帶。1.6.0 起。`summary` 或 `review`，指 FILE 是哪一份本文 |
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -200,6 +201,20 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | ER 的實體、關係 | 30、60 |
 
 提高 `diagram` 的上限屬於 minor，調低屬於 major。
+
+### `check-draft`
+
+1.6.0 起。`check-draft --kind summary|review --head SHA [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它只讀輸入，不寫任何檔案，也不連網。它只檢查格式，不檢查內容對不對。
+
+- 兩種都檢查：`<details>` 和 `</details>` 成對，每個程式碼區塊都有結束（縮排四個空白以上的是縮排程式碼，不算區塊開頭）；每個 `</summary>` 後面、每個 `</details>` 前面都有空行；除了 code review 的 `Diagram`，區塊都要收合；程式碼以外只用 `details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd` 這些標籤；每個 `github.com/…/blob/` 連結都固定在完整 SHA；內文和 Mermaid 裡沒有 em dash；內文（不含行內程式碼和連結網址）沒有只給審查要求者看的內容（`P0`、`P1`、`P2`、`Coverage:` 開頭的行、以完整單字出現的 `call_candidates_hop_1` 這類報告 key）。
+- `summary`：以 `### PR summary` 開頭，接著一行說明 PR 目的；第一個區塊之前有一到三個變更類型標籤和一個 review 時間標籤；最上層區塊依序是 `Description`（至少一個項目）、`Merge Risk`、可省略的 `High-Level Assessment`、`Files changed (N) <code>+A / -D</code>`（不能是空的）；`Merge Risk` 有整體等級，底下依序有 `Blast radius`、`Behavioral complexity`、`Potential damage`，各有等級、`💥`、`🧩` 或 `🩹` 標籤和證據項目，最後一行是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Assessed commit`。
+- `review`：以 `### Code review` 開頭，接著三個嚴重度徽章；每個數字等於該嚴重度標題底下有編號的 finding 數，沒有 finding 的標題不出現；每個 finding 都有類別，以及 `Fix prompt` 區塊，裡面的 `text` 區塊有 `Issue`、`Focus lines`、`Recommended fix` 三行，每行後面都有內容（`Focus lines` 至少一個 `- ` 項目）；只有一行 `**Confidence Score: N/5**`；有 `<details open>` 的 `Diagram` 區塊和 `mermaid` 程式碼區塊，或一行 `No diagram:`；最後一行在程式碼區塊外，是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Reviewed commit`。
+
+通過時不輸出任何內容，以 exit 0 結束。本文有問題時，每個問題一行輸出到 stderr，stdout 沒有內容，以 exit 1 結束；檔案無法讀取、輸入不是 UTF-8、輸入是空的也是 exit 1。一定要帶 `--kind`，`--head` 必須是完整的 commit SHA（40 或 64 個十六進位字元），否則以 exit 2 結束。
+
+| 上限 | 值 |
+|---|---|
+| 本文長度 | 65,536 字元，GitHub 對 comment 和 review 本文的上限 |
 
 ## 版本政策
 
