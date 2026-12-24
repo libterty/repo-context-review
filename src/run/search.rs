@@ -56,21 +56,7 @@ pub(super) fn search(
 ) -> Result<Found, String> {
     let matcher = TermMatcher::new(words)?;
     let changed_set: HashSet<&[u8]> = changed.iter().map(RepoPath::as_bytes).collect();
-    let changed_dirs: HashSet<Vec<u8>> = changed
-        .iter()
-        .map(|path| paths::parent(path.as_bytes()))
-        .collect();
-    let mut ordered: Vec<&Entry> = allowed.to_vec();
-    ordered.sort_by_cached_key(|(path, _)| {
-        let bytes = path.as_bytes();
-        (
-            !focus.contains(bytes),
-            !changed_set.contains(bytes),
-            !changed_dirs.contains(&paths::parent(bytes)),
-            !(rules::is_test(bytes) || rules::is_doc(bytes)),
-            bytes.to_vec(),
-        )
-    });
+    let ordered = search_order(allowed, changed, &changed_set, focus);
     coverage.set(
         "file_budget_skips",
         ordered.len().saturating_sub(SEARCHED_FILES),
@@ -83,15 +69,7 @@ pub(super) fn search(
     let mut edges: Vec<Edge> = Vec::new();
     let mut defined: HashSet<String> = HashSet::new();
     blobs::scan(source, files, coverage, |path, text, stats| {
-        if let Some(lang) = Lang::of_path(path.as_bytes()) {
-            match callgraph::extract(lang, &path.display(), text) {
-                Ok(found) => {
-                    edges.extend(found.edges);
-                    defined.extend(found.functions.into_iter().map(|f| f.qualified));
-                }
-                Err(_) => stats.parse_error(lang.name()),
-            }
-        }
+        add_calls(path, text, stats, &mut edges, &mut defined);
         if !matcher.has_candidate(text) {
             return;
         }
@@ -109,6 +87,64 @@ pub(super) fn search(
         "omitted_hits",
         coverage.get("match_lines").saturating_sub(hits.len()),
     );
+    Ok(split_hits(hits, &changed_set, edges, defined))
+}
+
+/// The files closest to the change first: the focus, the changed files, files beside a
+/// changed one, tests and documents, then the rest by path.
+fn search_order<'e>(
+    allowed: &[&'e Entry],
+    changed: &[RepoPath],
+    changed_set: &HashSet<&[u8]>,
+    focus: &Focus,
+) -> Vec<&'e Entry> {
+    let changed_dirs: HashSet<Vec<u8>> = changed
+        .iter()
+        .map(|path| paths::parent(path.as_bytes()))
+        .collect();
+    let mut ordered: Vec<&Entry> = allowed.to_vec();
+    ordered.sort_by_cached_key(|(path, _)| {
+        let bytes = path.as_bytes();
+        (
+            !focus.contains(bytes),
+            !changed_set.contains(bytes),
+            !changed_dirs.contains(&paths::parent(bytes)),
+            !(rules::is_test(bytes) || rules::is_doc(bytes)),
+            bytes.to_vec(),
+        )
+    });
+    ordered
+}
+
+/// Adds the calls and the definitions of a file with a call graph. One that cannot be parsed
+/// counts as a parse error in `stats`.
+fn add_calls(
+    path: &RepoPath,
+    text: &str,
+    stats: &mut Counter,
+    edges: &mut Vec<Edge>,
+    defined: &mut HashSet<String>,
+) {
+    let Some(lang) = Lang::of_path(path.as_bytes()) else {
+        return;
+    };
+    match callgraph::extract(lang, &path.display(), text) {
+        Ok(found) => {
+            edges.extend(found.edges);
+            defined.extend(found.functions.into_iter().map(|f| f.qualified));
+        }
+        Err(_) => stats.parse_error(lang.name()),
+    }
+}
+
+/// Splits the hits into the changed files and the other files. A hit in a test or a document
+/// is also kept under `tests_or_docs`.
+fn split_hits(
+    hits: Vec<Hit>,
+    changed_set: &HashSet<&[u8]>,
+    edges: Vec<Edge>,
+    defined: HashSet<String>,
+) -> Found {
     let mut found = Found {
         other: Vec::new(),
         tests_or_docs: Vec::new(),
@@ -127,5 +163,5 @@ pub(super) fn search(
             found.other.push(hit);
         }
     }
-    Ok(found)
+    found
 }

@@ -6,6 +6,7 @@
 
 use std::ffi::OsString;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use crate::cli::{self, Command, Inspect};
@@ -51,46 +52,16 @@ where
         }
     };
     match command {
-        Command::Install(target) => match install::run(target) {
-            Ok(paths) => {
-                let lines: String = paths
-                    .iter()
-                    .map(|path| format!("{}\n", path.display()))
-                    .collect();
-                write_stdout(&lines, 0)
-            }
-            Err(message) => {
-                eprintln!("{message}");
-                ExitCode::from(1)
-            }
-        },
-        Command::SyncProfiles(checkout) => match profiles::run(checkout) {
-            Ok(paths) => {
-                let lines: String = paths
-                    .iter()
-                    .map(|path| format!("{}\n", path.display()))
-                    .collect();
-                write_stdout(&lines, 0)
-            }
-            Err(message) => {
-                eprintln!("{message}");
-                ExitCode::from(1)
-            }
-        },
+        Command::Install(target) => print_paths(install::run(target)),
+        Command::SyncProfiles(checkout) => print_paths(profiles::run(checkout)),
         Command::Diagram { path, ascii } => match diagram::run(path.as_deref(), ascii) {
             Ok(text) => write_stdout(&format!("{text}\n"), 0),
-            Err(message) => {
-                eprintln!("{message}");
-                ExitCode::from(1)
-            }
+            Err(message) => fail(&message),
         },
         Command::CheckDraft { path, kind, head } => {
             match draft::run(path.as_deref(), kind, &head) {
                 Ok(()) => ExitCode::SUCCESS,
-                Err(message) => {
-                    eprintln!("{message}");
-                    ExitCode::from(1)
-                }
+                Err(message) => fail(&message),
             }
         }
         Command::Inspect(inspect) => match inspect_repository(&inspect) {
@@ -99,12 +70,29 @@ where
                 eprintln!("{}: error: {message}", cli::PROGRAM);
                 ExitCode::from(2)
             }
-            Err(Failure::Runtime(message)) => {
-                eprintln!("{message}");
-                ExitCode::from(1)
-            }
+            Err(Failure::Runtime(message)) => fail(&message),
         },
     }
+}
+
+/// Prints one path per line, or fails with the message.
+fn print_paths(result: Result<Vec<PathBuf>, String>) -> ExitCode {
+    match result {
+        Ok(paths) => {
+            let lines: String = paths
+                .iter()
+                .map(|path| format!("{}\n", path.display()))
+                .collect();
+            write_stdout(&lines, 0)
+        }
+        Err(message) => fail(&message),
+    }
+}
+
+/// Prints the message to stderr: exit 1.
+fn fail(message: &str) -> ExitCode {
+    eprintln!("{message}");
+    ExitCode::from(1)
 }
 
 fn write_stdout(text: &str, code: u8) -> ExitCode {
