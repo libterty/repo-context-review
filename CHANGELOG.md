@@ -8,6 +8,27 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Added
+
+- `review` lists the profile rules that apply to the changed paths in a new `profile_rules` key: the matching profile, the `applicable` rule IDs, rules that are not active and fields that are invalid. Only IDs and codes are printed, never rule text. A profile is matched to the checkout by its `repository:` header against the Git remotes (GitHub and Azure DevOps forms), or named with the new `--profile PATH` flag. The binary reads installed profiles locally and stays network-free ([#147](https://github.com/libterty/repo-context-review/pull/147)).
+- Profile rules can carry a field line with `severity`, `paths`, `status` and `source`, plus good and bad examples. Only `active` rules whose `paths` cover a changed file apply ([#143](https://github.com/libterty/repo-context-review/pull/143)).
+- `research <repo-url> [expose]` maintenance command: researches a repository at a pinned commit and drafts its review profile, private by default, public with `expose` only for a public repository. Nothing is written before the user approves each rule ([#149](https://github.com/libterty/repo-context-review/pull/149)).
+- `suggest-rules <repo-url> [count]` maintenance command: drafts `pending` profile rules from asks that were accepted in at least two merged PRs ([#146](https://github.com/libterty/repo-context-review/pull/146)).
+- Reviews read the PR's existing review threads first, do not repeat an issue already raised, and mark each automated reviewer finding agree, partly agree or disagree in the report ([#141](https://github.com/libterty/repo-context-review/pull/141)).
+- Decision questions: author choices with no stated reason (defaults, limits, permissions, failure behavior, new dependencies) are asked as trade-off questions, at most three, without a severity ([#138](https://github.com/libterty/repo-context-review/pull/138)).
+- `CHANGELOG.md` ([#122](https://github.com/libterty/repo-context-review/pull/122)).
+
+### Changed
+
+- The posted review is split into a PR summary comment (description, Merge Risk across blast radius, behavioral complexity and potential damage, alternatives, files changed) and a code review with findings grouped by High, Medium and Low, a fix prompt per finding and a diagram that is open by default ([#133](https://github.com/libterty/repo-context-review/pull/133)).
+- A Confidence Score of 5 also needs three merge checks: the base did not change the same files, CI that builds or tests the code passed on the reviewed commit, and every changed line of governance files was read. A failed or unreadable check caps the score at 4 ([#140](https://github.com/libterty/repo-context-review/pull/140)).
+- Project rule files (`AGENTS.md`, `CLAUDE.md`, `CODEOWNERS` and similar) are read at the merge base, never at the PR head. A change to them is reviewed as code ([#139](https://github.com/libterty/repo-context-review/pull/139)).
+- Governance files, such as `CODEOWNERS`, agent instruction files, review bot settings and CI workflows, trigger a deeper-review suggestion even when every changed path is Markdown ([#137](https://github.com/libterty/repo-context-review/pull/137)).
+- Public profiles moved to `references/projects/public/<repo>/profile.md`, matching `secrets/<repo>/profile.md`. The Floci profile is now `references/projects/public/floci/profile.md` ([#145](https://github.com/libterty/repo-context-review/pull/145)).
+- Contributors: issues without a label get one from their Conventional Commits title ([#131](https://github.com/libterty/repo-context-review/pull/131)).
+
 ## [1.3.1] - 2026-12-24
 
 ### Added
@@ -86,7 +107,8 @@ First release. The skill runs a Rust binary, and the JSON output and CLI are a s
 - Frozen JSON and CLI contract with a version policy ([#52](https://github.com/libterty/repo-context-review/pull/52)).
 - Release archives for four platforms with `SHA256SUMS` and build provenance attestations ([#46](https://github.com/libterty/repo-context-review/pull/46)).
 
-[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/libterty/repo-context-review/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/libterty/repo-context-review/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/libterty/repo-context-review/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/libterty/repo-context-review/compare/v1.1.0...v1.2.0
