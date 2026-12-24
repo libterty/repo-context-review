@@ -47,6 +47,8 @@ const SUMMARY_SECTIONS: [&str; 4] = [
     "Files changed",
 ];
 const DIMENSIONS: [&str; 3] = ["Blast radius", "Behavioral complexity", "Potential damage"];
+/// The tag badge each dimension carries after its level, in the order of `DIMENSIONS`.
+const DIMENSION_TAGS: [&str; 3] = ["💥", "🧩", "🩹"];
 const SEVERITIES: [&str; 3] = ["🔴 High", "🟡 Medium", "🟢 Low"];
 const FIX_PROMPT_PARTS: [&str; 3] = ["Issue", "Focus lines", "Recommended fix"];
 const ALLOWED_TAGS: [&str; 10] = [
@@ -82,6 +84,9 @@ static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| rx(r"`+[^`]*?`+"));
 static BLOB: LazyLock<Regex> =
     LazyLock::new(|| rx(r"https://github\.com/[^/\s]+/[^/\s]+/blob/([^/\s)]+)/"));
 static P_LABEL: LazyLock<Regex> = LazyLock::new(|| rx(r"\bP[0-2]\b"));
+static REPORT_KEY: LazyLock<Regex> =
+    LazyLock::new(|| rx(&format!(r"\b({})\b", REPORT_KEYS.join("|"))));
+static LINK_TARGET: LazyLock<Regex> = LazyLock::new(|| rx(r"\]\([^)\s]*\)|https?://\S+"));
 static LEVEL: LazyLock<Regex> = LazyLock::new(|| rx(r"<code>(🟢 Low|🟡 Medium|🔴 High)</code>"));
 static FILES_CHANGED: LazyLock<Regex> =
     LazyLock::new(|| rx(r"^Files changed \(\d+\) <code>\+\d+ / -\d+</code>$"));
@@ -96,10 +101,16 @@ static CATEGORY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SCORE: LazyLock<Regex> = LazyLock::new(|| rx(r"^\*\*Confidence Score: [1-5]/5\*\*"));
 static REVIEWED: LazyLock<Regex> = LazyLock::new(|| {
-    rx(r"^<sub>Reviewed commit \[([0-9a-f]{7})\]\(https://\S+/commit/([0-9a-f]+)\) .+</sub>$")
+    rx(concat!(
+        r"^<sub>Reviewed commit \[([0-9a-f]{7})\]",
+        r"\(https://github\.com/[^/\s)]+/[^/\s)]+/commit/([0-9a-f]+)\) .+</sub>$"
+    ))
 });
 static ASSESSED: LazyLock<Regex> = LazyLock::new(|| {
-    rx(r"^<sub>Assessed commit \[([0-9a-f]{7})\]\(https://\S+/commit/([0-9a-f]+)\)</sub>$")
+    rx(concat!(
+        r"^<sub>Assessed commit \[([0-9a-f]{7})\]",
+        r"\(https://github\.com/[^/\s)]+/[^/\s)]+/commit/([0-9a-f]+)\)</sub>$"
+    ))
 });
 
 /// Read FILE, or standard input when `path` is `None` or `-`, and check it. The error holds
@@ -201,6 +212,20 @@ impl Section {
     fn contains(&self, line: usize) -> bool {
         (self.start..=self.end).contains(&line)
     }
+
+    /// The trimmed non-empty lines between the section's own summary and its closing tag.
+    fn inner<'a>(&self, draft: &'a Draft) -> impl Iterator<Item = (usize, &'a str)> {
+        let (start, end) = (self.start, self.end);
+        draft.content().filter(move |(i, t)| {
+            *i > start && *i < end && !(*i == start + 1 && t.starts_with("<summary>"))
+        })
+    }
+
+    /// Whether the section has a Markdown list item of its own prose.
+    fn has_bullet(&self, draft: &Draft) -> bool {
+        self.inner(draft)
+            .any(|(i, t)| t.starts_with("- ") && draft.lines.get(i).is_some_and(|l| l.prose))
+    }
 }
 
 fn group(captures: &Captures<'_>, index: usize) -> String {
@@ -220,9 +245,16 @@ pub fn check(text: &str, kind: DraftKind, head: &str) -> Vec<String> {
     if text.chars().count() > MAX_CHARS {
         problems.push(TOO_LONG.to_owned());
     }
-    let lines = split_lines(&text);
+    let (lines, unclosed) = split_lines(&text);
+    if let Some(start) = unclosed {
+        problems.push(format!(
+            "line {}: the code block is never closed.",
+            start + 1
+        ));
+    }
     let sections = parse_sections(&lines, &mut problems);
     let draft = Draft { lines, sections };
+    check_collapsed(&draft, &mut problems);
     check_markup(&draft, &mut problems);
     check_requester_lines(&draft, &mut problems);
     match kind {
@@ -232,18 +264,26 @@ pub fn check(text: &str, kind: DraftKind, head: &str) -> Vec<String> {
     problems
 }
 
-fn split_lines(text: &str) -> Vec<Line> {
+/// The lines, and the index of a fence still open at the end, if any.
+fn split_lines(text: &str) -> (Vec<Line>, Option<usize>) {
     let mut lines = Vec::new();
     // The fence character, its length and its info string while inside a fence.
     let mut open: Option<(char, usize, String)> = None;
-    for raw in text.lines() {
-        let trimmed = raw.trim_start();
-        let marker = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
+    let mut opened_at = 0;
+    for (index, raw) in text.lines().enumerate() {
+        let trimmed = raw.trim_start_matches(' ');
+        // Four spaces of indentation make indented code, not a fence.
+        let fence_indent = raw.len() - trimmed.len() <= 3;
+        let marker = trimmed
+            .chars()
+            .next()
+            .filter(|c| fence_indent && (*c == '`' || *c == '~'));
         let run = marker.map_or(0, |m| trimmed.chars().take_while(|c| *c == m).count());
         let rest = trimmed.get(run..).unwrap_or("").trim();
         let (prose, fence) = match (&open, marker) {
             (None, Some(m)) if run >= 3 => {
                 open = Some((m, run, rest.to_owned()));
+                opened_at = index;
                 (false, Some(rest.to_owned()))
             }
             (Some((m, n, info)), Some(c)) if c == *m && run >= *n && rest.is_empty() => {
@@ -260,7 +300,7 @@ fn split_lines(text: &str) -> Vec<Line> {
             fence,
         });
     }
-    lines
+    (lines, open.map(|_| opened_at))
 }
 
 /// Prose with inline code removed, so `List<Item>` in backticks is not read as markup.
@@ -334,10 +374,29 @@ fn check_after_summary(lines: &[Line], index: usize, problems: &mut Vec<String>)
     }
 }
 
+/// Only the Diagram section of a code review opens by default.
+fn check_collapsed(draft: &Draft, problems: &mut Vec<String>) {
+    for section in draft.sections.iter().filter(|s| s.open_attr) {
+        if !(section.parent.is_none() && section.summary == "Diagram") {
+            problems.push(format!(
+                "line {}: keep `{}` collapsed: <details>, not <details open>.",
+                section.start + 1,
+                section.summary
+            ));
+        }
+    }
+}
+
 fn check_markup(draft: &Draft, problems: &mut Vec<String>) {
     for (index, line) in draft.lines.iter().enumerate() {
         let no = index + 1;
-        if line.text.contains('\u{2014}') {
+        let written = line.prose || line.fence.as_deref() == Some("mermaid");
+        let text = if line.prose {
+            without_code(&line.text)
+        } else {
+            line.text.clone()
+        };
+        if written && text.contains('\u{2014}') {
             problems.push(format!(
                 "line {no}: em dash; use a comma, colon or parentheses."
             ));
@@ -376,21 +435,24 @@ fn check_tags(draft: &Draft, index: usize, problems: &mut Vec<String>) {
 }
 
 fn check_requester_lines(draft: &Draft, problems: &mut Vec<String>) {
-    for (index, line) in draft.lines.iter().enumerate() {
+    for (index, line) in draft.lines.iter().enumerate().filter(|(_, l)| l.prose) {
         let no = index + 1;
-        if let Some(label) = P_LABEL.find(&line.text) {
+        let text = without_code(&line.text);
+        let text = LINK_TARGET.replace_all(&text, "]");
+        if let Some(label) = P_LABEL.find(&text) {
             problems.push(format!(
                 "line {no}: {} is a report label; use High, Medium or Low.",
                 label.as_str()
             ));
         }
-        for key in REPORT_KEYS.iter().filter(|k| line.text.contains(*k)) {
+        for key in REPORT_KEY.find_iter(&text) {
             problems.push(format!(
-                "line {no}: {key} is a report detail, not for the author."
+                "line {no}: {} is a report detail, not for the author.",
+                key.as_str()
             ));
         }
         let start = line.text.trim_start();
-        if line.prose && (start.starts_with("Coverage:") || start.starts_with("查核範圍")) {
+        if start.starts_with("Coverage:") || start.starts_with("查核範圍") {
             problems.push(format!(
                 "line {no}: Coverage belongs in the report, not on the PR."
             ));
@@ -413,6 +475,7 @@ fn commit_matches(pattern: &Regex, line: &str, head: &str) -> bool {
 
 fn check_summary(draft: &Draft, head: &str, problems: &mut Vec<String>) {
     check_heading(draft, "### PR summary", problems);
+    check_purpose(draft, problems);
     check_labels(draft, problems);
     let top: Vec<(usize, &Section)> = draft.children(None).collect();
     let order: Vec<&str> = top.iter().map(|(_, s)| summary_name(&s.summary)).collect();
@@ -428,12 +491,31 @@ fn check_summary(draft: &Draft, head: &str, problems: &mut Vec<String>) {
     for (index, section) in top {
         match summary_name(&section.summary) {
             "Merge Risk" => check_merge_risk(draft, index, section, head, problems),
-            "Files changed" if !FILES_CHANGED.is_match(&section.summary) => problems.push(
-                "Write the Files changed summary as `Files changed (N) <code>+A / -D</code>`."
-                    .to_owned(),
-            ),
+            "Description" if !section.has_bullet(draft) => problems
+                .push("Description needs at least one bullet on what the PR does.".to_owned()),
+            "Files changed" => {
+                if !FILES_CHANGED.is_match(&section.summary) {
+                    problems.push(
+                        "Write the Files changed summary as `Files changed (N) <code>+A / -D</code>`."
+                            .to_owned(),
+                    );
+                }
+                if section.inner(draft).next().is_none() {
+                    problems.push("Files changed needs the changed files.".to_owned());
+                }
+            }
             _ => {}
         }
+    }
+}
+
+/// One line under the heading that states the PR's purpose, before the labels.
+fn check_purpose(draft: &Draft, problems: &mut Vec<String>) {
+    let second = draft.content().nth(1).map_or("", |(_, t)| t);
+    let is_labels = second.starts_with('`') && without_code(second).trim().is_empty();
+    if second.is_empty() || is_labels || second.starts_with('<') || second.starts_with('#') {
+        problems
+            .push("Put one line that states the PR's purpose under `### PR summary`.".to_owned());
     }
 }
 
@@ -511,7 +593,18 @@ fn check_merge_risk(
             part.summary
         ));
     }
-    let assessed = (risk.start..=risk.end).any(|i| commit_matches(&ASSESSED, draft.line(i), head));
+    for (part, (name, tag)) in parts.iter().zip(DIMENSIONS.iter().zip(DIMENSION_TAGS)) {
+        if !part.summary.contains(&format!("<code>{tag}")) {
+            problems.push(format!(
+                "`{name}` needs its tag after the level, such as <code>{tag} …</code>."
+            ));
+        }
+        if !part.has_bullet(draft) {
+            problems.push(format!("`{name}` needs bullets with its evidence."));
+        }
+    }
+    let footer = risk.inner(draft).last().map_or("", |(_, t)| t);
+    let assessed = commit_matches(&ASSESSED, footer, head);
     if !assessed {
         problems.push(format!(
             "End Merge Risk with `<sub>Assessed commit [{}](…/commit/{head})</sub>`.",
@@ -540,8 +633,9 @@ fn check_review(draft: &Draft, head: &str, problems: &mut Vec<String>) {
     }
     check_score(draft, problems);
     check_diagram(draft, problems);
-    let last = draft.content().last().map_or("", |(_, t)| t);
-    if !commit_matches(&REVIEWED, last, head) {
+    let last = draft.content().last();
+    let prose = last.is_some_and(|(i, _)| draft.lines.get(i).is_some_and(|l| l.prose));
+    if !prose || !commit_matches(&REVIEWED, last.map_or("", |(_, t)| t), head) {
         problems.push(format!(
             "End with `<sub>Reviewed commit [{}](…/commit/{head}) …</sub>`.",
             short(head)
@@ -638,11 +732,28 @@ fn check_finding(draft: &Draft, index: usize, finding: &Section, problems: &mut 
     let block: Vec<&str> = (prompt.start..=prompt.end)
         .filter(|i| draft.fence(*i) == Some("text"))
         .map(|i| draft.line(i).trim())
+        .filter(|t| !t.is_empty() && !t.starts_with("```") && !t.starts_with("~~~"))
         .collect();
-    for part in FIX_PROMPT_PARTS.iter().filter(|p| !block.contains(p)) {
-        problems.push(format!(
-            "line {no}: the Fix prompt's `text` block needs a `{part}` line."
-        ));
+    for part in FIX_PROMPT_PARTS {
+        let Some(at) = block.iter().position(|t| *t == part) else {
+            problems.push(format!(
+                "line {no}: the Fix prompt's `text` block needs a `{part}` line."
+            ));
+            continue;
+        };
+        let body: Vec<&str> = block
+            .iter()
+            .skip(at + 1)
+            .take_while(|t| !FIX_PROMPT_PARTS.contains(t))
+            .copied()
+            .collect();
+        let empty =
+            body.is_empty() || (part == "Focus lines" && !body.iter().any(|t| t.starts_with("- ")));
+        if empty {
+            problems.push(format!(
+                "line {no}: the Fix prompt's `{part}` part is empty."
+            ));
+        }
     }
 }
 

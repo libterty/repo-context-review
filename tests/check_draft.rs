@@ -361,3 +361,152 @@ fn cli_usage_errors_exit_2() {
         .expect("run");
     assert_eq!(out.status.code(), Some(2));
 }
+
+// Review findings on the first version of the check.
+
+#[test]
+fn commit_links_must_point_at_github() {
+    let text = summary().replace(
+        &format!("https://github.com/example-org/shop/commit/{HEAD}"),
+        &format!("https://evil.example/x/commit/{HEAD}"),
+    );
+    assert_one(&text, DraftKind::Summary, "Assessed commit");
+    let text = review().replace(
+        &format!("https://github.com/example-org/shop/commit/{HEAD}"),
+        &format!("https://evil.example/x/commit/{HEAD}"),
+    );
+    assert_one(&text, DraftKind::Review, "Reviewed commit");
+}
+
+#[test]
+fn score_range_and_fix_prompt_fence_are_checked() {
+    let text = replace_once(
+        &review(),
+        "**Confidence Score: 2/5**",
+        "**Confidence Score: 6/5**",
+    );
+    assert_one(&text, DraftKind::Review, "Confidence Score");
+    let text = replace_once(&review(), "```text\nIssue", "Issue");
+    assert_one(&text, DraftKind::Review, "`Issue`");
+}
+
+#[test]
+fn summary_sections_need_content() {
+    let text = replace_once(
+        &summary(),
+        "- `payable_cents()` divides the sum of the order lines by 100 and rounds to two places, so `[125, 75]` returns `2.0` instead of `200`.\n- The function keeps its name. Its caller in checkout is unchanged and still sends the result to the gateway as `amount_cents`.\n- No tests change.\n",
+        "",
+    );
+    assert_one(&text, DraftKind::Summary, "Description");
+    let text = replace_once(&summary(), " <code>💥 1 caller</code>", "");
+    assert_one(&text, DraftKind::Summary, "💥");
+    let start = summary()
+        .find("<details>\n<summary>✨ Enhancement (1)")
+        .expect("group");
+    let end = summary().rfind("</details>\n\n</details>").expect("end");
+    let text = format!(
+        "{}{}",
+        &summary()[..start],
+        &summary()[end + "</details>\n\n".len()..]
+    );
+    assert_one(&text, DraftKind::Summary, "Files changed");
+}
+
+#[test]
+fn fix_prompt_parts_need_text() {
+    let text = replace_once(
+        &review(),
+        "Recommended fix\nMake payable_cents() return the integer sum in cents again. If a value in units is needed,\nadd a separate function and keep checkout on cents. Add a test at the gateway call that\namount_cents is 200 and an int for [125, 75].\n",
+        "Recommended fix\n",
+    );
+    assert_one(&text, DraftKind::Review, "Recommended fix");
+    let text = replace_once(&review(), "- billing.py[7]\n- checkout.py[41]\n", "");
+    assert_one(&text, DraftKind::Review, "Focus lines");
+}
+
+#[test]
+fn only_the_diagram_opens_by_default() {
+    let text = replace_once(
+        &summary(),
+        "<details>\n<summary>Description",
+        "<details open>\n<summary>Description",
+    );
+    assert_one(&text, DraftKind::Summary, "collapsed");
+    let text = replace_once(
+        &review(),
+        "<details>\n<summary>Fix prompt",
+        "<details open>\n<summary>Fix prompt",
+    );
+    assert_one(&text, DraftKind::Review, "collapsed");
+}
+
+#[test]
+fn an_unclosed_fence_fails() {
+    let text = replace_once(
+        &review(),
+        "Changed lines link",
+        "```text\nChanged lines link",
+    );
+    assert_one(&text, DraftKind::Review, "never closed");
+}
+
+#[test]
+fn indented_backticks_are_not_a_fence() {
+    let text = replace_once(
+        &summary(),
+        "- No tests change.\n",
+        "- No tests change.\n\n    ```\n<img src=x>\n    ```\n",
+    );
+    assert_one(&text, DraftKind::Summary, "<img>");
+}
+
+#[test]
+fn summary_needs_its_purpose_line() {
+    let text = replace_once(
+        &summary(),
+        "Return the amount from `payable_cents()` in currency units instead of cents.\n\n",
+        "",
+    );
+    assert_one(&text, DraftKind::Summary, "purpose");
+}
+
+#[test]
+fn code_fences_and_links_may_name_report_words() {
+    let text = replace_once(
+        &summary(),
+        "No tests change.",
+        "No tests change in `project_context.rs`.",
+    );
+    assert_eq!(problems(&text, DraftKind::Summary), Vec::<String>::new());
+    let text = replace_once(
+        &review(),
+        "API[\"POST /checkout\"]",
+        "P1[\"POST /checkout\"]",
+    );
+    assert_eq!(problems(&text, DraftKind::Review), Vec::<String>::new());
+}
+
+#[test]
+fn the_assessed_commit_closes_merge_risk() {
+    let footer = format!(
+        "<sub>Assessed commit [3f1c9a7](https://github.com/example-org/shop/commit/{HEAD})</sub>\n\n"
+    );
+    let text = replace_once(&summary(), &footer, "");
+    let text = replace_once(
+        &text,
+        "<details>\n<summary>Blast radius",
+        &format!("{footer}<details>\n<summary>Blast radius"),
+    );
+    assert_one(&text, DraftKind::Summary, "Assessed commit");
+}
+
+#[test]
+fn cli_rejects_limit() {
+    for limit in ["5", "24"] {
+        let (code, _, _) = cli(
+            &["--kind", "summary", "--head", HEAD, "--limit", limit],
+            &summary(),
+        );
+        assert_eq!(code, Some(2), "--limit {limit}");
+    }
+}

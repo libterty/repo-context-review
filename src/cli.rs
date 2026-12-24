@@ -65,14 +65,13 @@ pub struct Cli {
     /// Directory to list first.
     #[arg(long, default_value = "")]
     focus: String,
-    /// Items per list.
+    /// Items per list (default 24).
     #[arg(
         long,
-        default_value_t = 24,
         value_name = "1..200",
         value_parser = clap::value_parser!(u16).range(1..=200)
     )]
-    limit: u16,
+    limit: Option<u16>,
     /// Inspection plan for map, trace and review (default basic).
     #[arg(long, value_enum, value_name = "PLAN")]
     plan: Option<Plan>,
@@ -207,7 +206,8 @@ impl Cli {
                 || !self.ticket.is_empty()
                 || self.plan.is_some()
                 || profile.is_some()
-                || self.ascii;
+                || self.ascii
+                || self.limit.is_some();
             return check_draft(others, self.kind, head, name);
         }
         let maintenance = matches!(
@@ -294,7 +294,7 @@ impl Cli {
             head,
             tickets,
             focus: self.focus,
-            limit: usize::from(self.limit),
+            limit: usize::from(self.limit.unwrap_or(24)),
             plan: self.plan.unwrap_or_default(),
             terms: name.into_iter().chain(self.term).collect(),
             profile,

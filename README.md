@@ -173,30 +173,45 @@ repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9
 repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
 ```
 
-The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It blocks `gh pr comment`, `gh pr review` and `gh api` calls that send a body to a PR's comments or reviews, unless the same command runs `check-draft` first and joins it with `&&`. Reads and a submit that sends only `event` are not blocked. It needs `jq`. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
+The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It blocks a command that sends a PR comment or review body (`gh pr comment`, `gh pr review` with a body, and `gh api` calls that send a body to a PR's comments or reviews, including the GraphQL review mutations), unless the same command first runs `repo-context-review check-draft` on a file and, joined by `&&`, posts that same file. Reads, `gh pr review --approve` without a body, and a submit that sends only `event` are not blocked. It needs `jq`. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
 
 ```bash
 #!/usr/bin/env bash
-# Claude Code PreToolUse hook (matcher: Bash). Blocks a command that posts a PR comment or a
-# review body unless the same command runs `repo-context-review check-draft` first, joined by &&.
+# Claude Code PreToolUse hook (matcher: Bash). Blocks a command that sends a PR comment or
+# review body unless the same command first runs `repo-context-review check-draft` on a file
+# and, joined by &&, posts that same file.
 set -euo pipefail
 command -v jq >/dev/null || exit 0
 cmd=$(jq -r '.tool_input.command // ""')
+body='(--body|-b |--body-file|body=|body:|--input)'
 posts=false
-case "$cmd" in
-  *"gh pr comment"*|*"gh pr review"*) posts=true ;;
-  *"gh api"*/issues/*/comments*|*"gh api"*/pulls/*/reviews*)
-    # A read has no body; reading threads and submitting with only an event stay allowed.
-    case "$cmd" in
-      */events*) ;;
-      *" -f "*|*" -F "*|*"--field"*|*"--raw-field"*|*"--input"*) posts=true ;;
-    esac ;;
-esac
+if [[ $cmd == *"gh pr comment"* ]]; then
+  posts=true
+elif [[ $cmd == *"gh pr review"* ]] && [[ $cmd =~ $body ]]; then
+  posts=true
+elif [[ $cmd == *"gh api"* ]]; then
+  if [[ $cmd =~ (updatePullRequestReview|addPullRequestReview|addComment)[^A-Za-z] ]]; then
+    posts=true
+  elif [[ $cmd =~ /issues/[0-9]+/comments|/pulls/[0-9]+/reviews ]]; then
+    if [[ $cmd == */events* ]]; then
+      # Submitting with only an event is allowed; a body sent with it is not.
+      [[ $cmd =~ $body ]] && posts=true
+    elif [[ $cmd =~ (" -f "|" -F "|--field|--raw-field|--input|-X\ P|--method\ P) ]]; then
+      posts=true
+    fi
+  fi
+fi
 $posts || exit 0
-case "$cmd" in
-  *"check-draft"*"&&"*"gh "*) exit 0 ;;
-esac
-echo "Posting a PR comment or review body needs a passing check first, in the same command:" >&2
+check=${cmd%%&&*}
+rest=${cmd#*&&}
+if [[ $check =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]] && [[ $rest != "$cmd" ]]; then
+  file=${check%"${check##*[![:space:]]}"}
+  file=${file##*[[:space:]]}
+  if [[ -n $file && $rest == *"$file"* ]]; then
+    exit 0
+  fi
+fi
+echo "Sending a PR comment or review body needs a passing check of that file first, in the same command:" >&2
 echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
 exit 2
 ```
@@ -214,7 +229,7 @@ Then register it in `~/.claude/settings.json`:
 }
 ```
 
-The hook is a guard rail for one machine, not a security control: a command can still get past it. `check-draft` and the skill's rule are what every install gets.
+The hook is a guard rail for one machine, not a security control. It reads the command as text, so it catches the usual mistake of posting without a check, but it does not prove that the posted text is the checked file. `check-draft` and the skill's rule are what every install gets.
 
 ### More examples
 
