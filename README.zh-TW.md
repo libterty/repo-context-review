@@ -215,7 +215,7 @@ repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9
 repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
 ```
 
-Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。它看 `gh` 指令送出的本文開頭來決定，不管是哪個指令送的（`gh pr comment`、`gh issue comment`、`gh pr review`，或帶 `-F body=@FILE`、`--input FILE`、GraphQL `body:` 的 `gh api`）。本文第一個非空白行以 `### PR summary` 或 `### Code review` 開頭時，除非同一串 `&&` 指令裡，前面的步驟已經對同一個檔案跑過 `repo-context-review check-draft`，否則會被擋下。`&&` 後面換行，或行尾用反斜線接到下一行，都還算同一串；`summary.md` 和 `./summary.md` 算同一個檔案。hook 只讀 `gh` 指令本身的參數，同一個 pipeline 裡的 `grep -F`、`awk -F` 不算。`repo-context-review check-draft` 要單獨作為 `&&` 前面的那一步才算檢查過；如果後面接了 pipe，檢查失敗也擋不住發出。用 `"$(cat FILE)"` 或 `"$(< FILE)"` 讀進來的本文，算是從 FILE 送出。相對路徑會從開頭的 `cd DIR &&` 切換後的目錄讀。hook 讀不到的本文檔案，例如放在變數裡的路徑、同一個指令才寫出來的檔案，或 hook 追不到的 `cd` 之後的相對路徑，除非同一串指令檢查過，否則也會被擋下；請在 repo 根目錄執行 `gh`，並用 hook 讀得到的路徑。這種本文如果直接寫在指令裡（`--body`、`-b`、`-f body=…` 或 heredoc），或放在 JSON `--input` 檔案的 `body` 裡，會被擋下並提示改用 Markdown 檔案、以 `-F body=@FILE` 送出，因為 `check-draft` 只讀 Markdown。要帶 inline comment 的 review，提示會說明怎麼用 `-f 'comments[][path]=…'` 欄位送出，或用 `jq --rawfile` 從檢查過的檔案組出 JSON。其他欄位（例如 GraphQL 的 `query`）不算本文。其他本文都會放行：回覆、issue comment、inline review comment，以及只帶 `event` 的送出。需要 bash 和 `jq`；沒有 `jq` 時一律放行。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
+Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。它看 `gh` 指令送出的本文開頭來決定，不管是哪個指令送的（`gh pr comment`、`gh issue comment`、`gh pr review`，或帶 `-F body=@FILE`、`--input FILE`、GraphQL `body:` 的 `gh api`）。本文第一個非空白行以 `### PR summary` 或 `### Code review` 開頭時，除非同一串 `&&` 指令裡，前面的步驟已經對同一個檔案跑過 `repo-context-review check-draft`，否則會被擋下。`&&` 後面換行，或行尾用反斜線接到下一行，都還算同一串；`summary.md` 和 `./summary.md` 算同一個檔案。hook 只讀 `gh` 指令本身的參數，同一個 pipeline 裡的 `grep -F`、`awk -F` 不算；`gh` 不是第一個字時，例如 `id=$(gh api …)`、`timeout 60 gh …` 或 `if gh …; then`，會讀整個指令。`repo-context-review check-draft` 要單獨作為 `&&` 前面的那一步才算檢查過；如果後面接了 pipe，檢查失敗也擋不住發出。接在 `;`、`||`、`&` 或換行後面的發出，不算前面檢查過；但發出後面接的備援指令沒關係，例如 `check-draft … FILE && gh … FILE || echo failed`。用 `"$(cat FILE)"`、`"$(cat < FILE)"` 或 `"$(< FILE)"` 讀進來的本文，算是從 FILE 送出。相對路徑會從開頭的 `cd DIR &&` 切換後的目錄讀。hook 讀不到的本文檔案，例如放在變數裡的路徑、同一個指令才寫出來的檔案，或 hook 追不到的 `cd` 之後的相對路徑，除非同一串指令檢查過，否則也會被擋下；請在 repo 根目錄執行 `gh`，並用 hook 讀得到的路徑。這種本文如果直接寫在指令裡（`--body`、`-b`、`-f body=…` 或 heredoc），或放在 JSON `--input` 檔案的 `body` 裡，會被擋下並提示改用 Markdown 檔案、以 `-F body=@FILE` 送出，因為 `check-draft` 只讀 Markdown。要帶 inline comment 的 review，提示會說明怎麼用 `-f 'comments[][path]=…'` 欄位送出，或用 `jq --rawfile` 從檢查過的檔案組出 JSON。其他欄位（例如 GraphQL 的 `query`）不算本文。沒有 heredoc、從 stdin 傳給 `--body-file -` 的本文（例如 `printf … | gh pr comment 1 --body-file -`）hook 讀不到，會直接放行。其他本文都會放行：回覆、issue comment、inline review comment，以及只帶 `event` 的送出。需要 bash 和 `jq`；沒有 `jq` 時一律放行。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
 
 ```bash
 #!/usr/bin/env bash
@@ -228,7 +228,8 @@ command -v jq >/dev/null || exit 0
 input=$(cat)
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
 dir=$(jq -r '.cwd // ""' <<<"$input")
-[[ $cmd =~ (^|[^[:alnum:]_.-])gh[[:space:]] ]] || exit 0
+gh_re='(^|[^[:alnum:]_.-])gh[[:space:]]'
+[[ $cmd =~ $gh_re ]] || exit 0
 nl=$'\n'
 # Where relative paths start, or `?N` after a cd the hook cannot follow.
 base=$PWD
@@ -238,28 +239,24 @@ fi
 lost=0
 # A backslash before a new line joins the two lines.
 cmd=${cmd//"\\$nl"/ }
-sep_re="(;|\|\||$nl)"
 cd_re="(^|[;|&({$nl])[[:space:]]*(cd|pushd|popd)([[:space:]]|\$)"
 
-# Splits $1 into $pieces at each character of $2 outside quotes. $bare is $1 with each quoted
-# or backslash-escaped part turned into _. An unclosed quote counts as a plain character.
+# Splits $1 into $pieces at each | ; & and new line outside quotes; $seps[i] is the character
+# between $pieces[i] and $pieces[i+1]. The & of a redirection such as 2>&1 or &> does not split.
+# An unclosed quote counts as a plain character.
 split() {
   local t=$1 tok cur=
-  local re="^([^\"'\\\\$2]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\")"
+  local re="^([^\"'\\\\<>|;&$nl]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\"|[<>]&|&>)"
   pieces=()
-  bare=
+  seps=()
   while [[ -n $t ]]; do
     if [[ $t =~ $re ]]; then
       tok=${BASH_REMATCH[0]}
-      case $tok in
-        [\"\'\\]*) bare+=_ ;;
-        *) bare+=$tok ;;
-      esac
     else
       tok=${t:0:1}
-      bare+=$tok
-      if [[ $2 == *"$tok"* ]]; then
+      if [[ "|;&$nl" == *"$tok"* ]]; then
         pieces+=("$cur")
+        seps+=("$tok")
         cur=
         t=${t:1}
         continue
@@ -288,15 +285,21 @@ gh_args() {
   done
 }
 
-# Counts FILE as checked when $1 is `repo-context-review check-draft ... FILE` itself, not piped
-# or sent to the background, so that its exit status decides whether the chain goes on.
+# Whether $pieces[$1] starts a new command whose run does not depend on what came before it in
+# the step: it follows ; & || or a new line, not a pipe.
+starts_anew() {
+  local i=$1
+  ((i > 0)) || return 1
+  [[ ${seps[i - 1]} != '|' || -z ${pieces[i - 1]//[[:space:]]/} ]]
+}
+
+# Counts FILE as checked when $1 is `repo-context-review check-draft ... FILE` itself, so that
+# its exit status decides whether the chain goes on.
 credit() {
   read_word "${1#"${1%%[![:space:]]*}"}"
   [[ $word == repo-context-review || $word == */repo-context-review ]] || return 0
   read_word "${after#"${after%%[![:space:]]*}"}"
   [[ $word == check-draft ]] || return 0
-  split "$after" '|&'
-  ((${#pieces[@]} == 1)) || return 0
   last_word "$after"
   [[ -z $last ]] || checked+=$(norm "$last")$nl
 }
@@ -304,29 +307,60 @@ credit() {
 heading() { [[ $1 == '### PR summary'* || $1 == '### Code review'* ]]; }
 
 # $cmd with each heredoc's text left out, so quotes and separators in it are not read as shell.
-# Only a first line that starts with a heading stays, for the inline check.
+# Only a first line that starts with a heading stays, for the inline check. A << inside quotes
+# is text, except inside "$( )". A heredoc whose closing line never comes hides nothing.
 code_of() {
-  local line delim='' first=false re="(^|[^<])<<-?[[:space:]]*[\"']?([[:alnum:]_]+)"
+  local t=$cmd tok d
+  local re="^([^\"'\\\\<)$nl]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\"|<<-?[[:blank:]]*[^[:space:];&|<>()]*)"
+  local -a delims=()
+  code=$cmd
+  [[ $cmd == *'<<'* ]] || return 0
   code=
-  while IFS= read -r line; do
-    if [[ -n $delim ]]; then
-      if [[ ${line#"${line%%[!$'\t']*}"} == "$delim" ]]; then
-        delim=
-        code+=$line$nl
-      elif $first && [[ -n ${line//[[:space:]]/} ]]; then
-        first=false
-        line=${line#"${line%%[![:space:]]*}"}
-        if heading "$line"; then code+=${line%%[\"\'\\]*}$nl; fi
+  while [[ -n $t ]]; do
+    case $t in
+      \"\$\(* | \)\"*) tok=${t:0:2} ;;
+      *) if [[ $t =~ $re ]]; then tok=${BASH_REMATCH[0]}; else tok=${t:0:1}; fi ;;
+    esac
+    t=${t:${#tok}}
+    code+=$tok
+    if [[ $tok == '<<'* ]]; then
+      # <<-WORD is kept as -WORD; quotes in WORD only stop expansion.
+      d=${tok#<<}
+      d=${d//[[:blank:]\"\'\\]/}
+      [[ -z ${d#-} ]] || delims+=("$d")
+    elif [[ $tok == "$nl" ]]; then
+      if ((${#delims[@]})); then
+        for d in "${delims[@]}"; do skip_heredoc "$d" || break; done
+        delims=()
       fi
-      continue
+      if [[ $t != *'<<'* ]]; then
+        code+=$t
+        return 0
+      fi
     fi
-    code+=$line$nl
-    if [[ $line =~ $re ]]; then
-      delim=${BASH_REMATCH[2]}
-      first=true
+  done
+}
+
+# Moves $t past the heredoc text that closes with the line $1 (-WORD: tab-indented WORD),
+# keeping in $code only a heading on its first non-blank line and the closing line.
+skip_heredoc() {
+  local d=${1#-} n=0 first=true line pad
+  while IFS= read -r line; do
+    n=$((n + ${#line} + 1))
+    [[ $1 != -* ]] || line=${line#"${line%%[!$'\t']*}"}
+    if [[ $line == "$d" ]]; then
+      code+=$d$nl
+      t=${t:n}
+      return 0
     fi
-  done <<<"$cmd"
-  code=${code%"$nl"}
+    pad=${line%%[![:space:]]*}
+    if $first && ((${#pad} < ${#line})); then
+      first=false
+      line=${line:${#pad}}
+      if heading "$line"; then code+=${line%%[\"\'\\]*}$nl; fi
+    fi
+  done <<<"$t"
+  return 1
 }
 
 # Drops what comes before inline body text: quotes, $(, blank lines and a `cat <<EOF` line.
@@ -419,8 +453,8 @@ follow_cd() {
   fi
 }
 
-# Reads the FILE of an inline body `"$(cat FILE)"`, `"$(cat -- FILE )"` or `"$(< FILE)"` into
-# $word.
+# Reads the FILE of an inline body `"$(cat FILE)"`, `"$(cat -- FILE )"`, `"$(cat < FILE)"` or
+# `"$(< FILE)"` into $word.
 subst_file() {
   local t=${1#\"} c=false
   case $t in
@@ -429,6 +463,10 @@ subst_file() {
     *) return 1 ;;
   esac
   t=${t#"${t%%[![:space:]]*}"}
+  if $c && [[ $t == '<'[!\<]* ]]; then
+    t=${t#\<}
+    t=${t#"${t%%[![:space:]]*}"}
+  fi
   [[ $t != '<'* ]] || return 1
   read_word "$t"
   if $c && [[ $word == -- ]]; then read_word "${after#"${after%%[![:space:]]*}"}"; fi
@@ -467,17 +505,18 @@ file_heading() {
 # Looks at every body the arguments $1 of one gh command send. $2 is true for `gh pr` and
 # `gh issue`, where a bare `-F FILE` is the body file; for gh api, -F always has name=value.
 scan() {
-  local s=$1 flag file value path b
+  local s=$1 flag file value path b byfile
   local re='(^|[[:space:]{,(])((--body-file|--input|--body|-b|-F|-f|--field|--raw-field)([[:space:]]*=|[[:space:]]+|$)|body:)'
   while [[ $s =~ $re ]]; do
     flag=${BASH_REMATCH[3]:-body:}
     s=${s#*"${BASH_REMATCH[0]}"}
     read_word "$s"
     file=
+    byfile=true
     value=$s
     case $flag in
       --body-file | --input) file=$word ;;
-      --body | -b | body:) ;;
+      --body | -b | body:) byfile=false ;;
       *)
         if [[ $word != *=* ]]; then
           [[ $flag == -F && $2 == true ]] || continue
@@ -487,17 +526,23 @@ scan() {
         elif [[ ${word#*=} == @* && ($flag == -F || $flag == --field) ]]; then
           file=${word#*=@}
         else
+          byfile=false
           value=${s#*=}
         fi
         ;;
     esac
-    if [[ -z $file ]]; then
+    if ! $byfile; then
       if subst_file "$value"; then
         file=$word
       else
         if heading "$(lead "$value")"; then inline=true; fi
         continue
       fi
+    fi
+    if [[ -z $file ]]; then
+      # No file name in the command, as with xargs.
+      unreadable+=("the file after $flag")
+      continue
     fi
     if [[ $file == - ]]; then
       # The body comes from stdin: only a heredoc in the command can be read.
@@ -534,22 +579,27 @@ while :; do
   seg=${rest%%&&*}
   # A new line right after && still belongs to the chain.
   seg=${seg#"${seg%%[![:space:]]*}"}
-  # After ; || or a new line outside quotes, the post no longer depends on an earlier check.
-  split "$seg" ";$nl"
-  if [[ $bare =~ $sep_re ]]; then checked=$nl; fi
-  # The check counts only as the last command before &&.
-  check=${pieces[${#pieces[@]} - 1]}
   follow_cd "$seg"
-  # Only gh's own words are read, not those of a grep or awk in the same pipeline.
-  split "$seg" "|;&$nl"
-  for el in "${pieces[@]}"; do
+  split "$seg"
+  n=${#pieces[@]}
+  for ((i = 0; i < n; i++)); do
+    # After ; & || or a new line outside quotes, a post no longer depends on an earlier check.
+    if starts_anew "$i"; then checked=$nl; fi
+    el=${pieces[i]}
+    # Only gh's own words are read, not those of a grep or awk in the same pipeline. A part
+    # with gh further in, as in $(gh ...), timeout 60 gh or if gh, is read whole.
     if gh_args "$el"; then
       issue=false
       if [[ $args =~ ^[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
       scan "$args" "$issue"
+    elif [[ $el =~ $gh_re ]]; then
+      issue=false
+      if [[ $el =~ ${gh_re}[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
+      scan "$el" "$issue"
     fi
   done
-  credit "$check"
+  # The check counts only as the whole command right before &&, not after a pipe or ||.
+  if ((n == 1)) || [[ ${seps[n - 2]} != '|' ]]; then credit "${pieces[n - 1]}"; fi
   [[ $rest == *'&&'* ]] || break
   rest=${rest#*&&}
 done

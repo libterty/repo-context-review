@@ -284,6 +284,78 @@ mod run {
             0,
             "repo-context-review check-draft --kind summary --head abc summary.md && gh pr comment 1 --body \"$(cat -- summary.md )\"",
         ),
+        // A gh that is not the first word of its part, such as one inside $( ) or after timeout,
+        // if or xargs, is read with the whole part.
+        (
+            2,
+            "id=$(gh api repos/o/r/issues/1/comments -F body=@summary.md --jq .id)",
+        ),
+        (
+            2,
+            "id=`gh api repos/o/r/issues/1/comments -F body=@summary.md --jq .id`",
+        ),
+        (2, "timeout 60 gh pr comment 1 --body-file summary.md"),
+        (
+            2,
+            "if gh pr comment 1 --body-file summary.md; then echo ok; fi",
+        ),
+        (2, "printf summary.md | xargs gh pr comment 1 --body-file"),
+        (
+            0,
+            "id=$(gh api repos/o/r/issues/1/comments -F body=@reply.md --jq .id)",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && id=$(gh api repos/o/r/issues/1/comments -F body=@summary.md --jq .id)",
+        ),
+        // A redirection such as 2>&1 does not cut the gh command in two.
+        (2, "gh pr comment 1 2>&1 --body-file summary.md"),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file summary.md 2>&1",
+        ),
+        // Only << outside quotes starts a heredoc, its delimiter is the whole word, and a heredoc
+        // that never closes hides nothing.
+        (
+            2,
+            "gh pr comment 1 --body \"use <<EOF here\nok\" && gh issue comment 1 --body-file summary.md",
+        ),
+        (
+            2,
+            "cat > n.md <<'END-DRAFT'\nx\nEND-DRAFT\ngh issue comment 1 --body-file summary.md",
+        ),
+        (
+            2,
+            "cat > n.md <<EOF\nx\ngh issue comment 1 --body-file summary.md",
+        ),
+        (
+            0,
+            "cat > n.md <<-'END-DRAFT'\n\tit's && gh pr comment 1 -F x\n\tEND-DRAFT\nrepo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file summary.md",
+        ),
+        (
+            0,
+            "gh pr comment 1 --body \"$(cat <<'EOF'\nRun gh pr comment 1 -F x; it's fine\nEOF\n)\"",
+        ),
+        // A post after & runs whether or not the check passed; one before || still needs it.
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file summary.md & gh issue comment 1 --body-file summary.md",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file summary.md || echo failed",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc summary.md && echo ok || gh issue comment 1 --body-file summary.md",
+        ),
+        // $(cat < FILE) is that file too.
+        (2, "gh pr comment 1 --body \"$(cat < summary.md)\""),
+        (2, "gh pr comment 1 --body \"$(cat <summary.md)\""),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh pr comment 1 --body \"$(cat < summary.md)\"",
+        ),
     ];
 
     fn has_jq() -> bool {
