@@ -127,6 +127,25 @@ pub fn revert_log_args(old: &str, paths: &[RepoPath]) -> Vec<OsString> {
         .collect()
 }
 
+/// `git grep` for the fixed string `text` in the tree of `commit`: quiet, without text
+/// conversion or submodules. `-e` keeps a text like `--x` a pattern.
+pub fn grep_args(commit: &str, text: &str) -> Vec<OsString> {
+    [
+        "grep",
+        "-q",
+        "-F",
+        "--no-textconv",
+        "--no-recurse-submodules",
+        "-e",
+        text,
+        "--end-of-options",
+        commit,
+        "--",
+    ]
+    .map(OsString::from)
+    .to_vec()
+}
+
 /// A pathspec that matches exactly this path: no glob, no magic.
 pub fn literal_pathspec(path: &[u8]) -> OsString {
     let mut spec = b":(literal)".to_vec();
@@ -357,6 +376,25 @@ mod tests {
                 "abc",
                 "--",
                 ":(literal)-x :(glob)*",
+            ])
+        );
+    }
+
+    #[test]
+    fn grep_searches_one_fixed_string_in_one_commit() {
+        assert_eq!(
+            grep_args("0123abc", "--output=x"),
+            os(&[
+                "grep",
+                "-q",
+                "-F",
+                "--no-textconv",
+                "--no-recurse-submodules",
+                "-e",
+                "--output=x",
+                "--end-of-options",
+                "0123abc",
+                "--",
             ])
         );
     }

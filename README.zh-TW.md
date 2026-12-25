@@ -18,19 +18,19 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 1. 安裝 release，見[安裝](#安裝)。
 2. 在專案的 clone 裡，對 Claude Code 輸入 `/repo-context-review review <PR 網址>`，Codex 則用 `$repo-context-review review <PR 網址>`。
-3. 先看報告，再看兩份草稿。code review 會以 pending review 放在 PR 上，只有你看得到。說「送出」就會發出 PR summary 並送出 review；說「不要發」，兩份都只留在回覆裡。見[在既有專案裡使用](#在既有專案裡使用)。
+3. 看報告和兩份草稿。兩份都通過 `check-draft` 後，Agent 會在同一次執行裡發出 PR summary，並把 code review 送出成 comment，最後用一行狀態附上兩個連結。要求時加上「不要發」，兩份都只留在回覆裡。見[在既有專案裡使用](#在既有專案裡使用)。
 
 ## 為什麼用這個 repo
 
 - **在本機執行，預設唯讀。** binary 在你的電腦上執行，從不連網，也沒有上傳或索引服務。Agent 只讀需要的程式碼，並只送給它設定的模型。[限制與資料處理](#限制與資料處理)、[SKILL.md](SKILL.md)
 - **追的是變更的影響，不只是 diff。** 呼叫端最多追兩層，專案規則檔從 merge base 讀、不讀 PR head 的版本，加上 `--plan advanced` 還會列出同一批路徑以前的 revert。[限制與資料處理](#限制與資料處理)、[辨識模組與資安控制措施](SKILL.md#辨識模組與資安控制措施)、[參數](#參數)
 - **草稿發出前先檢查。** PR summary 或 code review 不符合發文格式時，`check-draft` 會擋下。[發出前檢查草稿](#發出前檢查草稿)
-- **你說送出之前，什麼都不公開。** code review 以 pending review 留在 PR 上，PR summary 留在回覆裡。[用 pending review 發出](references/writing.md#用-pending-review-發出)
+- **一次執行就發出兩份，你說不要發就都不發。** PR summary 和 code review 在同一次執行裡發到 PR 上。Agent 遇到網路錯誤會重試，同一份不會發兩次，發完會讀回來確認；有一步失敗時，會說缺的是哪一份。說「不要發」，兩份都只留在回覆裡。[發出 summary 和 review](references/writing.md#發出-summary-和-review)
 
 ## 會拿到什麼
 
 - **PR summary**，一則 PR comment：這次變更做了什麼、變更種類和審查時間、從 Blast radius、Behavioral complexity、Potential damage 三個面向評估的 Merge Risk（附證據連結），以及依種類分組的變更檔案。
-- **Code review**，一份 pending review：各嚴重度的 finding 數量；每個 finding 附 file:line、會出什麼問題，和可以貼給自己 coding agent 的 `Fix prompt`；每個 finding 一則短 inline comment；Confidence Score 和理由；以及畫出已查證路徑的 Mermaid 圖。
+- **Code review**，一份以 comment 送出的 review：各嚴重度的 finding 數量；每個 finding 附 file:line、會出什麼問題，和可以貼給自己 coding agent 的 `Fix prompt`；每個 finding 一則短 inline comment；Confidence Score 和理由；以及畫出已查證路徑的 Mermaid 圖。
 - **報告**，留在回覆裡：證據、`P0`/`P1`/`P2` 標籤，以及還沒查證的地方。
 
 PR #183 只搬移程式碼，所以它的 [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627) 沒有 finding、分數 4/5，[PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) 的 Merge Risk 三個面向都是 Low。各區塊的寫法見[寫作指引](references/writing.md#發到-pr-上的內容)。
@@ -88,7 +88,7 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 請將 origin/main 換成實際的合併目標。想看本機修改時，可以用 `review --staged` 或 `review --worktree`。
 
-審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附兩份草稿，沒有問題也一樣：一則 PR summary comment，以及一份 code review，每個問題各寫成一則短 inline comment，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。審查 GitHub 上的 PR 時，Agent 預設把 code review 加到 PR 上成為 pending review。pending review 是只有你看得到的草稿，你叫 Agent 送出之前，其他人都看不到；送出時 Agent 會先發 PR summary，再送出 review。不想發到 PR 上，就跟 Agent 說「不要發」，內容只會留在回覆裡。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
+審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附兩份草稿，沒有問題也一樣：一則 PR summary comment，以及一份 code review，每個問題各寫成一則短 inline comment，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。審查 GitHub 上的 PR 時，Agent 預設在同一次執行裡把兩份都發出：兩份都通過 `check-draft` 後，先把 PR summary 發成 comment，再把 code review 送出成 `event` 為 `COMMENT` 的 review，不用等你說送出。`gh` 暫時失敗時會重試，審查的 commit 已經有的內容不會再發，發完兩份都會讀回來確認，最後用一行狀態附上兩個連結。不想發到 PR 上，就跟 Agent 說「不要發」，內容只會留在回覆裡。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
 
 PR 的 head commit 不在你的 clone 裡時（審別人的 PR 通常是這樣），Agent 會先問你，同意才把它 fetch 到另一個 ref，再用固定的 SHA 執行 CLI。也可以先自己 fetch：
 
@@ -116,7 +116,7 @@ Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 sessi
 
 ## 審查流程
 
-![兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景，確認行為差異並試著推翻每個問題。交付：附證據列出問題，檢查草稿和圖，建立 pending review，你說送出才送出。](docs/assets/review-flow.zh-TW.svg)
+![兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景，確認行為差異並試著推翻每個問題。交付：附證據列出問題，檢查草稿和圖，接著在同一次執行裡發出 PR summary、送出 code review；你說不要發就不發。](docs/assets/review-flow.zh-TW.svg)
 
 ## 專案辨識與資安審查
 
@@ -184,7 +184,7 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--plan LEVEL` | `map`、`trace`、`review` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 時完全相同。`advanced` 會在 JSON 加上 `"plan": "advanced"`，`review` 另外加上從本機 `git log` 找出的 `prior_reverts_for_changed_paths`；之後的版本會再加入只用本機資料的檢查。 |
 | `--ticket URL` | `review` | 加入這次變更要符合的 ticket。每個網址各加一次，最多 10 個。只接受不含帳密的 `http`、`https` 網址。由 Agent 用瀏覽器讀取，CLI 不會去抓。 |
 | `--profile PATH` | `review` | 只讀這一份設定檔，列出其中涵蓋這次變更的規則；不再依 Git remote 比對設定檔的 `repository:` 行。路徑從目前目錄算起。 |
-| `--base REF` | `review` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。 |
+| `--base REF` | `review`、`check-draft` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。`check-draft` 要帶共同祖先的完整 SHA，名稱也會到那裡找。 |
 | `--head REF` | `map`、`trace`、`review --base`、`check-draft` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。`check-draft` 一定要帶審查的 commit 的完整 SHA。 |
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
@@ -208,11 +208,11 @@ printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
 
 ### 發出前檢查草稿
 
-`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。它只檢查格式，不檢查內容對不對，而且只讀這個檔案。
+`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。每份本文的最後一行必須是對應種類和這個 SHA 的隱藏標記，`<!-- repo-context-review summary sha=<SHA> -->` 或 `<!-- repo-context-review review sha=<SHA> -->`，沒有的話就不會通過。審查 PR 時也要帶 `--base`，值是 merge base 的完整 SHA（review JSON 的 `old`），變更刪掉的名稱也會到那裡找。它只檢查格式，不檢查內容對不對。另外，Fix prompt 以外用 backtick 包起來的名稱或路徑，如果在你執行它的 repository 裡審查的 commit 找不到，它會印出 warning，但不會因此不通過。
 
 ```bash
-repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md
-repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
+repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c summary.md
+repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c review.md
 ```
 
 Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。它看 `gh` 指令送出的本文開頭來決定，不管是哪個指令送的（`gh pr comment`、`gh issue comment`、`gh pr review`，或帶 `-F body=@FILE`、`--input FILE`、GraphQL `body:` 的 `gh api`）。本文第一個非空白行以 `### PR summary` 或 `### Code review` 開頭時，除非同一串 `&&` 指令裡，前面的步驟已經對同一個檔案跑過 `repo-context-review check-draft`，否則會被擋下。`&&` 後面換行，或行尾用反斜線接到下一行，都還算同一串；`summary.md` 和 `./summary.md` 算同一個檔案。hook 只讀 `gh` 指令本身的參數，同一個 pipeline 裡的 `grep -F`、`awk -F` 不算；`gh` 不是第一個字時，例如 `id=$(gh api …)`、`timeout 60 gh …` 或 `if gh …; then`，會讀整個指令。只出現在引號裡的 `gh`，例如 commit message 或 `grep` 的搜尋字串，算一般文字，不會讀；但在 `$( )`、反引號裡，或 `bash -c`、`eval` 要執行的字串裡，還是會讀。`repo-context-review check-draft` 要單獨作為 `&&` 前面的那一步才算檢查過；如果後面接了 pipe，檢查失敗也擋不住發出。接在 `;`、`||`、`&` 或換行後面的發出，不算前面檢查過；但發出後面接的備援指令沒關係，例如 `check-draft … FILE && gh … FILE || echo failed`。用 `"$(cat FILE)"`、`"$(cat < FILE)"` 或 `"$(< FILE)"` 讀進來的本文，算是從 FILE 送出。相對路徑會從開頭的 `cd DIR &&` 切換後的目錄讀。hook 讀不到的本文檔案，例如放在變數裡的路徑、同一個指令才寫出來的檔案，或 hook 追不到的 `cd` 之後的相對路徑，除非同一串指令檢查過，否則也會被擋下；請在 repo 根目錄執行 `gh`，並用 hook 讀得到的路徑。這種本文如果直接寫在指令裡（`--body`、`-b`、`-f body=…` 或 heredoc），或放在 JSON `--input` 檔案的 `body` 裡，會被擋下並提示改用 Markdown 檔案、以 `-F body=@FILE` 送出，因為 `check-draft` 只讀 Markdown。要帶 inline comment 的 review，提示會說明怎麼用 `-f 'comments[][path]=…'` 欄位送出，或用 `jq --rawfile` 從檢查過的檔案組出 JSON。其他欄位（例如 GraphQL 的 `query`）不算本文。沒有 heredoc、從 stdin 傳給 `--body-file -` 的本文（例如 `printf … | gh pr comment 1 --body-file -`）hook 讀不到，會直接放行。其他本文都會放行：回覆、issue comment、inline review comment，以及只帶 `event` 的送出。需要 bash 和 `jq`；沒有 `jq` 時一律放行。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
@@ -629,7 +629,7 @@ while :; do
   rest=${rest#*&&}
 done
 
-fix="repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE"
+fix="repo-context-review check-draft --kind summary|review --head <SHA> --base <SHA> FILE && gh ... FILE"
 if $inline; then
   echo "A PR summary or code review sent inline cannot be checked. Save it to a file and send it with:" >&2
   echo "$fix" >&2
@@ -637,9 +637,9 @@ if $inline; then
 fi
 if $json; then
   echo "A PR summary or code review inside a JSON request cannot be checked. Send the body from the checked Markdown file and inline comments as fields:" >&2
-  echo "repo-context-review check-draft --kind review --head <SHA> review.md && gh api repos/OWNER/REPO/pulls/N/reviews -F body=@review.md -f 'comments[][path]=PATH' -F 'comments[][line]=LINE' -f 'comments[][body]=TEXT'" >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && gh api repos/OWNER/REPO/pulls/N/reviews -F body=@review.md -f 'comments[][path]=PATH' -F 'comments[][line]=LINE' -f 'comments[][body]=TEXT'" >&2
   echo 'or build the JSON from the checked file:' >&2
-  echo "repo-context-review check-draft --kind review --head <SHA> review.md && jq -n --rawfile body review.md '{body: \$body, comments: [...]}' | gh api repos/OWNER/REPO/pulls/N/reviews --input -" >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && jq -n --rawfile body review.md '{body: \$body, comments: [...]}' | gh api repos/OWNER/REPO/pulls/N/reviews --input -" >&2
   exit 2
 fi
 if ((${#unchecked[@]})); then

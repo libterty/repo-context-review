@@ -85,7 +85,7 @@ impl Reading<'_> {
     }
 
     /// The first 60 changed files that are not skipped, under the focus first, then by path.
-    fn select<'c>(&self, changed: &'c [RepoPath]) -> Vec<&'c RepoPath> {
+    pub(super) fn select<'c>(&self, changed: &'c [RepoPath]) -> Vec<&'c RepoPath> {
         let mut selected: Vec<&RepoPath> = changed
             .iter()
             .filter(|path| !rules::is_skipped(path.as_bytes()))

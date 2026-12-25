@@ -18,19 +18,19 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 1. Install a release. See [Install](#install).
 2. In a clone of the project, ask Claude Code for `/repo-context-review review <PR URL>`, or Codex for `$repo-context-review review <PR URL>`.
-3. Read the report, then the two drafts. The code review goes on the PR as a pending review that only you can see. Say "submit" to post the PR summary and submit the review, or "don't post" to keep both in the reply. See [Try it](#try-it-in-an-existing-project).
+3. Read the report and the two drafts. In the same run, once `check-draft` passes on both, the agent posts the PR summary and submits the code review as a comment, then ends with a status line and both links. Add "don't post" to the request to keep both in the reply. See [Try it](#try-it-in-an-existing-project).
 
 ## Why this repo
 
 - **Local and read-only by default.** The binary runs on your machine and never uses the network. There is no upload or indexing service. The agent reads the code it needs and sends that only to its configured model. [Limits and data handling](#limits-and-data-handling), [SKILL.md](SKILL.md)
 - **Traces the change, not just the diff.** It follows callers up to two hops, reads the project's rule files at the merge base and never at the PR head, and with `--plan advanced` lists earlier reverts of the changed paths. [Limits and data handling](#limits-and-data-handling), [Identify the component](SKILL.md#identify-the-component-and-its-controls), [Options](#options)
 - **Drafts are checked before they are posted.** `check-draft` fails a PR summary or code review that does not match the posted format. [Check a draft before posting](#check-a-draft-before-posting)
-- **Nothing is public until you say submit.** The code review waits on the PR as a pending review, and the PR summary stays in the reply. [Post as a pending review](references/writing.md#post-as-a-pending-review)
+- **One run publishes both, or nothing if you say so.** The PR summary and the code review go on the PR in the same run. The agent retries network errors, never posts the same entry twice, reads both back and says which one is missing if a step fails. Say "don't post" to keep them in the reply. [Publish the summary and the review](references/writing.md#publish-the-summary-and-the-review)
 
 ## What you get
 
 - **PR summary**, a PR comment: what the change does, its type and review time, Merge Risk rated on blast radius, behavioral complexity and potential damage with linked evidence, and the changed files by kind.
-- **Code review**, a pending review: the finding counts by severity, each finding with its file:line, what goes wrong and a `Fix prompt` to paste into your coding agent, one short inline comment per finding, a Confidence Score with its reason, and a Mermaid diagram of the verified path.
+- **Code review**, a review submitted as a comment: the finding counts by severity, each finding with its file:line, what goes wrong and a `Fix prompt` to paste into your coding agent, one short inline comment per finding, a Confidence Score with its reason, and a Mermaid diagram of the verified path.
 - **Report**, in your reply: the evidence, the `P0`/`P1`/`P2` labels and what is still unverified.
 
 PR #183 is a move-only refactor, so its [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627) has zero findings and a score of 4/5, and its [PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) rates Merge Risk Low on all three dimensions. See the [writing guide](references/writing.md#posted-review) for every section.
@@ -88,7 +88,7 @@ $repo-context-review review --base origin/main Check whether unchanged callers s
 
 Use the actual target branch. For a local review, use `review --staged` or `review --worktree`.
 
-When you review a PR or a branch (a PR link or `--base`), you get the review report first, then two drafts, even when there are no findings: a PR summary comment and a code review with one short inline comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. For a GitHub PR, the agent adds the code review to the PR as a pending review by default. A pending review is a draft that only you can see. Nothing is visible to others until you tell the agent to submit: it then posts the PR summary and submits the review. Say "don't post" to keep everything in the reply. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
+When you review a PR or a branch (a PR link or `--base`), you get the review report first, then two drafts, even when there are no findings: a PR summary comment and a code review with one short inline comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. For a GitHub PR, the agent publishes both in the same run by default: after `check-draft` passes on both, it posts the PR summary as a comment, then submits the code review as a review with event `COMMENT`. It does not wait for you to say submit. It retries a transient `gh` failure, posts only what is not already on the PR for the reviewed commit, reads both back, and ends with a status line and both links. Say "don't post" to keep everything in the reply. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
 
 When the PR's head commit is not in your clone (the usual case for someone else's PR), the agent asks before fetching it into a separate ref and runs the CLI on the pinned SHAs. You can also fetch it yourself first:
 
@@ -116,7 +116,7 @@ The agent opens each ticket in a browser tool such as Claude in Chrome, using yo
 
 ## How the review works
 
-![Review workflow in two stages. Analyze: from the diff at pinned SHAs, trace dependencies and check project context, then verify behavior and try to disprove each finding. Deliver: report with evidence, check the drafts and the diagram, post a pending review, and submit only when you say so.](docs/assets/review-flow.svg)
+![Review workflow in two stages. Analyze: from the diff at pinned SHAs, trace dependencies and check project context, then verify behavior and try to disprove each finding. Deliver: report with evidence, check the drafts and the diagram, then post the PR summary and submit the code review in the same run, unless you say don't post.](docs/assets/review-flow.svg)
 
 ## Project detection and security review
 
@@ -184,7 +184,7 @@ The steps the agent follows are in [Maintain project profiles](references/profil
 | `--plan LEVEL` | `map`, `trace`, `review` | `basic` (default) or `advanced`. `basic` prints the same output as no flag. `advanced` adds `"plan": "advanced"` and, for `review`, `prior_reverts_for_changed_paths` from local `git log`; later releases add more local-only checks to it. |
 | `--ticket URL` | `review` | Add a ticket the change must follow. Repeat for each URL, up to 10. Only `http` and `https` URLs without credentials are accepted. The agent reads it in a browser. The CLI does not fetch it. |
 | `--profile PATH` | `review` | Read this one profile file and list its rules that cover the change, instead of finding profiles whose `repository:` line matches a Git remote. The path is relative to the current directory. |
-| `--base REF` | `review` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. |
+| `--base REF` | `review`, `check-draft` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. `check-draft` takes the full SHA of the merge base and also looks names up there. |
 | `--head REF` | `map`, `trace`, `review --base`, `check-draft` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. `check-draft` requires the full SHA of the reviewed commit. |
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |
 | `--worktree` | `review` | Compare HEAD to tracked files on disk, including staged and unstaged edits. |
@@ -208,11 +208,11 @@ Only `flowchart`/`graph`, `sequenceDiagram` and `erDiagram` are drawn; any other
 
 ### Check a draft before posting
 
-`check-draft` checks a PR summary or code review body against the posted shape in the [writing guide](references/writing.md#posted-review) before the agent posts it. It prints nothing and exits 0 when the body passes, and prints one problem per line and exits 1 when it does not. `--head` is the full SHA of the reviewed commit, which the Assessed commit and Reviewed commit links must point at. It checks shape, not whether the content is right, and it reads only the file.
+`check-draft` checks a PR summary or code review body against the posted shape in the [writing guide](references/writing.md#posted-review) before the agent posts it. It prints nothing and exits 0 when the body passes, and prints one problem per line and exits 1 when it does not. `--head` is the full SHA of the reviewed commit, which the Assessed commit and Reviewed commit links must point at. Each body must end with the hidden marker line for its kind and that SHA, `<!-- repo-context-review summary sha=<SHA> -->` or `<!-- repo-context-review review sha=<SHA> -->`, and a body without it fails. In a PR review, also pass `--base` with the full SHA of the merge base (`old` in the review JSON), so a name the change removes is looked up there too. It checks shape, not whether the content is right. It also warns, without failing, about each backticked name or path outside the Fix prompts that the reviewed commit of the repository you run it in does not contain.
 
 ```bash
-repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md
-repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
+repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c summary.md
+repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c review.md
 ```
 
 The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It looks at the body a `gh` command sends, whichever command sends it (`gh pr comment`, `gh issue comment`, `gh pr review`, `gh api` with `-F body=@FILE`, `--input FILE` or a GraphQL `body:`), and decides by what the body starts with. A body whose first non-blank line starts with `### PR summary` or `### Code review` is blocked unless an earlier step of the same `&&` chain runs `repo-context-review check-draft` on that same file. A new line after `&&`, or a backslash at the end of a line, keeps the chain going, and `summary.md` and `./summary.md` count as the same file. The hook reads only the words of the `gh` command, not those of a `grep -F` or `awk -F` in the same pipeline; when `gh` is not the first word, as in `id=$(gh api …)`, `timeout 60 gh …` or `if gh …; then`, it reads that whole command. A `gh` that appears only inside quotes, as in a commit message or a `grep` pattern, is text and is not read, but one inside `$( )`, backticks, or the string that `bash -c` or `eval` runs is. The check counts only when `repo-context-review check-draft` is the whole step before `&&`: piped into another command, its failure would not stop the post. A post after `;`, `||`, `&` or a new line does not count an earlier check, but a fallback after the post, as in `check-draft … FILE && gh … FILE || echo failed`, is fine. A body read with `"$(cat FILE)"`, `"$(cat < FILE)"` or `"$(< FILE)"` counts as sent from FILE. Relative paths are read from where a leading `cd DIR &&` leaves the command. A body file the hook cannot read, such as a path in a variable, a file the same command writes first, or a relative path after a `cd` it cannot follow, is blocked too unless the chain checks it; run `gh` from the repository root with a path the hook can read. Such a body sent inline (`--body`, `-b`, `-f body=…` or a heredoc), or as the `body` of a JSON `--input` file, is blocked with a message to send it from a Markdown file with `-F body=@FILE`, because `check-draft` reads only Markdown. For a review with inline comments, the message shows how to send them as `-f 'comments[][path]=…'` fields, or how to build the JSON from the checked file with `jq --rawfile`. Other fields, such as a GraphQL `query`, are not bodies. A body piped to `--body-file -` without a heredoc, as in `printf … | gh pr comment 1 --body-file -`, cannot be read and goes through. Every other body goes through: replies, issue comments, inline review comments, and a submit that sends only `event`. It needs bash and `jq`; without `jq` it lets every command through. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
@@ -629,7 +629,7 @@ while :; do
   rest=${rest#*&&}
 done
 
-fix="repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE"
+fix="repo-context-review check-draft --kind summary|review --head <SHA> --base <SHA> FILE && gh ... FILE"
 if $inline; then
   echo "A PR summary or code review sent inline cannot be checked. Save it to a file and send it with:" >&2
   echo "$fix" >&2
@@ -637,9 +637,9 @@ if $inline; then
 fi
 if $json; then
   echo "A PR summary or code review inside a JSON request cannot be checked. Send the body from the checked Markdown file and inline comments as fields:" >&2
-  echo "repo-context-review check-draft --kind review --head <SHA> review.md && gh api repos/OWNER/REPO/pulls/N/reviews -F body=@review.md -f 'comments[][path]=PATH' -F 'comments[][line]=LINE' -f 'comments[][body]=TEXT'" >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && gh api repos/OWNER/REPO/pulls/N/reviews -F body=@review.md -f 'comments[][path]=PATH' -F 'comments[][line]=LINE' -f 'comments[][body]=TEXT'" >&2
   echo 'or build the JSON from the checked file:' >&2
-  echo "repo-context-review check-draft --kind review --head <SHA> review.md && jq -n --rawfile body review.md '{body: \$body, comments: [...]}' | gh api repos/OWNER/REPO/pulls/N/reviews --input -" >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && jq -n --rawfile body review.md '{body: \$body, comments: [...]}' | gh api repos/OWNER/REPO/pulls/N/reviews --input -" >&2
   exit 2
 fi
 if ((${#unchecked[@]})); then
