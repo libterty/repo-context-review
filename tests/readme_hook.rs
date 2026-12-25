@@ -357,10 +357,7 @@ mod run {
         (2, "bash -c \"gh pr comment 1 --body-file summary.md\""),
         (2, "bash -c 'gh pr comment 1 --body-file summary.md'"),
         (2, "eval \"gh pr comment 1 --body-file summary.md\""),
-        (
-            2,
-            "echo \"id: $(gh pr comment 1 --body-file summary.md)\"",
-        ),
+        (2, "echo \"id: $(gh pr comment 1 --body-file summary.md)\""),
         // A post after & runs whether or not the check passed; one before || still needs it.
         (
             2,
