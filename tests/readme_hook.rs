@@ -173,6 +173,73 @@ mod run {
         (0, "gh pr review 1 --approve"),
         (0, "gh pr view 1"),
         (0, "cat summary.md"),
+        // A body file the hook cannot read is blocked unless the same chain checked it.
+        (2, "f=summary.md; gh pr comment 1 --body-file \"$f\""),
+        (2, "gh pr comment 1 --body-file ~/rcr-hook-test-missing.md"),
+        (
+            2,
+            "printf 'ok' > fresh.md && gh pr comment 1 --body-file fresh.md",
+        ),
+        (2, "gh api repos/o/r/pulls/1/reviews --input missing.json"),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc fresh.md && gh pr comment 1 --body-file fresh.md",
+        ),
+        // A relative path is read from where `cd` left the command.
+        (2, "cd sub && gh issue comment 1 --body-file reply.md"),
+        (0, "cd sub && gh issue comment 1 --body-file ../reply.md"),
+        (
+            0,
+            "cd sub && repo-context-review check-draft --kind summary --head abc reply.md && gh issue comment 1 --body-file reply.md",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc reply.md && cd sub && gh issue comment 1 --body-file reply.md",
+        ),
+        (2, "(cd sub; gh issue comment 1 --body-file other.md)"),
+        // A new line after && or a backslash continues the same chain.
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && \\\n  gh issue comment 1 --body-file summary.md",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md &&\n  gh issue comment 1 --body-file summary.md",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc summary.md\ngh issue comment 1 --body-file summary.md",
+        ),
+        // A body read with $(cat FILE) or $(< FILE) is that file.
+        (2, "gh pr comment 1 --body \"$(cat summary.md)\""),
+        (2, "gh pr comment 1 --body \"$(< summary.md)\""),
+        (
+            2,
+            "gh api repos/o/r/issues/1/comments -f body=\"$(cat 'review draft.md')\"",
+        ),
+        (0, "gh pr comment 1 --body \"$(cat reply.md)\""),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh pr comment 1 --body \"$(cat ./summary.md)\"",
+        ),
+        // Two spellings of the same path are the same file.
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file ./summary.md",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc ./sub/../summary.md && gh issue comment 1 --body-file summary.md",
+        ),
+        // The forms the JSON message suggests for a review with inline comments.
+        (
+            0,
+            "repo-context-review check-draft --kind review --head abc review.md && gh api repos/o/r/pulls/1/reviews -F body=@review.md -f event=COMMENT -f 'comments[][path]=src/a.rs' -F 'comments[][line]=3' -f 'comments[][body]=Fix this'",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind review --head abc review.md && jq -n --rawfile body review.md '{body: $body, event: \"COMMENT\"}' | gh api repos/o/r/pulls/1/reviews --input -",
+        ),
     ];
 
     fn has_jq() -> bool {
@@ -216,7 +283,11 @@ mod run {
         let dir = tempfile::tempdir().expect("tempdir");
         let script = dir.path().join("rcr-check-draft.sh");
         std::fs::write(&script, hook_script("README.md")).expect("script");
+        std::fs::create_dir(dir.path().join("sub")).expect("sub dir");
         for (name, body) in [
+            // Same name as a reply in the parent directory, but a summary.
+            ("sub/reply.md", SUMMARY),
+            ("sub/other.md", REPLY),
             ("summary.md", SUMMARY),
             ("review.md", REVIEW),
             ("reply.md", REPLY),
@@ -228,12 +299,46 @@ mod run {
         ] {
             std::fs::write(dir.path().join(name), body).expect("body file");
         }
+        let mut wrong = Vec::new();
         for &(want, command) in CASES {
             let (got, stderr) = run_hook(&script, dir.path(), command);
-            assert_eq!(got, Some(want), "{command}\n{stderr}");
-            if want == 2 {
-                assert!(stderr.contains("check-draft"), "{command}\n{stderr}");
+            if got != Some(want) || (want == 2 && !stderr.contains("check-draft")) {
+                wrong.push(format!("want {want}, got {got:?}: {command}\n{stderr}"));
             }
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n---\n"));
+    }
+
+    #[test]
+    fn a_json_review_is_told_how_to_send_inline_comments() {
+        if !has_jq() {
+            eprintln!("skipped: the hook needs bash and jq");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let script = dir.path().join("rcr-check-draft.sh");
+        std::fs::write(&script, hook_script("README.md")).expect("script");
+        std::fs::write(dir.path().join("payload.json"), REVIEW_JSON).expect("body file");
+        let command = "gh api repos/o/r/pulls/1/reviews --input payload.json";
+        let (got, stderr) = run_hook(&script, dir.path(), command);
+        assert_eq!(got, Some(2), "{stderr}");
+        assert!(stderr.contains("comments[][path]="), "{stderr}");
+        assert!(stderr.contains("jq -n --rawfile body"), "{stderr}");
+    }
+
+    #[test]
+    fn an_unreadable_body_file_is_named_in_the_message() {
+        if !has_jq() {
+            eprintln!("skipped: the hook needs bash and jq");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let script = dir.path().join("rcr-check-draft.sh");
+        std::fs::write(&script, hook_script("README.md")).expect("script");
+        let command = "gh pr comment 1 --body-file missing.md";
+        let (got, stderr) = run_hook(&script, dir.path(), command);
+        assert_eq!(got, Some(2), "{stderr}");
+        assert!(stderr.contains("Cannot read missing.md"), "{stderr}");
+        assert!(stderr.contains("check-draft"), "{stderr}");
     }
 }

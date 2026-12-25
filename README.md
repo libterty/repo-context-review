@@ -215,23 +215,31 @@ repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9
 repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
 ```
 
-The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It looks at the body a `gh` command sends, whichever command sends it (`gh pr comment`, `gh issue comment`, `gh pr review`, `gh api` with `-F body=@FILE`, `--input FILE` or a GraphQL `body:`), and decides by what the body starts with. A body whose first non-blank line starts with `### PR summary` or `### Code review` is blocked unless an earlier step of the same `&&` chain runs `repo-context-review check-draft` on that same file. Such a body sent inline (`--body`, `-b`, `-f body=…` or a heredoc), or as the `body` of a JSON `--input` file, is blocked with a message to send it from a Markdown file with `-F body=@FILE`, because `check-draft` reads only Markdown. Other fields, such as a GraphQL `query`, are not bodies. Every other body goes through: replies, issue comments, inline review comments, and a submit that sends only `event`. It needs bash and `jq`; without `jq` it lets every command through. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
+The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It looks at the body a `gh` command sends, whichever command sends it (`gh pr comment`, `gh issue comment`, `gh pr review`, `gh api` with `-F body=@FILE`, `--input FILE` or a GraphQL `body:`), and decides by what the body starts with. A body whose first non-blank line starts with `### PR summary` or `### Code review` is blocked unless an earlier step of the same `&&` chain runs `repo-context-review check-draft` on that same file. A new line after `&&`, or a backslash at the end of a line, keeps the chain going, and `summary.md` and `./summary.md` count as the same file. A body read with `"$(cat FILE)"` or `"$(< FILE)"` counts as sent from FILE. Relative paths are read from where a leading `cd DIR &&` leaves the command. A body file the hook cannot read, such as a path in a variable, a file the same command writes first, or a relative path after a `cd` it cannot follow, is blocked too unless the chain checks it; run `gh` from the repository root with a path the hook can read. Such a body sent inline (`--body`, `-b`, `-f body=…` or a heredoc), or as the `body` of a JSON `--input` file, is blocked with a message to send it from a Markdown file with `-F body=@FILE`, because `check-draft` reads only Markdown. For a review with inline comments, the message shows how to send them as `-f 'comments[][path]=…'` fields, or how to build the JSON from the checked file with `jq --rawfile`. Other fields, such as a GraphQL `query`, are not bodies. Every other body goes through: replies, issue comments, inline review comments, and a submit that sends only `event`. It needs bash and `jq`; without `jq` it lets every command through. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
 
 ```bash
 #!/usr/bin/env bash
 # Claude Code PreToolUse hook (matcher: Bash). A gh command whose body starts with
 # `### PR summary` or `### Code review` must send it from a Markdown file that the same command
-# checks first: `repo-context-review check-draft ... FILE && gh ... FILE`. Other bodies go through.
+# checks first: `repo-context-review check-draft ... FILE && gh ... FILE`. A body file the hook
+# cannot read is blocked unless the same command checks it. Other bodies go through.
 set -euo pipefail
 command -v jq >/dev/null || exit 0
 input=$(cat)
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
 dir=$(jq -r '.cwd // ""' <<<"$input")
 [[ $cmd =~ (^|[^[:alnum:]_.-])gh[[:space:]] ]] || exit 0
-if [[ -n $dir ]]; then cd "$dir" 2>/dev/null || true; fi
 nl=$'\n'
-line_re="${nl}[[:space:]]*### (PR summary|Code review)"
+# Where relative paths start, or `?N` after a cd the hook cannot follow.
+base=$PWD
+if [[ -n $dir ]]; then
+  if cd "$dir" 2>/dev/null; then base=$PWD; else base='?0'; fi
+fi
+lost=0
+# A backslash before a new line joins the two lines.
+cmd=${cmd//"\\$nl"/ }
 sep_re="(;|\|\||$nl)"
+cd_re="(^|[;|&({$nl])[[:space:]]*(cd|pushd|popd)([[:space:]]|\$)"
 
 heading() { [[ $1 == '### PR summary'* || $1 == '### Code review'* ]]; }
 
@@ -286,6 +294,59 @@ last_word() {
   done
 }
 
+# The path $1 names, made absolute from $base with . and .. removed. Nothing is evaluated.
+norm() {
+  local p=$1 part r=
+  local -a parts
+  case $p in
+    \~) p=${HOME:-} ;;
+    \~/*) p=${HOME:-}/${p#\~/} ;;
+    /*) ;;
+    *) p=$base/$p ;;
+  esac
+  IFS=/ read -r -a parts <<<"$p"
+  for part in "${parts[@]}"; do
+    case $part in
+      '' | .) ;;
+      ..) r=${r%/*} ;;
+      *) r+=/$part ;;
+    esac
+  done
+  printf '%s' "${r:-/}"
+}
+
+# Follows a `cd DIR` that starts the segment. After any other cd, relative paths cannot be read.
+follow_cd() {
+  local s=$1
+  if [[ $s == cd[[:space:]]* ]]; then
+    s=${s#cd}
+    read_word "${s#"${s%%[![:space:]]*}"}"
+    if [[ -n $word && $word != - && $word != *[\$\`*?]* && ! $after =~ $cd_re ]]; then
+      base=$(norm "$word")
+      return
+    fi
+  fi
+  if [[ $1 =~ $cd_re ]]; then
+    lost=$((lost + 1))
+    base="?$lost"
+  fi
+}
+
+# Reads the FILE of an inline body `"$(cat FILE)"` or `"$(< FILE)"` into $word.
+subst_file() {
+  local t=${1#\"}
+  case $t in
+    \$\(cat[[:space:]]*) t=${t#\$\(cat} ;;
+    \$\(\<*) t=${t#\$\(\<} ;;
+    *) return 1 ;;
+  esac
+  t=${t#"${t%%[![:space:]]*}"}
+  [[ $t != '<'* ]] || return 1
+  read_word "$t"
+  [[ $word == ?*')' ]] || return 1
+  word=${word%')'}
+}
+
 # The first character that is not blank in the file.
 first_char() {
   local line
@@ -338,8 +399,12 @@ scan() {
         ;;
     esac
     if [[ -z $file ]]; then
-      if heading "$(lead "$value")"; then inline=true; fi
-      continue
+      if subst_file "$value"; then
+        file=$word
+      else
+        if heading "$(lead "$value")"; then inline=true; fi
+        continue
+      fi
     fi
     if [[ $file == - ]]; then
       # The body comes from stdin: only a heredoc in the command can be read.
@@ -349,38 +414,41 @@ scan() {
       fi
       continue
     fi
-    path=$file
-    case $path in \~/*) path=$HOME/${path#\~/} ;; esac
-    if [[ -r $path ]]; then
-      if [[ $flag == --input && $(first_char "$path") == '{' ]]; then
-        b=$(jq -r '.body // empty' "$path" 2>/dev/null || true)
-        if heading "${b#"${b%%[![:space:]]*}"}"; then json=true; fi
-        continue
-      fi
-      file_heading "$path" || continue
-    else
-      # Not written yet: look for a heading line in the command itself.
-      [[ $nl$cmd =~ $line_re ]] || continue
+    path=$(norm "$file")
+    if [[ $path == '/?'* || ! -r $path ]]; then
+      # A variable, a cd the hook cannot follow, or a file the command writes first.
+      [[ $checked == *"$nl$path$nl"* ]] || unreadable+=("$file")
+      continue
     fi
-    [[ $checked == *"$nl$file$nl"* ]] || unchecked+=("$file")
+    if [[ $flag == --input && $(first_char "$path") == '{' ]]; then
+      b=$(jq -r '.body // empty' "$path" 2>/dev/null || true)
+      if heading "${b#"${b%%[![:space:]]*}"}"; then json=true; fi
+      continue
+    fi
+    file_heading "$path" || continue
+    [[ $checked == *"$nl$path$nl"* ]] || unchecked+=("$file")
   done
 }
 
 inline=false
 json=false
 unchecked=()
+unreadable=()
 checked=$nl
 rest=$cmd
 while :; do
   seg=${rest%%&&*}
+  # A new line right after && still belongs to the chain.
+  seg=${seg#"${seg%%[![:space:]]*}"}
   # After ; || or a new line, the post no longer depends on an earlier check.
   if [[ $seg =~ $sep_re ]]; then checked=$nl; fi
+  follow_cd "$seg"
   scan "$seg"
   if [[ $seg =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]]; then
     tail=${seg#*check-draft}
     if ! [[ $tail =~ $sep_re ]]; then
       last_word "$tail"
-      checked+=$last$nl
+      checked+=$(norm "$last")$nl
     fi
   fi
   [[ $rest == *'&&'* ]] || break
@@ -394,12 +462,19 @@ if $inline; then
   exit 2
 fi
 if $json; then
-  echo "A PR summary or code review inside a JSON request cannot be checked. Send it from a Markdown file:" >&2
-  echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh api ... -F body=@FILE" >&2
+  echo "A PR summary or code review inside a JSON request cannot be checked. Send the body from the checked Markdown file and inline comments as fields:" >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> review.md && gh api repos/OWNER/REPO/pulls/N/reviews -F body=@review.md -f 'comments[][path]=PATH' -F 'comments[][line]=LINE' -f 'comments[][body]=TEXT'" >&2
+  echo 'or build the JSON from the checked file:' >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> review.md && jq -n --rawfile body review.md '{body: \$body, comments: [...]}' | gh api repos/OWNER/REPO/pulls/N/reviews --input -" >&2
   exit 2
 fi
 if ((${#unchecked[@]})); then
   echo "${unchecked[0]} is a PR summary or code review. Check it first, then && send it:" >&2
+  echo "$fix" >&2
+  exit 2
+fi
+if ((${#unreadable[@]})); then
+  echo "Cannot read ${unreadable[0]}, so the hook cannot tell whether it is a PR summary or code review. Run gh from the repository root with a path the hook can read, or check the file first:" >&2
   echo "$fix" >&2
   exit 2
 fi
