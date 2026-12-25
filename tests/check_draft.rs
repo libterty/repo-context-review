@@ -353,6 +353,7 @@ fn cli_usage_errors_exit_2() {
         vec!["--kind", "summary"],
         vec!["--kind", "summary", "--head", "3f1c9a7"],
         vec!["--kind", "summary", "--head", "main"],
+        vec!["--kind", "summary", "--head", ""],
         vec!["--kind", "summary", "--head", HEAD, "--staged"],
     ] {
         let (code, stdout, _) = cli(&args, &summary());
@@ -735,10 +736,12 @@ fn a_base_that_is_not_a_commit_here_is_skipped() {
 fn cli_base_needs_a_full_sha() {
     let (fx, _, head) = removing_repo();
     let text = removed_summary(&head);
-    for base in ["main", "abc1234", "HEAD~1"] {
+    // An explicit empty `--base`, such as an unset `$BASE`, is an error, not "no --base".
+    for base in ["main", "abc1234", "HEAD~1", ""] {
         let args = ["--kind", "summary", "--head", &head, "--base", base];
         let (code, stderr) = cli_with(&fx, &fx.repo, &args, &text);
-        assert_eq!(code, Some(2), "--base {base}: {stderr}");
-        assert!(stderr.contains("--base"), "{stderr}");
+        assert_eq!(code, Some(2), "--base {base:?}: {stderr}");
+        let message = "check-draft --base needs the full SHA of a commit.";
+        assert!(stderr.contains(message), "{stderr}");
     }
 }

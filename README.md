@@ -208,11 +208,11 @@ Only `flowchart`/`graph`, `sequenceDiagram` and `erDiagram` are drawn; any other
 
 ### Check a draft before posting
 
-`check-draft` checks a PR summary or code review body against the posted shape in the [writing guide](references/writing.md#posted-review) before the agent posts it. It prints nothing and exits 0 when the body passes, and prints one problem per line and exits 1 when it does not. `--head` is the full SHA of the reviewed commit, which the Assessed commit and Reviewed commit links must point at. It checks shape, not whether the content is right. It also warns, without failing, about each backticked name or path outside the Fix prompts that the reviewed commit of the repository you run it in does not contain.
+`check-draft` checks a PR summary or code review body against the posted shape in the [writing guide](references/writing.md#posted-review) before the agent posts it. It prints nothing and exits 0 when the body passes, and prints one problem per line and exits 1 when it does not. `--head` is the full SHA of the reviewed commit, which the Assessed commit and Reviewed commit links must point at. In a PR review, also pass `--base` with the full SHA of the merge base (`old` in the review JSON), so a name the change removes is looked up there too. It checks shape, not whether the content is right. It also warns, without failing, about each backticked name or path outside the Fix prompts that the reviewed commit of the repository you run it in does not contain.
 
 ```bash
-repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md
-repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
+repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c summary.md
+repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c review.md
 ```
 
 The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It blocks a command that sends a PR comment or review body (`gh pr comment`, `gh pr review` with a body, and `gh api` calls that send a body to a PR's comments or reviews, including the GraphQL review mutations), unless the same command first runs `repo-context-review check-draft` on a file and, joined by `&&`, posts that same file. Reads, `gh pr review --approve` without a body, and a submit that sends only `event` are not blocked. It needs `jq`. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
@@ -254,7 +254,7 @@ if [[ $check =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]] && [[ $
   fi
 fi
 echo "Sending a PR comment or review body needs a passing check of that file first, in the same command:" >&2
-echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+echo "repo-context-review check-draft --kind summary|review --head <SHA> --base <SHA> FILE && gh ... FILE" >&2
 exit 2
 ```
 

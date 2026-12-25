@@ -190,8 +190,9 @@ fn non_empty(value: Option<OsString>) -> Option<OsString> {
 impl Cli {
     /// Cross-validation that clap cannot express. The error is a usage message.
     fn validate(mut self) -> Result<Command, String> {
-        let base = non_empty(self.base.take());
-        let head = non_empty(self.head.take());
+        let (raw_base, raw_head) = (self.base.take(), self.head.take());
+        let base = non_empty(raw_base.clone());
+        let head = non_empty(raw_head.clone());
         let profile = non_empty(self.profile.take()).map(PathBuf::from);
         let name = self.name.take().filter(|n| !n.is_empty());
         if self.ascii && self.mode != Mode::Diagram {
@@ -210,7 +211,8 @@ impl Cli {
             || profile.is_some();
         if self.mode == Mode::CheckDraft {
             let others = scans || self.ascii || self.limit.is_some();
-            return check_draft(others, self.kind, [head, base], name);
+            // An explicit empty `--head` or `--base` is an invalid SHA here, not an omitted flag.
+            return check_draft(others, self.kind, [raw_head, raw_base], name);
         }
         let inspects = scans || base.is_some();
         if matches!(
