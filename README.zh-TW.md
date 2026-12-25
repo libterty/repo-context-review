@@ -402,7 +402,8 @@ lead() {
 }
 
 # Reads the shell word at the start of $1 into $word, quotes removed and nothing evaluated,
-# and what follows it into $after.
+# and what follows it into $after. An unquoted ) or backtick, such as the one that closes $( ),
+# ends the word and stays in $after.
 read_word() {
   local t=$1 part
   word=
@@ -416,9 +417,10 @@ read_word() {
         if [[ $t == *"$part"* ]]; then t=${t#*"$part"}; else t=; fi
         ;;
       *)
-        part=${t%%[[:space:]\"\']*}
+        part=${t%%[[:space:]\"\'\)\`]*}
         word+=$part
         t=${t:${#part}}
+        [[ $t != [\)\`]* ]] || break
         ;;
     esac
   done
@@ -430,7 +432,7 @@ last_word() {
   local t=$1
   last=
   while :; do
-    t=${t#"${t%%[![:space:]]*}"}
+    t=${t#"${t%%[![:space:]\)\`]*}"}
     [[ -n $t ]] || return 0
     read_word "$t"
     last=$word
@@ -494,10 +496,6 @@ subst_file() {
   [[ $t != '<'* ]] || return 1
   read_word "$t"
   if $c && [[ $word == -- ]]; then read_word "${after#"${after%%[![:space:]]*}"}"; fi
-  if [[ $word == ?*')' ]]; then
-    word=${word%')'}
-    return 0
-  fi
   t=${after#"${after%%[![:space:]]*}"}
   [[ -n $word && $t == ')'* ]]
 }
@@ -637,9 +635,9 @@ if $inline; then
 fi
 if $json; then
   echo "A PR summary or code review inside a JSON request cannot be checked. Send the body from the checked Markdown file and inline comments as fields:" >&2
-  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && gh api repos/OWNER/REPO/pulls/N/reviews -F body=@review.md -f 'comments[][path]=PATH' -F 'comments[][line]=LINE' -f 'comments[][body]=TEXT'" >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && gh api repos/OWNER/REPO/pulls/N/reviews -F body=@review.md -f event=COMMENT -f 'comments[][path]=PATH' -F 'comments[][line]=LINE' -f 'comments[][body]=TEXT'" >&2
   echo 'or build the JSON from the checked file:' >&2
-  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && jq -n --rawfile body review.md '{body: \$body, comments: [...]}' | gh api repos/OWNER/REPO/pulls/N/reviews --input -" >&2
+  echo "repo-context-review check-draft --kind review --head <SHA> --base <SHA> review.md && jq -n --rawfile body review.md '{body: \$body, event: \"COMMENT\", comments: [...]}' | gh api repos/OWNER/REPO/pulls/N/reviews --input -" >&2
   exit 2
 fi
 if ((${#unchecked[@]})); then

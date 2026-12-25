@@ -363,6 +363,13 @@ mod run {
         (2, "bash -c 'gh pr comment 1 --body-file summary.md'"),
         (2, "eval \"gh pr comment 1 --body-file summary.md\""),
         (2, "echo \"id: $(gh pr comment 1 --body-file summary.md)\""),
+        // The ) or backtick that closes $( ) or `` ` `` is not part of the file name before it.
+        (0, "echo \"id: $(gh pr comment 1 --body-file reply.md)\""),
+        (0, "echo \"id: `gh pr comment 1 --body-file reply.md`\""),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc --base abc summary.md && echo \"id: $(gh pr comment 1 --body-file summary.md)\"",
+        ),
         // A post after & runs whether or not the check passed; one before || still needs it.
         (
             2,
@@ -471,6 +478,12 @@ mod run {
         assert_eq!(got, Some(2), "{stderr}");
         assert!(stderr.contains("comments[][path]="), "{stderr}");
         assert!(stderr.contains("jq -n --rawfile body"), "{stderr}");
+        // Since #217 a review goes out with event COMMENT; without it the review stays pending.
+        assert!(
+            stderr.contains("-F body=@review.md -f event=COMMENT"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("event: \"COMMENT\""), "{stderr}");
     }
 
     #[test]
@@ -487,5 +500,29 @@ mod run {
         assert_eq!(got, Some(2), "{stderr}");
         assert!(stderr.contains("Cannot read missing.md"), "{stderr}");
         assert!(stderr.contains("check-draft"), "{stderr}");
+    }
+
+    #[test]
+    fn an_unchecked_summary_inside_a_substitution_is_blocked_for_its_heading() {
+        if !has_jq() {
+            eprintln!("skipped: the hook needs bash and jq");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let script = dir.path().join("rcr-check-draft.sh");
+        std::fs::write(&script, hook_script("README.md")).expect("script");
+        std::fs::write(dir.path().join("summary.md"), SUMMARY).expect("body file");
+        for command in [
+            "echo \"id: $(gh pr comment 1 --body-file summary.md)\"",
+            "echo \"id: `gh pr comment 1 --body-file summary.md`\"",
+        ] {
+            let (got, stderr) = run_hook(&script, dir.path(), command);
+            assert_eq!(got, Some(2), "{command}\n{stderr}");
+            assert!(!stderr.contains("Cannot read"), "{command}\n{stderr}");
+            assert!(
+                stderr.contains("summary.md is a PR summary or code review"),
+                "{command}\n{stderr}"
+            );
+        }
     }
 }
