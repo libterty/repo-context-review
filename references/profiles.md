@@ -258,7 +258,7 @@ gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr is:merged merged:>=<
 
 - A repository GitHub does not find (HTTP 404, or GraphQL `Could not resolve to a Repository`): `gh` cannot read it, or the user has no access. Report it as unreadable and do not refresh it.
 - A researched commit that compare cannot find (HTTP 404), for example after a force push: treat the profile as "unknown, refresh recommended", as in step 1.
-- Compare `status` is `behind`: the default branch was reset to before the researched commit, and the script reports it as rewound. Treat the profile as "unknown, refresh recommended".
+- Compare `status` is `behind`: the default branch was reset to before the researched commit, and the script reports it as rewound. GitHub lists no files for such a compare, so the script does not list rule sources for it and says to refresh the whole profile. Treat the profile as "unknown, refresh recommended".
 - Any other failure, such as a network error, a 5xx answer or a rate limit, says nothing about the profile. Report "could not check" with the reason, do not mark the profile unreadable or skip it for good, and run the check again later.
 
 ### 3. Skip what is not behind
@@ -612,7 +612,7 @@ gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr is:merged merged:>=<
 
 - GitHub 找不到的 repo（HTTP 404，或 GraphQL 回 `Could not resolve to a Repository`）：`gh` 讀不到，或使用者沒有權限。回報為無法讀取，不要更新。
 - compare 找不到研究時的 commit（HTTP 404），例如被 force push 蓋掉：照第 1 步當成「不知道，建議更新」處理。
-- compare 的 `status` 是 `behind`：預設分支被 reset 到研究時的 commit 之前，腳本會回報為 rewound。當成「不知道，建議更新」處理。
+- compare 的 `status` 是 `behind`：預設分支被 reset 到研究時的 commit 之前，腳本會回報為 rewound。這種 compare GitHub 不會列出任何檔案，所以腳本不列規則來源，直接說要整份重新更新。當成「不知道，建議更新」處理。
 - 其他失敗，例如網路錯誤、5xx 或 rate limit，跟設定檔本身無關。回報「could not check」和原因，不要標成無法讀取，也不要就此略過，之後再檢查一次。
 
 ### 3. 沒落後就略過

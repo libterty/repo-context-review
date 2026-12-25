@@ -20,7 +20,8 @@ const TIP: &str = "2222222222222222222222222222222222222222";
 /// Answers the read-only calls the script makes and logs every call. Each answer is a GitHub
 /// JSON body run through the script's own `--jq` filter. Failures print to stderr the way `gh`
 /// does: `gone` is not found, `flaky` and `offline` fail for a while, `forced` lost its
-/// researched commit and `limited` hits the rate limit on compare.
+/// researched commit and `limited` hits the rate limit on compare. Like GitHub, a `behind`
+/// compare lists no files: they are on the researched side, not on the default branch.
 const FAKE_GH: &str = r#"#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
 filter="" prev=""
@@ -43,7 +44,7 @@ case "$*" in
   *"repos/example-org/fresh/compare/"*) compare identical 0 0 '[]' ;;
   *"repos/example-org/forced/compare/"*) fail "gh: No commit found for SHA: 1111111111111111111111111111111111111111 (HTTP 404)" ;;
   *"repos/example-org/limited/compare/"*) fail "gh: API rate limit exceeded for user ID 1. (HTTP 403)" ;;
-  *"repos/example-org/rewound/compare/"*) compare behind 0 2 '[{"filename":"AGENTS.md"}]' ;;
+  *"repos/example-org/rewound/compare/"*) compare behind 0 2 '[]' ;;
   *"compare/"*) compare ahead 3 0 '[{"filename":"AGENTS.md"},{"filename":"src/lib.rs"},
       {"filename":"docs/agent-rules.md","previous_filename":"CLAUDE.md"},
       {"filename":".github/workflows/ci.yml"},{"filename":".pr_agent.toml"},
@@ -70,7 +71,7 @@ references/projects/public/rewound/profile.md
   repository: https://github.com/example-org/rewound
   researched: 111111111111 on 2026-12-01
   rewound: main is 2 commits behind the researched commit, which is not on it any more
-  rule sources changed: AGENTS.md
+  rule sources changed: cannot be listed for a rewound branch; refresh the whole profile
   merged PRs since 2026-12-01: 5
   next: /repo-context-review refresh https://github.com/example-org/rewound
 

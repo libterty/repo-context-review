@@ -163,16 +163,19 @@ compare() {
       echo "  next: /repo-context-review refresh $url"
       return ;;
   esac
-  changes "$result" "$listed" "$repo" "$date" "$url"
+  changes "$status" "$result" "$listed" "$repo" "$date" "$url"
 }
 
-# The rule sources among the changed files, the merged PR count and the next step.
+# The rule sources among the changed files, the merged PR count and the next step. A `behind`
+# compare lists no files: what changed is on the researched side, which the branch dropped.
 changes() {
-  local result=$1 listed=$2 repo=$3 date=$4 url=$5 changed=() file
+  local status=$1 result=$2 listed=$3 repo=$4 date=$5 url=$6 changed=() file
   while IFS= read -r file; do
     if [ -n "$file" ] && is_rule_source "$file"; then changed+=("$file"); fi
   done < <(tail -n +2 <<<"$result")
-  if [ ${#changed[@]} -gt 0 ]; then
+  if [ "$status" = behind ]; then
+    echo "  rule sources changed: cannot be listed for a rewound branch; refresh the whole profile"
+  elif [ ${#changed[@]} -gt 0 ]; then
     echo "  rule sources changed: $(printf '%s, ' "${changed[@]}" | sed 's/, $//')"
   else
     echo "  rule sources changed: none"
