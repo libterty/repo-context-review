@@ -194,7 +194,7 @@ Risky areas: <where a change can do the most harm, and why>.
 - <What the research could not settle, with the link that raised it.>
 ```
 
-- The `repository:` line goes right below the title, as [profile rules](evidence.md#profile-rules) describes: the repository's canonical HTTPS URL, `https://github.com/<owner>/<repo>` for GitHub or `https://dev.azure.com/<org>/<project>/_git/<repo>` for Azure DevOps, with no `.git`, user name, query or fragment. Without it, or with another form, a review does not find the profile by its remote.
+- The `repository:` line goes right below the title, as [profile rules](evidence.md#profile-rules) describes: the repository's canonical HTTPS URL, `https://github.com/<owner>/<repo>` for GitHub or `https://dev.azure.com/<org>/<project>/_git/<repo>` for Azure DevOps, with no `.git`, user name, query or fragment. Without it, or with another form, a review does not find the profile by its remote. A profile that covers a fork or mirror has one badge per repository, and the first `repository:` value is the profile's source of truth: put first the repository the profile was researched in. `researched:` records a commit of that repository, and refresh and the stale-profiles check compare only the first GitHub repository.
 - The `researched:` badge on the same line holds the full SHA pinned in step 2 and today's date as `yyyy-mm-dd`, as the [researched marker](evidence.md#profile-rules) describes. The header prose says the same in words; the badge is what `list-profiles` and the stale-profiles check read.
 - The overview is plain language for a person new to the project. Name the main components by path. Risky areas are where the code handles untrusted input, money, credentials or shared state, or where reviews kept finding bugs. If the research found enough evidence for every required field, add a `## Threat model` section in the [format of the security checklist](security.md#threat-model-in-project-profiles); otherwise leave it out.
 - Open questions are bullets without an ID, so they are never read as rules: conventions seen once, maintainer plans not yet done, CI gaps, and conflicts between a document and the reviews.
@@ -240,28 +240,30 @@ The same safety rules as in [Suggest rules from review history](#suggest-rules-f
 
 ### 1. Find the profiles and their researched commit
 
-1. Find the user's checkout as in [step 1](#1-find-the-repository-and-its-profile) of suggest-rules. Run `repo-context-review list-profiles <checkout>`, finding the binary as [SKILL.md](../SKILL.md#select-the-snapshot) says. It prints each profile's path, its `repository:` values and its `researched:` commit and date as JSON ([CLI contract](../docs/reference/json-and-cli.md#list-profiles)), without reading the network.
+1. Find the user's checkout as in [step 1](#1-find-the-repository-and-its-profile) of suggest-rules. Run `repo-context-review list-profiles <checkout>`, finding the binary as [SKILL.md](../SKILL.md#select-the-snapshot) says. It prints each profile's path, its `repository:` values and its `researched:` commit and date as JSON ([CLI contract](../docs/reference/json-and-cli.md#list-profiles)), without reading the network. When `unread` is more than 0, the list is incomplete: the binary reads only the first 100 profiles by path and skips a file it cannot read. Tell the user how many profiles were not read and that `refresh --all` does not cover them; the stale-profiles check prints the same note.
 2. `refresh <repo-url>`: run `gh repo view <owner>/<repo> --json nameWithOwner` and take the profile whose `repositories` holds `https://github.com/<owner>/<repo>`, ignoring case. No profile: stop and point the user to [Research a repository](#research-a-repository). More than one: ask which.
-3. `refresh --all`: take every profile with a GitHub repository. List the others, with no `repository:` line or on another host, as skipped and say why.
+3. `refresh --all`: take every profile with a GitHub repository, and compare each with its first GitHub `repository:` value. List the others, with no `repository:` line or on another host, as skipped and say why.
 4. A profile with `researched: null` has no valid marker. It counts as "unknown, refresh recommended". If its header prose names the researched commit and date, ask the user whether to use them; otherwise the refresh is a full research into a draft (steps 2 to 5 of [Research a repository](#research-a-repository)), compared with the existing file in step 5 below.
 
 ### 2. Compare with the remote
 
-Run `bin/repo-context-review-stale-profiles <checkout>` beside this skill's SKILL.md (macOS and Linux; it needs `gh` and `jq`). It reports for each profile the commits it is behind the default branch, the rule-source files changed since (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING*`, `.github/workflows/**`, the PR template, `CODEOWNERS`, review bot settings, and lint and toolchain settings), and the number of PRs merged since the research date. Where the script cannot run, make the same read-only calls:
+Run `bin/repo-context-review-stale-profiles <checkout>` beside this skill's SKILL.md (macOS and Linux; it needs `gh` and `jq`). It reports for each profile the commits it is behind the default branch, the rule-source files changed since, a renamed file under its old and its new path (the governance files of [Suggest a deeper review](../SKILL.md#suggest-a-deeper-review) except `references/**`, plus `CONTRIBUTING*`, the PR template, and lint and toolchain settings), and the number of PRs merged since the research date. Where the script cannot run, make the same read-only calls:
 
 ```bash
 gh api repos/<owner>/<repo> --jq .default_branch
 gh api repos/<owner>/<repo>/commits/<default-branch> --jq .sha
-gh api repos/<owner>/<repo>/compare/<researched-sha>...<head-sha> --jq '.status, .ahead_by, (.files[].filename)'
+gh api repos/<owner>/<repo>/compare/<researched-sha>...<head-sha> --jq '.status, .ahead_by, .behind_by, (.files[] | .filename, (.previous_filename // empty))'
 gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr is:merged merged:>=<researched-date>' --jq .total_count
 ```
 
-- A repository `gh` cannot read: report it as unreadable and do not refresh it.
-- A researched commit that compare cannot find, for example after a force push: treat the profile as "unknown, refresh recommended", as in step 1.
+- A repository GitHub does not find (HTTP 404, or GraphQL `Could not resolve to a Repository`): `gh` cannot read it, or the user has no access. Report it as unreadable and do not refresh it.
+- A researched commit that compare cannot find (HTTP 404), for example after a force push: treat the profile as "unknown, refresh recommended", as in step 1.
+- Compare `status` is `behind`: the default branch was reset to before the researched commit, and the script reports it as rewound. Treat the profile as "unknown, refresh recommended".
+- Any other failure, such as a network error, a 5xx answer or a rate limit, says nothing about the profile. Report "could not check" with the reason, do not mark the profile unreadable or skip it for good, and run the check again later.
 
 ### 3. Skip what is not behind
 
-A profile whose researched commit is the head of the default branch (`ahead_by` is 0) is up to date. Say so and do nothing else for it. With `--all`, list these together at the end.
+A profile whose researched commit is the head of the default branch (compare `status` is `identical`) is up to date. Say so and do nothing else for it. With `--all`, list these together at the end.
 
 ### 4. Re-research into a draft
 
@@ -345,10 +347,10 @@ On macOS, save this as `~/Library/LaunchAgents/local.repo-context-review.stale-p
 Load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.repo-context-review.stale-profiles.plist` and read the log after it runs. On Linux, or with cron on macOS, add this line with `crontab -e`, with `PATH` set to where `gh` and `jq` are:
 
 ```cron
-0 9 * * 1 PATH=/usr/local/bin:/usr/bin:/bin "$HOME/.claude/skills/repo-context-review/bin/repo-context-review-stale-profiles" > "$HOME/.cache/repo-context-review-stale-profiles.log" 2>&1
+0 9 * * 1 mkdir -p "$HOME/.cache" && PATH=/usr/local/bin:/usr/bin:/bin "$HOME/.claude/skills/repo-context-review/bin/repo-context-review-stale-profiles" > "$HOME/.cache/repo-context-review-stale-profiles.log" 2>&1
 ```
 
-Then run `/repo-context-review refresh <repo-url>` for each profile the log lists as behind or unknown.
+Then run `/repo-context-review refresh <repo-url>` for each profile the log lists as behind, rewound or unknown. A profile listed as "could not check" was not checked: run the check again later. When the log starts with a note that the list is incomplete, some profiles were not checked at all.
 
 # 維護專案設定檔
 
@@ -546,7 +548,7 @@ gh api graphql -F owner=<owner> -F repo=<repo> -F first=10 -f endCursor=<endCurs
 - <研究沒能確定的事，附上引出這個問題的連結。>
 ```
 
-- `repository:` 行緊接在標題下面，寫法見[設定檔規則](evidence.md#設定檔規則)：寫 repo 的標準 HTTPS 網址，GitHub 寫 `https://github.com/<owner>/<repo>`，Azure DevOps 寫 `https://dev.azure.com/<org>/<project>/_git/<repo>`，不加 `.git`、使用者名稱、query 或 fragment。少了這一行，或寫成其他形式，審查時就無法依 remote 找到這份設定檔。
+- `repository:` 行緊接在標題下面，寫法見[設定檔規則](evidence.md#設定檔規則)：寫 repo 的標準 HTTPS 網址，GitHub 寫 `https://github.com/<owner>/<repo>`，Azure DevOps 寫 `https://dev.azure.com/<org>/<project>/_git/<repo>`，不加 `.git`、使用者名稱、query 或 fragment。少了這一行，或寫成其他形式，審查時就無法依 remote 找到這份設定檔。涵蓋 fork 或 mirror 的設定檔，一個 repo 寫一個標籤，第一個 `repository:` 值就是這份設定檔的依據：研究時讀的那個 repo 要放第一個。`researched:` 記的是那個 repo 的 commit，更新和過期檢查也只比對第一個 GitHub repo。
 - 同一行的 `researched:` 標籤寫第 2 步固定的完整 SHA 和今天的日期（`yyyy-mm-dd`），寫法見[研究標記](evidence.md#設定檔規則)。開頭那段文字用文字講同一件事；`list-profiles` 和過期檢查讀的是這個標籤。
 - 概覽用白話寫給剛接觸這個專案的人看，主要元件寫出路徑。風險較高的地方，指程式碼處理不受信任的輸入、金額、憑證或共用狀態的地方，或 review 一再抓到 bug 的地方。研究找到的證據足以填滿每個必填欄位時，照[資安查核表的格式](security.md#專案設定檔的威脅模型)加一段 `## Threat model`；不夠就不要加。
 - 待釐清的問題寫成沒有 ID 的項目，才不會被當成規則：只出現一次的慣例、maintainer 計畫但還沒做的事、CI 的缺口，以及文件跟 review 互相矛盾的地方。
@@ -592,28 +594,30 @@ gh api graphql -F owner=<owner> -F repo=<repo> -F first=10 -f endCursor=<endCurs
 
 ### 1. 找到設定檔和研究時的 commit
 
-1. 照 suggest-rules [第 1 步](#1-找到-repo-和它的設定檔)找到使用者的 checkout。執行 `repo-context-review list-profiles <checkout>`，binary 照 [SKILL.md](../SKILL.md#先固定比較範圍) 的方式找。它會用 JSON 印出每份設定檔的路徑、`repository:` 值，以及 `researched:` 的 commit 和日期（見 [CLI 契約](../docs/reference/json-and-cli.zh-TW.md#list-profiles)），不會連網。
+1. 照 suggest-rules [第 1 步](#1-找到-repo-和它的設定檔)找到使用者的 checkout。執行 `repo-context-review list-profiles <checkout>`，binary 照 [SKILL.md](../SKILL.md#先固定比較範圍) 的方式找。它會用 JSON 印出每份設定檔的路徑、`repository:` 值，以及 `researched:` 的 commit 和日期（見 [CLI 契約](../docs/reference/json-and-cli.zh-TW.md#list-profiles)），不會連網。`unread` 大於 0 時，清單不完整：binary 依路徑只讀前 100 份設定檔，讀不了的檔案也會略過。告訴使用者有幾份沒讀到，`refresh --all` 也不會涵蓋它們；過期檢查也會印出同樣的提醒。
 2. `refresh <repo-url>`：執行 `gh repo view <owner>/<repo> --json nameWithOwner`，找 `repositories` 裡有 `https://github.com/<owner>/<repo>`（不分大小寫）的設定檔。找不到就停下，請使用者改用[研究一個 repo](#研究一個-repo)。找到不只一份就問使用者是哪一份。
-3. `refresh --all`：每份有 GitHub repo 的設定檔都要做。其他的（沒有 `repository:` 行，或在別的 host 上）列為略過，並說明原因。
+3. `refresh --all`：每份有 GitHub repo 的設定檔都要做，各自跟第一個 GitHub `repository:` 值比對。其他的（沒有 `repository:` 行，或在別的 host 上）列為略過，並說明原因。
 4. `researched` 是 `null` 的設定檔沒有有效的標記，算是「不知道，建議更新」。開頭那段文字寫了研究時的 commit 和日期時，問使用者要不要用；沒寫的話，更新就是完整重做一次研究，寫成草稿（[研究一個 repo](#研究一個-repo)的第 2 到第 5 步），再在下面第 5 步跟既有的檔案比對。
 
 ### 2. 跟遠端比對
 
-執行這份 skill 的 SKILL.md 旁邊的 `bin/repo-context-review-stale-profiles <checkout>`（macOS 和 Linux，需要 `gh` 和 `jq`）。它會逐份回報：落後預設分支幾個 commit、之後改過哪些規則來源檔（`AGENTS.md`、`CLAUDE.md`、`CONTRIBUTING*`、`.github/workflows/**`、PR 範本、`CODEOWNERS`、review bot 設定，以及 lint 和工具鏈設定），以及研究日期之後 merge 了幾個 PR。不能執行這個腳本時，改用同樣的唯讀呼叫：
+執行這份 skill 的 SKILL.md 旁邊的 `bin/repo-context-review-stale-profiles <checkout>`（macOS 和 Linux，需要 `gh` 和 `jq`）。它會逐份回報：落後預設分支幾個 commit、之後改過哪些規則來源檔，改名的檔案新舊路徑都列（[建議更深入的審查](../SKILL.md#建議更深入的審查)列的治理檔案，`references/**` 除外，再加上 `CONTRIBUTING*`、PR 範本，以及 lint 和工具鏈設定），以及研究日期之後 merge 了幾個 PR。不能執行這個腳本時，改用同樣的唯讀呼叫：
 
 ```bash
 gh api repos/<owner>/<repo> --jq .default_branch
 gh api repos/<owner>/<repo>/commits/<default-branch> --jq .sha
-gh api repos/<owner>/<repo>/compare/<researched-sha>...<head-sha> --jq '.status, .ahead_by, (.files[].filename)'
+gh api repos/<owner>/<repo>/compare/<researched-sha>...<head-sha> --jq '.status, .ahead_by, .behind_by, (.files[] | .filename, (.previous_filename // empty))'
 gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr is:merged merged:>=<researched-date>' --jq .total_count
 ```
 
-- `gh` 讀不到的 repo：回報為無法讀取，不要更新。
-- compare 找不到研究時的 commit，例如被 force push 蓋掉：照第 1 步當成「不知道，建議更新」處理。
+- GitHub 找不到的 repo（HTTP 404，或 GraphQL 回 `Could not resolve to a Repository`）：`gh` 讀不到，或使用者沒有權限。回報為無法讀取，不要更新。
+- compare 找不到研究時的 commit（HTTP 404），例如被 force push 蓋掉：照第 1 步當成「不知道，建議更新」處理。
+- compare 的 `status` 是 `behind`：預設分支被 reset 到研究時的 commit 之前，腳本會回報為 rewound。當成「不知道，建議更新」處理。
+- 其他失敗，例如網路錯誤、5xx 或 rate limit，跟設定檔本身無關。回報「could not check」和原因，不要標成無法讀取，也不要就此略過，之後再檢查一次。
 
 ### 3. 沒落後就略過
 
-研究時的 commit 就是預設分支最新 commit（`ahead_by` 是 0）的設定檔已經是最新的。告訴使用者，這份就不用再做什麼。用 `--all` 時，把這些設定檔集中列在最後。
+研究時的 commit 就是預設分支最新 commit（compare 的 `status` 是 `identical`）的設定檔已經是最新的。告訴使用者，這份就不用再做什麼。用 `--all` 時，把這些設定檔集中列在最後。
 
 ### 4. 重新研究，寫成草稿
 
@@ -697,7 +701,7 @@ macOS 上，把下面的內容存成 `~/Library/LaunchAgents/local.repo-context-
 用 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.repo-context-review.stale-profiles.plist` 載入，執行後看 log。Linux 上，或在 macOS 用 cron 時，用 `crontab -e` 加上這一行，`PATH` 設成 `gh` 和 `jq` 所在的位置：
 
 ```cron
-0 9 * * 1 PATH=/usr/local/bin:/usr/bin:/bin "$HOME/.claude/skills/repo-context-review/bin/repo-context-review-stale-profiles" > "$HOME/.cache/repo-context-review-stale-profiles.log" 2>&1
+0 9 * * 1 mkdir -p "$HOME/.cache" && PATH=/usr/local/bin:/usr/bin:/bin "$HOME/.claude/skills/repo-context-review/bin/repo-context-review-stale-profiles" > "$HOME/.cache/repo-context-review-stale-profiles.log" 2>&1
 ```
 
-接著對 log 裡列為落後或不知道的每份設定檔，執行 `/repo-context-review refresh <repo-url>`。
+接著對 log 裡列為落後（behind）、被 reset（rewound）或不知道（unknown）的每份設定檔，執行 `/repo-context-review refresh <repo-url>`。列為「could not check」的設定檔這次沒檢查到，之後再執行一次。log 開頭提醒清單不完整時，表示有些設定檔完全沒檢查。

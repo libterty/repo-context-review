@@ -17,41 +17,91 @@ const SCRIPT: &str = concat!(
 const OLD: &str = "1111111111111111111111111111111111111111";
 const TIP: &str = "2222222222222222222222222222222222222222";
 
-/// Answers the read-only calls the script makes, logs every call, and fails for `gone`.
-const FAKE_GH: &str = r#"#!/bin/sh
+/// Answers the read-only calls the script makes and logs every call. Each answer is a GitHub
+/// JSON body run through the script's own `--jq` filter. Failures print to stderr the way `gh`
+/// does: `gone` is not found, `flaky` and `offline` fail for a while, `forced` lost its
+/// researched commit and `limited` hits the rate limit on compare.
+const FAKE_GH: &str = r#"#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
+filter="" prev=""
+for arg in "$@"; do
+  if [ "$prev" = --jq ]; then filter=$arg; fi
+  prev=$arg
+done
+answer() { jq -r "$filter"; }
+fail() { echo "$1" >&2; exit 1; }
+compare() {
+  printf '{"status":"%s","ahead_by":%s,"behind_by":%s,"files":%s}' "$1" "$2" "$3" "$4" | answer
+}
 case "$*" in
   "auth status") exit 0 ;;
-  *"r=gone"*) echo "Could not resolve to a Repository" >&2; exit 1 ;;
-  "api graphql"*) echo "main 2222222222222222222222222222222222222222" ;;
-  *"repos/example-org/fresh/compare/"*) printf 'identical 0 0\n' ;;
-  *"compare/"*) printf 'ahead 3 3\nAGENTS.md\nsrc/lib.rs\n.github/workflows/ci.yml\n' ;;
-  *"search/issues"*) echo 5 ;;
-  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+  *"r=gone"*) fail "GraphQL: Could not resolve to a Repository with the name 'example-org/gone'. (repository)" ;;
+  *"r=flaky"*) fail "gh: Bad Gateway (HTTP 502)" ;;
+  *"r=offline"*) fail "error connecting to api.github.com" ;;
+  "api graphql"*)
+    echo '{"data":{"repository":{"defaultBranchRef":{"name":"main","target":{"oid":"2222222222222222222222222222222222222222"}}}}}' | answer ;;
+  *"repos/example-org/fresh/compare/"*) compare identical 0 0 '[]' ;;
+  *"repos/example-org/forced/compare/"*) fail "gh: No commit found for SHA: 1111111111111111111111111111111111111111 (HTTP 404)" ;;
+  *"repos/example-org/limited/compare/"*) fail "gh: API rate limit exceeded for user ID 1. (HTTP 403)" ;;
+  *"repos/example-org/rewound/compare/"*) compare behind 0 2 '[{"filename":"AGENTS.md"}]' ;;
+  *"compare/"*) compare ahead 3 0 '[{"filename":"AGENTS.md"},{"filename":"src/lib.rs"},
+      {"filename":"docs/agent-rules.md","previous_filename":"CLAUDE.md"},
+      {"filename":".github/workflows/ci.yml"},{"filename":".pr_agent.toml"},
+      {"filename":"tools/review/SKILL.md"},{"filename":".claude/settings.json"},
+      {"filename":"prompts/fix.prompt.md"}]' ;;
+  *"search/issues"*) echo '{"total_count":5}' | answer ;;
+  *) fail "unexpected gh call: $*" ;;
 esac
 "#;
 
-const EXPECTED: &str = "repo-context-review profiles: 5 found (given)
+const EXPECTED: &str = "repo-context-review profiles: 10 found (given)
 
 references/projects/public/fresh/profile.md
   repository: https://github.com/example-org/fresh
   researched: 222222222222 on 2026-12-01
   up to date with main; nothing to refresh
 
+references/projects/public/limited/profile.md
+  repository: https://github.com/example-org/limited
+  researched: 111111111111 on 2026-12-01
+  could not check (rate limited); run the check again later
+
+references/projects/public/rewound/profile.md
+  repository: https://github.com/example-org/rewound
+  researched: 111111111111 on 2026-12-01
+  rewound: main is 2 commits behind the researched commit, which is not on it any more
+  rule sources changed: AGENTS.md
+  merged PRs since 2026-12-01: 5
+  next: /repo-context-review refresh https://github.com/example-org/rewound
+
 references/projects/public/stale/profile.md
   repository: https://github.com/example-org/stale
   researched: 111111111111 on 2026-12-01
   behind: 3 commits on main
-  rule sources changed: AGENTS.md, .github/workflows/ci.yml
+  rule sources changed: AGENTS.md, CLAUDE.md, .github/workflows/ci.yml, .pr_agent.toml, tools/review/SKILL.md, .claude/settings.json, prompts/fix.prompt.md
   merged PRs since 2026-12-01: 5
   next: /repo-context-review refresh https://github.com/example-org/stale
 
 references/projects/secrets/azure/profile.md
   skipped: no GitHub repository in its repository: header
 
+references/projects/secrets/flaky/profile.md
+  repository: https://github.com/example-org/flaky
+  could not check (HTTP 502); run the check again later
+
+references/projects/secrets/forced/profile.md
+  repository: https://github.com/example-org/forced
+  researched: 111111111111 on 2026-12-01
+  unknown: the researched commit is not on GitHub any more; refresh recommended
+  next: /repo-context-review refresh https://github.com/example-org/forced
+
 references/projects/secrets/gone/profile.md
   repository: https://github.com/example-org/gone
-  unreadable: gh cannot read this repository; it cannot be refreshed
+  unreadable: GitHub does not find this repository, or gh has no access to it; it cannot be refreshed
+
+references/projects/secrets/offline/profile.md
+  repository: https://github.com/example-org/offline
+  could not check (network error); run the check again later
 
 references/projects/secrets/unmarked/profile.md
   repository: https://github.com/example-org/unmarked
@@ -92,7 +142,8 @@ fn has(program: &str) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
-/// A checkout with five profiles: stale, fresh, unreadable, unmarked and not on GitHub.
+/// A checkout with ten profiles: stale, fresh, rewound, unreadable, unmarked, not on GitHub, and
+/// four whose check fails in a different way.
 fn checkout(dir: &Path) -> PathBuf {
     let root = dir.join("checkout");
     let marker = |repo: &str, commit: &str| {
@@ -102,7 +153,12 @@ fn checkout(dir: &Path) -> PathBuf {
     };
     profile(&root, "public", "stale", &marker("stale", OLD));
     profile(&root, "public", "fresh", &marker("fresh", TIP));
+    profile(&root, "public", "rewound", &marker("rewound", OLD));
+    profile(&root, "public", "limited", &marker("limited", OLD));
     profile(&root, "secrets", "gone", &marker("gone", OLD));
+    profile(&root, "secrets", "flaky", &marker("flaky", OLD));
+    profile(&root, "secrets", "offline", &marker("offline", OLD));
+    profile(&root, "secrets", "forced", &marker("forced", OLD));
     profile(
         &root,
         "secrets",

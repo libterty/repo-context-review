@@ -10,7 +10,7 @@
 - C compiler，因為 tree-sitter 的 grammar 是 C 程式碼（Xcode command line tools、`gcc` 或 MSVC）。
 - Git 2.30 以上
 - `make`，以及 `make deny` 會用到的 [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)：`cargo install --locked cargo-deny`。
-- `make lint` 會用 [ShellCheck](https://www.shellcheck.net/) 檢查 `scripts/repo-context-review-upgrade`（`brew install shellcheck` 或 `apt-get install shellcheck`）。
+- `make lint` 會用 [ShellCheck](https://www.shellcheck.net/) 檢查 `scripts/repo-context-review-upgrade` 和 `scripts/repo-context-review-stale-profiles`（`brew install shellcheck` 或 `apt-get install shellcheck`）。
 
 ## 執行檢查
 
