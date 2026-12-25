@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Report which repo-context-review profiles are behind their repositories (macOS and Linux).
+# `install user` puts this script in each skill's bin/; the binary itself never uses the network.
+#
+#   repo-context-review-stale-profiles          the profiles of the install it runs from
+#   repo-context-review-stale-profiles DIR      the profiles of a checkout or skill folder
+#
+# Report-only: it never writes a profile or any other file. It lists the profiles with
+# `repo-context-review list-profiles`, then, per GitHub repository, makes read-only `gh` calls:
+# the default branch head, `compare/<researched>...<head>`, and a count of the PRs merged since the
+# research date. Run `/repo-context-review refresh <repo-url>` for each stale profile.
+# Run it on this machine only, never as a cloud routine: private profiles must not leave it.
+# Needs gh (signed in) and jq. Exits 0 when the report was printed, also when profiles are stale.
+set -euo pipefail
+
+die() { echo "repo-context-review-stale-profiles: $*" >&2; exit 1; }
+
+dir=""
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option: $arg" ;;
+    *) [ -z "$dir" ] || die "takes at most one folder"; dir=$arg ;;
+  esac
+done
+
+command -v gh >/dev/null || die "needs the GitHub CLI (gh)"
+command -v jq >/dev/null || die "needs jq"
+gh auth status >/dev/null 2>&1 || die "gh is not signed in; run gh auth login"
+# The binary beside this script, else the one on PATH. REPO_CONTEXT_REVIEW overrides both.
+bin=${REPO_CONTEXT_REVIEW:-}
+if [ -z "$bin" ]; then
+  bin=$(dirname "$0")/repo-context-review
+  [ -x "$bin" ] || bin=$(command -v repo-context-review) || die "cannot find the repo-context-review binary"
+fi
+
+listing=$("$bin" list-profiles ${dir:+"$dir"}) || die "list-profiles failed"
+
+# Runs a read-only gh call without writing a file. On success its output is in gh_out; on
+# failure its error output is in gh_err and the call returns 1. Each stream is tagged line by
+# line so the two can share one command substitution.
+gh_read() {
+  local tagged
+  gh_out="" gh_err=""
+  if tagged=$( { { gh "$@" 2>&1 1>&3 3>&- | sed 's/^/e/' >&4; } 3>&1 | sed 's/^/o/'; } 4>&1 ); then
+    gh_out=$(sed -n 's/^o//p' <<<"$tagged")
+    return 0
+  fi
+  gh_err=$(sed -n 's/^e//p' <<<"$tagged")
+  return 1
+}
+
+# True when gh_err says GitHub does not have the repository or commit (or hides it from this
+# user). Any other failure is a network error, a server error or a rate limit: worth a retry.
+not_found() {
+  case "$gh_err" in
+    *"(HTTP 404)"*|*"Could not resolve to a Repository"*) return 0 ;;
+  esac
+  return 1
+}
+
+# A short, fixed reason for a failed gh call. The error text itself is never printed.
+failure_reason() {
+  if [[ "$gh_err" == *"rate limit"* ]]; then echo "rate limited"; return; fi
+  if [[ "$gh_err" =~ \(HTTP\ ([0-9]{3})\) ]]; then echo "HTTP ${BASH_REMATCH[1]}"; return; fi
+  case "$gh_err" in
+    *"error connecting"*|*"dial tcp"*|*"no such host"*|*timeout*|*"connection re"*|*TLS*) echo "network error" ;;
+    *) echo "gh failed" ;;
+  esac
+}
+
+could_not_check() {
+  echo "  could not check ($(failure_reason)); run the check again later"
+}
+
+# Files whose change can move a `source: doc` rule: the governance files of SKILL.md's "Suggest a
+# deeper review" (agent instructions and prompts, review bot settings, CODEOWNERS, CI), plus
+# contributor rules, the PR template, and lint and toolchain settings. SKILL.md also counts
+# references/** beside a SKILL.md; a compare cannot tell where a SKILL.md is, so that is left out.
+is_rule_source() {
+  local path=$1 base=${1##*/}
+  case "$path" in
+    .github/workflows/*|.github/PULL_REQUEST_TEMPLATE/*|.github/copilot-instructions.md) return 0 ;;
+    .github/instructions/*|.github/prompts/*|.circleci/*|.claude/*|*/.claude/*|.cursor/rules/*|*/.cursor/rules/*) return 0 ;;
+  esac
+  case "$base" in
+    AGENTS.md|CLAUDE.md|GEMINI.md|SKILL.md|*.prompt.md|CONTRIBUTING*|CODEOWNERS|[Pp][Uu][Ll][Ll]_[Rr][Ee][Qq][Uu][Ee][Ss][Tt]_[Tt][Ee][Mm][Pp][Ll][Aa][Tt][Ee]*) return 0 ;;
+    .pr_agent.toml|.coderabbit.y*ml|.greptile*|.cursorrules|.gitlab-ci.yml|.editorconfig|.pre-commit-config.yaml) return 0 ;;
+    rust-toolchain|rust-toolchain.toml|clippy.toml|.clippy.toml|rustfmt.toml|.rustfmt.toml|deny.toml) return 0 ;;
+    .eslintrc*|eslint.config.*|.prettierrc*|prettier.config.*|biome.json|biome.jsonc|tsconfig*.json) return 0 ;;
+    .nvmrc|.node-version|.python-version|.tool-versions|.ruby-version|.go-version) return 0 ;;
+    .golangci.y*ml|.golangci.toml|ruff.toml|.ruff.toml|pyproject.toml|setup.cfg|.flake8|mypy.ini) return 0 ;;
+    .rubocop.yml|.swiftlint.yml|checkstyle*.xml|.scalafmt.conf|detekt*.yml|.clang-format|.clang-tidy) return 0 ;;
+  esac
+  return 1
+}
+
+# One profile: its path, its first GitHub repository and its researched commit and date.
+report() {
+  local profile=$1 url=$2 commit=$3 date=$4
+  echo "$profile"
+  if [ -z "$url" ]; then
+    echo "  skipped: no GitHub repository in its repository: header"
+    return
+  fi
+  echo "  repository: $url"
+  local repo=${url#https://github.com/}
+  if ! [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    echo "  skipped: unexpected repository path"
+    return
+  fi
+  # shellcheck disable=SC2016 # $o and $r are GraphQL variables, not shell ones
+  if ! gh_read api graphql -f o="${repo%%/*}" -f r="${repo#*/}" \
+      -f query='query($o:String!,$r:String!){repository(owner:$o,name:$r){defaultBranchRef{name target{oid}}}}' \
+      --jq '.data.repository.defaultBranchRef | "\(.name) \(.target.oid)"'; then
+    if not_found; then
+      echo "  unreadable: GitHub does not find this repository, or gh has no access to it; it cannot be refreshed"
+    else
+      could_not_check
+    fi
+    return
+  fi
+  if ! [[ "$gh_out" =~ ^[^[:space:]]+\ [0-9a-f]{40}$ ]]; then
+    echo "  could not check (no default branch head in the answer); run the check again later"
+    return
+  fi
+  local branch=${gh_out% *} tip=${gh_out##* }
+  if [ -z "$commit" ]; then
+    echo "  researched: unknown, no researched: marker; refresh recommended"
+    echo "  next: /repo-context-review refresh $url"
+    return
+  fi
+  echo "  researched: ${commit:0:12} on $date"
+  compare "$repo" "$commit" "$branch" "$tip" "$date" "$url"
+}
+
+# Compares the researched commit with the default branch head and prints what changed.
+compare() {
+  local repo=$1 commit=$2 branch=$3 tip=$4 date=$5 url=$6
+  # A renamed file is listed under its old and its new path.
+  if ! gh_read api "repos/$repo/compare/$commit...$tip" \
+      --jq '"\(.status) \(.ahead_by) \(.behind_by) \(.files | length)", (.files[] | .filename, (.previous_filename // empty))'; then
+    if not_found; then
+      echo "  unknown: the researched commit is not on GitHub any more; refresh recommended"
+      echo "  next: /repo-context-review refresh $url"
+    else
+      could_not_check
+    fi
+    return
+  fi
+  local result=$gh_out status ahead behind listed
+  read -r status ahead behind listed <<<"$(head -n 1 <<<"$result")"
+  if ! [[ "$ahead" =~ ^[0-9]+$ && "$behind" =~ ^[0-9]+$ && "$listed" =~ ^[0-9]+$ ]]; then
+    status=unexpected
+  fi
+  case "$status" in
+    identical) echo "  up to date with $branch; nothing to refresh"; return ;;
+    ahead) echo "  behind: $ahead commits on $branch" ;;
+    diverged) echo "  rewritten: $branch has $ahead commits since it split from the researched commit, which is not on it any more" ;;
+    behind) echo "  rewound: $branch is $behind commits behind the researched commit, which is not on it any more" ;;
+    *)
+      echo "  unknown: unexpected compare result; refresh recommended"
+      echo "  next: /repo-context-review refresh $url"
+      return ;;
+  esac
+  changes "$status" "$result" "$listed" "$repo" "$date" "$url"
+}
+
+# The rule sources among the changed files, the merged PR count and the next step. Only an
+# `ahead` compare lists every change. A `behind` compare lists no files, and a `diverged` one only
+# the files changed on the branch since it split: what the branch dropped from the researched
+# side is never listed, so both need the whole profile refreshed.
+changes() {
+  local status=$1 result=$2 listed=$3 repo=$4 date=$5 url=$6 changed=() file
+  while IFS= read -r file; do
+    if [ -n "$file" ] && is_rule_source "$file"; then changed+=("$file"); fi
+  done < <(tail -n +2 <<<"$result")
+  if [ "$status" != ahead ]; then
+    echo "  rule sources changed: cannot be listed for a rewound or rewritten branch; refresh the whole profile"
+  elif [ ${#changed[@]} -gt 0 ]; then
+    echo "  rule sources changed: $(printf '%s, ' "${changed[@]}" | sed 's/, $//')"
+  else
+    echo "  rule sources changed: none"
+  fi
+  if [ "$status" = ahead ] && [ "$listed" -ge 300 ]; then echo "  note: GitHub lists at most 300 changed files; the list may be partial"; fi
+  local merged
+  if merged=$(gh api -X GET search/issues -f q="repo:$repo is:pr is:merged merged:>=$date" \
+      --jq .total_count 2>/dev/null); then
+    echo "  merged PRs since $date: $merged"
+  else
+    echo "  merged PRs since $date: unknown (the search failed)"
+  fi
+  echo "  next: /repo-context-review refresh $url"
+}
+
+count=$(jq '.profiles | length' <<<"$listing")
+unread=$(jq '.unread' <<<"$listing")
+source=$(jq -r .source <<<"$listing")
+if [ "$unread" = 0 ]; then
+  echo "repo-context-review profiles: $count found ($source)"
+else
+  echo "repo-context-review profiles: $count found ($source), $unread unreadable by the binary"
+  echo "note: the list is incomplete; the binary skips profiles beyond the first 100 and files it cannot read"
+fi
+# Fields are separated by the ASCII unit separator, which keeps empty fields (a tab would not).
+while IFS=$'\x1f' read -r profile url commit date; do
+  echo
+  report "$profile" "$url" "$commit" "$date"
+done < <(jq -r '.profiles[] | [
+    .profile,
+    ([.repositories[] | select(startswith("https://github.com/"))][0] // ""),
+    (.researched.commit // ""),
+    (.researched.date // "")
+  ] | join("\u001f")' <<<"$listing")

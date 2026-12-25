@@ -6,8 +6,10 @@
 
 pub mod discover;
 pub mod glob;
+pub mod list;
 pub mod parse;
 pub mod remote;
+pub mod researched;
 
 use std::collections::HashSet;
 use std::path::Path;

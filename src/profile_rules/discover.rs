@@ -1,7 +1,8 @@
 //! Finds the profiles to match against the reviewed repository, read-only and without the
 //! network. The binary installed at `<skill>/bin/` reads `<skill>/references/projects/
 //! {public,secrets}/*/profile.md`. Any other binary, such as one run by `cargo run`, reads the
-//! public profiles embedded at build time. Symlinks are refused at every level, and so are
+//! public profiles embedded at build time. `list-profiles DIR` reads the same layout under a
+//! checkout or skill folder it is given. Symlinks are refused at every level, and so are
 //! files over `MAX_BYTES` or beyond the first `MAX_PROFILES`.
 
 use std::fs;
@@ -26,7 +27,7 @@ pub struct Loaded {
 }
 
 pub struct Found {
-    /// `installed` or `embedded`.
+    /// `installed`, `embedded`, or `given` for a folder named on the command line.
     pub source: &'static str,
     pub profiles: Vec<Loaded>,
     /// Profiles skipped: a symlink, too large, not UTF-8, unreadable or over the count limit.
@@ -48,6 +49,25 @@ pub fn given(path: &Path) -> Result<Loaded, String> {
     Ok(Loaded {
         name: path.display().to_string(),
         text,
+    })
+}
+
+/// The profiles under `<dir>/references/projects/{public,secrets}`, for a checkout or a skill
+/// folder named on the command line. Fails when `dir` has no real `references/projects` folder.
+pub fn at(dir: &Path) -> Result<Found, String> {
+    let projects = dir.join(PROJECTS[0]).join(PROJECTS[1]);
+    let real = [dir.join(PROJECTS[0]), projects.clone()]
+        .iter()
+        .all(|layer| fs::symlink_metadata(layer).is_ok_and(|meta| meta.is_dir()));
+    if !fs::metadata(dir).is_ok_and(|meta| meta.is_dir()) || !real {
+        return Err(format!(
+            "No profiles folder at {}: it must be a real directory",
+            projects.display()
+        ));
+    }
+    Ok(Found {
+        source: "given",
+        ..installed(dir)
     })
 }
 

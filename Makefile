@@ -20,7 +20,7 @@ test:
 lint:
 	cargo fmt --check
 	cargo clippy --all-targets --locked -- -D warnings
-	shellcheck scripts/repo-context-review-upgrade
+	shellcheck scripts/repo-context-review-upgrade scripts/repo-context-review-stale-profiles
 
 # CI job: rust-deny (needs `cargo install --locked cargo-deny`)
 deny:

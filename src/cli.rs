@@ -19,6 +19,7 @@ pub enum Mode {
     Review,
     Install,
     SyncProfiles,
+    ListProfiles,
     Diagram,
     CheckDraft,
 }
@@ -41,7 +42,8 @@ pub struct Cli {
     #[arg(value_enum)]
     mode: Mode,
     /// Symbol or event for `trace`; `user` or `project` for `install`; the checkout for
-    /// `sync-profiles` (default: the current Git root); the file for `diagram` (default:
+    /// `sync-profiles` (default: the current Git root); the checkout or skill folder for
+    /// `list-profiles` (default: where `review` looks); the file for `diagram` (default:
     /// standard input, also `-`); the draft for `check-draft` (default: standard input, also `-`).
     name: Option<String>,
     /// Review the commits since the merge base with REF; for `check-draft`, the full SHA of
@@ -125,6 +127,9 @@ pub enum Command {
     Install(Target),
     /// Mirror `<checkout>/references/projects/secrets` into both user installs.
     SyncProfiles(Option<PathBuf>),
+    /// List the profiles of `<DIR>/references/projects` (default: where `review` looks) with
+    /// their header values, as JSON.
+    ListProfiles(Option<PathBuf>),
     /// Render Mermaid from a file or standard input.
     Diagram {
         path: Option<String>,
@@ -217,7 +222,7 @@ impl Cli {
         let inspects = scans || base.is_some();
         if matches!(
             self.mode,
-            Mode::Install | Mode::SyncProfiles | Mode::Diagram
+            Mode::Install | Mode::SyncProfiles | Mode::ListProfiles | Mode::Diagram
         ) {
             return maintenance_command(self.mode, inspects || head.is_some(), name, self.ascii);
         }
@@ -286,7 +291,8 @@ impl Cli {
     }
 }
 
-/// `install`, `sync-profiles` and `diagram`, which take no inspection arguments.
+/// `install`, `sync-profiles`, `list-profiles` and `diagram`, which take no inspection
+/// arguments.
 fn maintenance_command(
     mode: Mode,
     inspects: bool,
@@ -297,6 +303,7 @@ fn maintenance_command(
         let command = match mode {
             Mode::Install => "install",
             Mode::Diagram => "diagram",
+            Mode::ListProfiles => "list-profiles",
             _ => "sync-profiles",
         };
         return Err(format!(
@@ -306,6 +313,7 @@ fn maintenance_command(
     match mode {
         Mode::Diagram => Ok(Command::Diagram { path: name, ascii }),
         Mode::SyncProfiles => Ok(Command::SyncProfiles(name.map(PathBuf::from))),
+        Mode::ListProfiles => Ok(Command::ListProfiles(name.map(PathBuf::from))),
         _ => match name.as_deref() {
             Some("user") => Ok(Command::Install(Target::User)),
             Some("project") => Ok(Command::Install(Target::Project)),
@@ -456,6 +464,30 @@ mod tests {
             usage_message(&["install", "user", "--profile", "p.md"])
                 .contains("Do not combine install with inspection arguments.")
         );
+    }
+
+    #[test]
+    fn list_profiles_takes_an_optional_folder_and_nothing_else() {
+        assert_eq!(
+            parse_args(&["list-profiles"]),
+            Ok(Command::ListProfiles(None))
+        );
+        assert_eq!(
+            parse_args(&["list-profiles", "checkout"]),
+            Ok(Command::ListProfiles(Some(PathBuf::from("checkout"))))
+        );
+        for args in [
+            &["list-profiles", "--head", "HEAD"][..],
+            &["list-profiles", "--plan", "basic"],
+            &["list-profiles", "--staged"],
+        ] {
+            assert!(
+                usage_message(args)
+                    .contains("Do not combine list-profiles with inspection arguments."),
+                "{args:?}"
+            );
+        }
+        assert!(usage_message(&["list-profiles", "--ascii"]).contains("--ascii applies only"));
     }
 
     #[test]

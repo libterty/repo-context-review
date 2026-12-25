@@ -159,18 +159,20 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `install project` | Install for both tools under the current Git root. |
 | `diagram [FILE]` | Draw the Mermaid diagrams of a report as text in the terminal. See [Draw a diagram](#draw-a-diagram). |
 | `check-draft [FILE]` | Check a PR summary or code review draft against the posted format before it is posted. See [Check a draft before posting](#check-a-draft-before-posting). |
+| `list-profiles [DIR]` | Print every profile with its `repository:` and `researched:` values as JSON, offline. Reads where `review` looks, or `DIR/references/projects`. See the [CLI contract](docs/reference/json-and-cli.md#list-profiles). |
 | `sync-profiles [DIR]` | Copy the private profiles in `references/projects/secrets/` of a repo-context-review checkout (default: the current Git root) into both user installs. See [Contributing](CONTRIBUTING.md#documentation). |
 
 ### Agent commands
 
-Ask your agent for these, for example `/repo-context-review research https://github.com/owner/repo`. They are not binary subcommands: the agent runs them, and they are the only requests that change files. The binary stays network-free; `upgrade` and the read-only `gh` calls of `suggest-rules` and `research` are the only network use.
+Ask your agent for these, for example `/repo-context-review research https://github.com/owner/repo`. They are not binary subcommands: the agent runs them, and they are the only requests that change files. The binary stays network-free; `upgrade` and the read-only `gh` calls of `suggest-rules`, `research` and `refresh` are the only network use.
 
 | Command | Purpose |
 |---|---|
 | `upgrade [TAG] [--force]` | Install the latest release, or the tagged one. See **Upgrade** under [Install](#install). |
 | `sync-profiles [DIR]` | Run the `sync-profiles` subcommand above. |
 | `suggest-rules <repo-url> [count]` | Read the review comments on the 150 most recently opened merged PRs (or `count`), and draft a `pending` rule for each ask accepted in at least two PRs that no rule covers yet. Adds to an existing profile only, and writes only the rules you accept. |
-| `research <repo-url> [expose]` | Build a new profile from the repository's rule files, a map of a temporary clone and its review history. The profile is private (`references/projects/secrets/`) unless you pass `expose`, which needs a public repository. Writes only what you approve and never overwrites an existing profile. |
+| `research <repo-url> [expose]` | Build a new profile from the repository's rule files, a map of a temporary clone and its review history. The profile is private (`references/projects/secrets/`) unless you pass `expose`, which needs a public repository. Writes only what you approve and never overwrites an existing profile. The profile's header records the researched commit and date in a `researched:` badge. |
+| `refresh <repo-url>` or `refresh --all` | Catch one profile, or all of them, up with its repository: compare the `researched:` commit with the default branch, skip what is not behind, re-research a stale profile into a draft that mines only the PRs merged since and re-checks every link, and show one diff per profile. Writes only the changes you approve, then updates `researched:`. To check on a schedule, run `bin/repo-context-review-stale-profiles` weekly with `launchd` or `cron` on your own machine, never as a cloud service: see [Check on a schedule](references/profiles.md#check-on-a-schedule). |
 
 The steps the agent follows are in [Maintain project profiles](references/profiles.md).
 
