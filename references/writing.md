@@ -141,7 +141,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<sha256 of the path>
 1. A `### Code review` heading, then the counts by severity as badges: `🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`, zeros included.
 2. The findings, grouped under `#### 🔴 High`, `#### 🟡 Medium` and `#### 🟢 Low`, highest first. Leave out a group with no findings. Number the findings across groups. An issue an open thread already raises is not a finding here: list it after the groups under `**Already raised**`, one bullet with a link to the thread ([Existing review threads](#existing-review-threads)). Leave that list out when there are none.
 3. `**Confidence Score: N/5**` and one sentence on the main reason, using severity names, not `P` labels. When a [merge check](report.md#confidence-score) capped the score, the sentence names that check in plain words, such as `CI on the reviewed commit has not passed` or `the base branch changed the same files since the merge base`, without JSON keys or commands.
-4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. Leave it out when there are none.
+4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. If the profile or the repository tells you where the evidence lives, such as a consumer repository, branch or file, and it is readable, read it instead of asking. Leave it out when there are none.
    Then `**Decision questions**`: up to three questions about choices the author made without a stated reason, written as in [Decision questions](report.md#decision-questions), with the file:line as a permalink. Leave it out when there are none.
 5. A `Diagram` section with the Mermaid diagram, open by default (`<details open>`) so the diagram shows without a click. The reader can still collapse it.
 6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
@@ -424,7 +424,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 1. 標題 `### Code review`，接各嚴重度的數量標籤：`🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`，0 也要寫。
 2. finding 依嚴重度分在 `#### 🔴 High`、`#### 🟡 Medium`、`#### 🟢 Low` 底下，由高到低。沒有 finding 的組不放。編號跨組連續。還沒解決的討論串已經提過的問題不算這裡的 finding：列在各組後面的 `**Already raised**` 底下，一個問題一點，附上討論串的連結（見[既有的 review 討論串](#既有的-review-討論串)）。沒有就不放。
 3. `**Confidence Score: N/5**`，再用一句話寫主要原因，用嚴重度名稱，不用 `P` 標籤。分數是被[合併前檢查](report.md#confidence-score-1)壓到 4 的，直接寫出是哪一項，例如 `審查的 commit 上 CI 還沒通過` 或 `共同祖先之後，base branch 也改了同一批檔案`，不寫 JSON 欄位或指令。
-4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。沒有就不放。
+4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。設定檔或 repo 已經指出證據在哪裡（例如使用方 repo、branch 或檔案），而且讀得到，就直接去讀，不要用問的。沒有就不放。
    接著是 `**Decision questions**`：作者沒交代原因的選擇，最多三則，寫法見[決策提問](report.md#決策提問)，file:line 寫成 permalink。沒有就不放。
 5. `Diagram` 區塊，裡面放 Mermaid 圖，預設展開（`<details open>`），不用點就看得到圖，讀者還是可以收起來。
 6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。

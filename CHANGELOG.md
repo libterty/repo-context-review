@@ -8,6 +8,14 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Added
+
+- Each profile in `profile_rules.profiles[]` has `sections`: the profile's `##` to `######` headings in file order, each with `mentions_changed`, true when the section names a changed path, a changed file's name or a `--term` value. Only headings are printed, never section text ([#172](https://github.com/libterty/repo-context-review/issues/172)).
+
+### Changed
+
+- When a profile applies, the agent also reads its other sections (architecture, cross-repository relationships, checklists, review history), starting with those `sections` marks, and verifies the consumers, branches and files they name with read-only `gh api`. An Open question about something the profile locates is asked only after that lookup failed, and says what failed. The writing guide adds: if the evidence's location is known and readable, read it instead of asking ([#172](https://github.com/libterty/repo-context-review/issues/172)).
+
 ## [1.6.1] - 2026-12-25
 
 ### Changed
