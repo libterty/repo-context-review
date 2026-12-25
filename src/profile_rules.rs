@@ -40,8 +40,13 @@ pub struct ProfileEntry {
     pub repository: Option<String>,
     /// Distinct rule IDs in the profile.
     pub rules: usize,
-    /// Active rules that cover at least one changed path, in profile order.
+    /// Active rules that cover at least one changed path, in profile order: the union of
+    /// `applicable_by_path` and `applicable_by_default`.
     pub applicable: Vec<String>,
+    /// Active rules whose valid `paths` match a changed path, in profile order.
+    pub applicable_by_path: Vec<String>,
+    /// Active rules without a valid `paths`, which cover every change by default.
+    pub applicable_by_default: Vec<String>,
     /// Rules not applied because of their status.
     pub not_active: Vec<NotActive>,
     pub invalid_fields: Vec<InvalidField>,
@@ -223,12 +228,17 @@ pub fn entry(
     changed: &[RepoPath],
     sections: Vec<SectionEntry>,
 ) -> ProfileEntry {
-    let applicable = profile
-        .rules
-        .iter()
-        .filter(|rule| rule.status == Status::Active && covers(rule, changed))
-        .map(|rule| rule.id.clone())
-        .collect();
+    let active_ids = |keep: &dyn Fn(&Rule) -> bool| -> Vec<String> {
+        profile
+            .rules
+            .iter()
+            .filter(|rule| rule.status == Status::Active && keep(rule))
+            .map(|rule| rule.id.clone())
+            .collect()
+    };
+    let applicable = active_ids(&|rule| covers(rule, changed));
+    let applicable_by_path = active_ids(&|rule| rule.paths.is_some() && covers(rule, changed));
+    let applicable_by_default = active_ids(&|rule| rule.paths.is_none());
     let not_active = profile
         .rules
         .iter()
@@ -243,6 +253,8 @@ pub fn entry(
         repository,
         rules: profile.rules.len(),
         applicable,
+        applicable_by_path,
+        applicable_by_default,
         not_active,
         invalid_fields: profile.invalid_fields,
         sections,
@@ -319,6 +331,37 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(got.applicable, ["D1", "C1", "B1"]);
+    }
+
+    #[test]
+    fn applicable_splits_into_rules_matched_by_path_and_rules_by_default() {
+        let profile = "# P\n\
+- **M1** Matches.\n  `paths: src/**`\n\
+- **N1** Does not match.\n  `paths: docs/**`\n\
+- **A1** No paths.\n";
+        let got = entry(
+            "p.md",
+            None,
+            parse::parse(profile),
+            &paths(&["src/main.rs"]),
+            Vec::new(),
+        );
+        assert_eq!(got.applicable, ["M1", "A1"]);
+        assert_eq!(got.applicable_by_path, ["M1"]);
+        assert_eq!(got.applicable_by_default, ["A1"]);
+    }
+
+    #[test]
+    fn invalid_paths_count_as_default_and_inactive_rules_are_in_neither_split() {
+        let got = entry(
+            "p.md",
+            None,
+            parse::parse(PROFILE),
+            &paths(&["src/test/A.java"]),
+            Vec::new(),
+        );
+        assert_eq!(got.applicable_by_path, ["T1"]);
+        assert_eq!(got.applicable_by_default, ["C1", "B1"]);
     }
 
     const PROSE: &str = "# P\n`repository: https://github.com/example-org/shop`\n\
