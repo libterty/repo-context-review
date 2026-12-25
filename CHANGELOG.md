@@ -10,7 +10,14 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ### Added
 
+- Each profile in `profile_rules.profiles[]` has `sections`: the profile's `##` to `######` headings in file order, each with `mentions_changed`, true when the section names a changed path, a changed file's name or a `--term` value. Skipped files such as lockfiles and secrets are matched by path and name too, without reading them. Only headings are printed, never section text ([#172](https://github.com/libterty/repo-context-review/issues/172)).
 - `check-draft` warns on stderr about each backticked name or path, outside code blocks and Fix prompts, that the commit `--head` of the repository in the current directory does not contain. It looks up at most 50 names, skips the lookup outside a repository or when `--head` is not a commit there, and never changes the exit code. Names with `::`, such as `draft::run`, are looked up too. With the new optional `--base SHA`, a name missing at `--head` is looked up at that commit as well, so a name the change removes is not warned about; the skill and the writing guide pass the merge base. An empty `--base`, like an empty `--head`, exits 2 instead of being treated as omitted. With Git older than 2.44, a lookup in a partial clone may fetch missing blobs ([#209](https://github.com/libterty/repo-context-review/issues/209)).
+
+### Changed
+
+- A PR comment or finding opens with a concrete outcome, such as which file stops being written or which request fails, not with a characterization such as the blast radius, the severity or the category; those belong in the finding title and the severity label ([#208](https://github.com/libterty/repo-context-review/issues/208)).
+- PR comments name files, types, functions and domain concepts the way the repository names them at the reviewed commit, or at the base for a name the change removes or renames, not with a shorter word the reviewer made up ([#207](https://github.com/libterty/repo-context-review/issues/207)).
+- When a profile applies, the agent also reads its other sections (architecture, cross-repository relationships, checklists, review history), starting with those `sections` marks, and verifies the consumers, branches and files they name with read-only `gh api`. An Open question about something the profile locates is asked only after that lookup failed, and says what failed. The writing guide adds: if the evidence's location is known and readable, read it instead of asking ([#172](https://github.com/libterty/repo-context-review/issues/172)).
 
 ## [1.6.1] - 2026-12-25
 
