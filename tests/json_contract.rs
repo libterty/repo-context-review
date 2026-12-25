@@ -3,6 +3,9 @@
 //! listed, or a table in either research doc that differs from the list, fails here. Adding a
 //! key is a minor change and means adding it to the list and to both docs in the same commit.
 
+// Table-style tests list many cases in one function, so they may run past the 50-line limit.
+#![allow(clippy::too_many_lines)]
+
 mod common;
 
 use std::collections::BTreeSet;

@@ -2,6 +2,8 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-panic-in-tests = true
+# Functions over 50 lines (clippy counts code lines only) fail the lint; see Cargo.toml.
+too-many-lines-threshold = 50
 
 # This tool only reads. Writing files, spawning processes and opening sockets are banned
 # crate-wide; a test that must spawn the built binary opts out with a commented #![allow].

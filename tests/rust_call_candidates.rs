@@ -1,6 +1,9 @@
 //! Rust call candidates and syntax-tree seeds, end to end. No Python counterpart exists, so the
 //! expected values are written by hand from the rules in src/callgraph/rust.rs.
 
+// Table-style tests list many cases in one function, so they may run past the 50-line limit.
+#![allow(clippy::too_many_lines)]
+
 mod common;
 
 use common::Fixture;

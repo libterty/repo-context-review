@@ -1,6 +1,8 @@
 //! `profile_rules` in the review JSON: profiles found by remote (embedded or from the install
 //! the binary runs from) and the one named by `--profile`. Every profile here is synthetic.
 
+// Table-style tests list many cases in one function, so they may run past the 50-line limit.
+#![allow(clippy::too_many_lines)]
 // The tests copy the built binary into a fake install, write fixture files and run them.
 #![allow(clippy::disallowed_methods)]
 
