@@ -10,7 +10,7 @@ Thanks for helping improve repo-context-review. This page covers what you need t
 - A C compiler, because the tree-sitter grammars are C code (Xcode command line tools, `gcc` or MSVC).
 - Git 2.30 or newer
 - `make`, and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) for `make deny`: `cargo install --locked cargo-deny`.
-- [ShellCheck](https://www.shellcheck.net/) for `make lint`, which checks `scripts/repo-context-review-upgrade` (`brew install shellcheck` or `apt-get install shellcheck`).
+- [ShellCheck](https://www.shellcheck.net/) for `make lint`, which checks `scripts/repo-context-review-upgrade` and `scripts/repo-context-review-stale-profiles` (`brew install shellcheck` or `apt-get install shellcheck`).
 
 ## Run the checks
 

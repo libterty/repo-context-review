@@ -1,0 +1,179 @@
+//! `scripts/repo-context-review-stale-profiles`: the report it prints from `list-profiles` and
+//! a fake `gh`, and that it writes nothing. macOS and Linux only, like the script; it needs bash
+//! and jq. Every profile and every `gh` answer here is synthetic.
+#![cfg(unix)]
+// The tests write fixture files and a fake `gh`, then run the script.
+#![allow(clippy::disallowed_methods)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const BIN: &str = env!("CARGO_BIN_EXE_repo-context-review");
+const SCRIPT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/scripts/repo-context-review-stale-profiles"
+);
+const OLD: &str = "1111111111111111111111111111111111111111";
+const TIP: &str = "2222222222222222222222222222222222222222";
+
+/// Answers the read-only calls the script makes, logs every call, and fails for `gone`.
+const FAKE_GH: &str = r#"#!/bin/sh
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$*" in
+  "auth status") exit 0 ;;
+  *"r=gone"*) echo "Could not resolve to a Repository" >&2; exit 1 ;;
+  "api graphql"*) echo "main 2222222222222222222222222222222222222222" ;;
+  *"repos/example-org/fresh/compare/"*) printf 'identical 0 0\n' ;;
+  *"compare/"*) printf 'ahead 3 3\nAGENTS.md\nsrc/lib.rs\n.github/workflows/ci.yml\n' ;;
+  *"search/issues"*) echo 5 ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+"#;
+
+const EXPECTED: &str = "repo-context-review profiles: 5 found (given)
+
+references/projects/public/fresh/profile.md
+  repository: https://github.com/example-org/fresh
+  researched: 222222222222 on 2026-12-01
+  up to date with main; nothing to refresh
+
+references/projects/public/stale/profile.md
+  repository: https://github.com/example-org/stale
+  researched: 111111111111 on 2026-12-01
+  behind: 3 commits on main
+  rule sources changed: AGENTS.md, .github/workflows/ci.yml
+  merged PRs since 2026-12-01: 5
+  next: /repo-context-review refresh https://github.com/example-org/stale
+
+references/projects/secrets/azure/profile.md
+  skipped: no GitHub repository in its repository: header
+
+references/projects/secrets/gone/profile.md
+  repository: https://github.com/example-org/gone
+  unreadable: gh cannot read this repository; it cannot be refreshed
+
+references/projects/secrets/unmarked/profile.md
+  repository: https://github.com/example-org/unmarked
+  researched: unknown, no researched: marker; refresh recommended
+  next: /repo-context-review refresh https://github.com/example-org/unmarked
+";
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    std::fs::write(path, text).expect("write");
+}
+
+fn profile(root: &Path, group: &str, name: &str, header: &str) {
+    let path = root
+        .join("references/projects")
+        .join(group)
+        .join(name)
+        .join("profile.md");
+    write(&path, &format!("# {name}\n\n{header}\n\n- **T1** x\n"));
+}
+
+fn tree(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("read_dir").flatten() {
+        out.push(entry.path());
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            out.extend(tree(&entry.path()));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn has(program: &str) -> bool {
+    Command::new("sh")
+        .args(["-c", &format!("command -v {program}")])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+/// A checkout with five profiles: stale, fresh, unreadable, unmarked and not on GitHub.
+fn checkout(dir: &Path) -> PathBuf {
+    let root = dir.join("checkout");
+    let marker = |repo: &str, commit: &str| {
+        format!(
+            "`repository: https://github.com/example-org/{repo}` `researched: {commit} 2026-12-01`"
+        )
+    };
+    profile(&root, "public", "stale", &marker("stale", OLD));
+    profile(&root, "public", "fresh", &marker("fresh", TIP));
+    profile(&root, "secrets", "gone", &marker("gone", OLD));
+    profile(
+        &root,
+        "secrets",
+        "unmarked",
+        "`repository: https://github.com/example-org/unmarked`",
+    );
+    // An empty first field must not shift the others.
+    profile(
+        &root,
+        "secrets",
+        "azure",
+        &format!("`repository: https://dev.azure.com/o/p/_git/r` `researched: {OLD} 2026-12-01`"),
+    );
+    root
+}
+
+#[test]
+fn reports_each_profile_and_writes_nothing() {
+    if !has("jq") || !has("bash") {
+        eprintln!("skipped: the script needs bash and jq");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = checkout(dir.path());
+    let fake = dir.path().join("fake-bin");
+    write(&fake.join("gh"), FAKE_GH);
+    std::fs::set_permissions(fake.join("gh"), std::fs::Permissions::from_mode(0o755))
+        .expect("chmod");
+    let log = dir.path().join("gh.log");
+    let before = tree(&root);
+    let path = format!(
+        "{}:{}",
+        fake.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = Command::new("bash")
+        .arg(SCRIPT)
+        .arg(&root)
+        .env("PATH", path)
+        .env("GH_LOG", &log)
+        .env("REPO_CONTEXT_REVIEW", BIN)
+        .output()
+        .expect("run script");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stdout}\n{stderr}");
+    assert_eq!(stdout, EXPECTED, "{stderr}");
+    assert_eq!(tree(&root), before, "the script must not write");
+    // Only read-only calls: graphql queries, compare and search, never a write method.
+    let calls = std::fs::read_to_string(&log).expect("log");
+    for call in calls.lines() {
+        assert!(
+            call == "auth status" || call.starts_with("api "),
+            "unexpected call: {call}"
+        );
+        assert!(
+            !call.contains("mutation") && !call.contains("POST") && !call.contains("PATCH"),
+            "{call}"
+        );
+    }
+    assert!(calls.contains(&format!("compare/{OLD}...{TIP}")), "{calls}");
+}
+
+#[test]
+fn is_an_executable_bash_script() {
+    let text = std::fs::read_to_string(SCRIPT).expect("script");
+    assert!(text.starts_with("#!/usr/bin/env bash\n"));
+    assert!(text.contains("set -euo pipefail"));
+    let mode = std::fs::metadata(SCRIPT)
+        .expect("meta")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o755, 0o755, "mode {mode:o}");
+}

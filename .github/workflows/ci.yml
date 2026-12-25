@@ -70,7 +70,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       # ubuntu-latest ships shellcheck.
-      - run: shellcheck scripts/repo-context-review-upgrade
+      - run: shellcheck scripts/repo-context-review-upgrade scripts/repo-context-review-stale-profiles
 
   rust-deny:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
