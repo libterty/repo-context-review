@@ -1,9 +1,12 @@
 //! Reads a profile in the format of references/evidence.md#profile-rules: the `repository:`
 //! badges under each `# Title`, then each rule's ID, status and path patterns. Rule text is
 //! never kept. Lines inside fenced code blocks are skipped. A bilingual profile repeats each
-//! rule ID in its second half; the first occurrence of an ID counts.
+//! rule ID in its second half; the first occurrence of an ID counts. Each heading of level 2
+//! to 6 starts a section that runs to the next heading of any level; only its heading text and
+//! line range are kept, never its body.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use super::{glob, remote};
 
@@ -45,12 +48,23 @@ pub struct Rule {
     pub paths: Option<Vec<String>>,
 }
 
+/// A `##` to `######` heading outside a fenced code block and the lines it covers: from the
+/// heading line to the next heading of any level, `#` included, or the end of the file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Section {
+    pub heading: String,
+    /// Indexes into the profile's `str::lines`.
+    pub lines: Range<usize>,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     /// Declared repositories as canonical HTTPS URLs, lower-cased, in order, without repeats.
     pub repositories: Vec<String>,
     pub rules: Vec<Rule>,
     pub invalid_fields: Vec<InvalidField>,
+    /// In file order.
+    pub sections: Vec<Section>,
 }
 
 const KEYS: [&str; 4] = ["severity", "paths", "status", "source"];
@@ -74,6 +88,9 @@ pub fn parse(text: &str) -> Profile {
             continue;
         }
         let next = |offset: usize| lines.get(index + offset).copied().unwrap_or_default();
+        if let Some(heading) = atx_heading(line) {
+            section_boundary(&mut profile.sections, heading, index..lines.len());
+        }
         if line.starts_with("# ") {
             let header = if next(1).trim().is_empty() {
                 next(2)
@@ -121,6 +138,48 @@ fn closes(line: &str, open: (char, usize)) -> bool {
     fence_run(line).is_some_and(|(marker, length, rest)| {
         marker == open.0 && length >= open.1 && rest.trim().is_empty()
     })
+}
+
+const BLANK: [char; 2] = [' ', '\t'];
+
+/// An ATX heading as CommonMark defines it: at most three spaces, one to six `#`, then a space,
+/// a tab or the end of the line. Returns the level and the text, without the optional closing
+/// run of `#` that follows a space or tab.
+fn atx_heading(line: &str) -> Option<(usize, &str)> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    if indent > 3 {
+        return None;
+    }
+    let body = line.get(indent..)?;
+    let rest = body.trim_start_matches('#');
+    let level = body.len() - rest.len();
+    let separated = rest.is_empty() || rest.starts_with(BLANK);
+    if !(1..=6).contains(&level) || !separated {
+        return None;
+    }
+    let text = rest.trim_matches(BLANK);
+    let unclosed = text.trim_end_matches('#');
+    let heading = if unclosed.is_empty() || unclosed.ends_with(BLANK) {
+        unclosed.trim_end_matches(BLANK)
+    } else {
+        text
+    };
+    Some((level, heading))
+}
+
+/// Ends the open section at the heading that starts at `lines.start`, and opens a new one if
+/// the heading is of level 2 or deeper.
+fn section_boundary(sections: &mut Vec<Section>, heading: (usize, &str), lines: Range<usize>) {
+    if let Some(open) = sections.last_mut() {
+        open.lines.end = open.lines.end.min(lines.start);
+    }
+    let (level, text) = heading;
+    if level >= 2 {
+        sections.push(Section {
+            heading: text.to_owned(),
+            lines,
+        });
+    }
 }
 
 /// The ID of a rule line `- **ID** text`: upper-case ASCII letters, then digits.
@@ -366,6 +425,66 @@ mod tests {
                 reason: "invalid_value",
             }]
         );
+    }
+
+    #[test]
+    fn sections_are_headings_of_level_two_and_deeper_in_file_order() {
+        let text = "# Title\n`repository: https://github.com/o/r`\n\nIntro.\n\
+## Architecture\nThe sidecar.\n### Consumers ###\n- infra\n\
+```markdown\n## Not a heading\n```\n#hashtag\n####### seven\n\
+# 標題\n## 架構 #\n說明。\n##\n";
+        let profile = parse(text);
+        let sections: Vec<(&str, Range<usize>)> = profile
+            .sections
+            .iter()
+            .map(|s| (s.heading.as_str(), s.lines.clone()))
+            .collect();
+        assert_eq!(
+            sections,
+            [
+                ("Architecture", 4..6),
+                ("Consumers", 6..13),
+                ("架構", 14..16),
+                ("", 16..17)
+            ]
+        );
+    }
+
+    #[test]
+    fn atx_headings_follow_commonmark() {
+        assert_eq!(atx_heading("## Consumers"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("   ## Consumers"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("##\tConsumers"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("## Consumers\t###"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("## Consumers ##  "), Some((2, "Consumers")));
+        assert_eq!(
+            atx_heading("## C#"),
+            Some((2, "C#")),
+            "no blank before the #"
+        );
+        assert_eq!(atx_heading("### ###"), Some((3, "")));
+        assert_eq!(atx_heading("#"), Some((1, "")));
+        assert_eq!(atx_heading("    ## Code"), None, "four spaces is code");
+        assert_eq!(atx_heading("\t## Code"), None, "a tab is four spaces");
+        assert_eq!(atx_heading("##Consumers"), None);
+        assert_eq!(atx_heading("####### seven"), None);
+    }
+
+    #[test]
+    fn indented_and_tab_headings_end_the_previous_section() {
+        let text = "## A\none\n   ## B\ntwo\n##\tC ##\nthree\n # Title\nfour\n    ## code\n";
+        let profile = parse(text);
+        let sections: Vec<(&str, Range<usize>)> = profile
+            .sections
+            .iter()
+            .map(|s| (s.heading.as_str(), s.lines.clone()))
+            .collect();
+        assert_eq!(sections, [("A", 0..2), ("B", 2..4), ("C", 4..6)]);
+    }
+
+    #[test]
+    fn a_profile_without_headings_has_no_sections() {
+        assert!(parse(PROFILE).sections.is_empty());
     }
 
     #[test]

@@ -22,13 +22,14 @@ The review report and the PR comment have different readers. The report goes to 
 - When the cause is a removal, anchor on the deleted line in the old revision, not on whatever replaced it, and name both the deleted line and the line to change. A comment about something that was taken out reads as unrelated when it sits on a new line that does not show the removal.
 - Give every comment one explicit ask. A finding with nothing to change on any line belongs in the code review body, not inline; an inline comment that only describes a risk leaves the author guessing what you want.
 - Keep it short: one or two sentences on what goes wrong, one sentence on the cause, one sentence on the fix. Then add a code block if it helps. Leave analysis, alternatives you ruled out and your verification steps in the report.
-- Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name.
+- Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name, and do not open with your characterization of the problem: its blast radius, its severity, its category, or a line like "the behavior here is inconsistent". The first sentence needs a concrete outcome: which file stops being written, which number comes out wrong, which request fails. The characterization belongs in the finding title and the severity label.
 - Mark minor items with the team's prefix, such as `NIT:`. Use a `suggestion` block when the fix fits on the commented lines.
 
 ## Make it readable without the reviewer
 
 - Write the reproduction as a command or input block with names from the project domain, such as `/srv/app/conf` and `conf.new`. Never use placeholders like `a`, `x` or `foo`. The reader should recognize the scenario from the names alone.
 - When you refer to the PR description, a spec or a doc, quote the exact wording and say where it appears. Do not paraphrase it into a term the author never wrote.
+- Name things the way the repository names them: a file by its path, a type or function by its identifier, a domain concept by the wording the spec uses. Do not coin a shorter word of your own, even when it reads better. Before you show the draft, check that each name appears in the repository at the reviewed commit, or at the base for a name the change removes or renames; a gloss that appears only in the PR description does not count.
 - State the result, not how you checked it. Write "writes to `conf/app.yaml` produce no event". Do not write "I verified this with a real kernel". If something is unverified, say what.
 - When you cite an external document, quote the deciding sentence next to the link. Do not attach a screenshot: it cannot be searched or copied, and it stops matching the page once the docs change.
 
@@ -142,7 +143,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<sha256 of the path>
 1. A `### Code review` heading, then the counts by severity as badges: `🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`, zeros included.
 2. The findings, grouped under `#### 🔴 High`, `#### 🟡 Medium` and `#### 🟢 Low`, highest first. Leave out a group with no findings. Number the findings across groups. An issue an open thread already raises is not a finding here: list it after the groups under `**Already raised**`, one bullet with a link to the thread ([Existing review threads](#existing-review-threads)). Leave that list out when there are none.
 3. `**Confidence Score: N/5**` and one sentence on the main reason, using severity names, not `P` labels. When a [merge check](report.md#confidence-score) capped the score, the sentence names that check in plain words, such as `CI on the reviewed commit has not passed` or `the base branch changed the same files since the merge base`, without JSON keys or commands.
-4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. Leave it out when there are none.
+4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. If the profile or the repository tells you where the evidence lives, such as a consumer repository, branch or file, and it is readable, read it instead of asking. Leave it out when there are none.
    Then `**Decision questions**`: up to three questions about choices the author made without a stated reason, written as in [Decision questions](report.md#decision-questions), with the file:line as a permalink. Leave it out when there are none.
 5. A `Diagram` section with the Mermaid diagram, open by default (`<details open>`) so the diagram shows without a click. The reader can still collapse it.
 6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
@@ -195,7 +196,7 @@ After a review of a GitHub PR, publish both bodies in the same run, without wait
 
 - Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
-- Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the reviewed head SHA. It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again.
+- Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the full reviewed head SHA and `--base` set to the full SHA of the merge base the review links old content to (`old` in the review JSON). It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again. It also prints `Warning: not found at …` for each backticked name that neither commit contains. Warnings do not block posting, but check each warned name: fix a misspelled or invented name, and keep it only when you have confirmed where it comes from.
 - Before you post, read what is already on the PR, so a rerun or a retry never posts an entry twice. Your login is `gh api user --jq .login`. List with `--paginate`, so an entry past the first page still counts: `gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` and `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`. Count only entries whose `user.login` is yours.
   - A PR summary is already posted when one of your comments has the marker `<!-- repo-context-review summary sha=<full head sha> -->`.
   - A review is already posted when one of your reviews has the marker `<!-- repo-context-review review sha=<full head sha> -->` and a `state` other than `PENDING`. A review you wrote by hand has no marker and does not count.
@@ -271,7 +272,7 @@ What the drafts do with them:
 
 ## Check before showing the draft
 
-1. Can the author tell what breaks from the first sentence?
+1. Can the author tell what breaks from the first sentence, as a concrete outcome rather than a characterization such as the blast radius or the severity?
 2. Does every number, setting and name have a visible source?
 3. Could someone run the reproduction as written?
 4. Is anything left that only explains how the reviewer worked?
@@ -280,6 +281,7 @@ What the drafts do with them:
 7. Does every file:line the author should open link to a pinned commit, does each link show the intended lines at that SHA, and are the requester-only lines gone?
 8. On the rendered page, does every `<details>` section open with its lists, tables and diagram rendered, not shown as raw Markdown?
 9. Does any inline comment or finding repeat an open thread, or raise a settled one again without saying what got worse?
+10. Does every file, type, function and domain concept go by the name the repository uses at the reviewed commit, or at the base for a name the change removes or renames, not a word you made up?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
@@ -307,13 +309,14 @@ What the drafts do with them:
 - 問題出在被刪掉的程式碼時，comment 標在舊版的刪除那一行，不要標在取代它的新行，並在內文同時點出被刪的那行和要改的那行。把「某段被拿掉了」標在一行看不出刪除的新程式碼上，讀的人看不出關聯。
 - 每則 comment 都要有一個明確的請求。某個問題在任何一行上都沒有東西要改，就寫進 code review 本文，不要做成 inline comment；只描述風險、沒說要幹嘛的 inline comment，作者只能用猜的。
 - 寫短：問題一到兩句、原因一句、建議一句，需要的話再接程式碼。分析過程、排除過的可能和驗證步驟留在報告裡。
-- 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住，不要用函式名稱開頭。
+- 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住。不要用函式名稱開頭，也不要用自己對問題的分類開頭，例如影響範圍、嚴重度、問題類型，或「這裡的行為不一致」這種話。第一句要有一個具體結果：哪個檔案沒更新、哪個數字會錯、哪個請求會失敗。分類留給 finding 的標題和嚴重度標籤。
 - 小問題用團隊習慣的前綴，例如 `NIT：`。修法剛好落在被留言的那幾行，就用 `suggestion` 區塊。
 
 ## 不靠審查者解釋也看得懂
 
 - 重現步驟寫成指令或輸入區塊，名稱用專案實際會出現的，例如 `/srv/app/conf`、`conf.new`。不要用 `a`、`x`、`foo` 這種代號，讀者光看名稱就要能認出是哪種情境。
 - 引用 PR 描述、規格或文件時，照原文引用並說明出處，不要自己換成作者沒寫過的詞。
+- 指稱 repo 裡已經有名字的東西時，用它原本的名字：檔案用路徑，型別和函式用識別字，領域概念用規格裡的寫法。不要自己造簡稱或換個說法，就算比較短、比較好讀也不要。給草稿前，確認每個名字在審查的 commit 上的 repo 裡找得到，PR 刪掉或改名的名字則在 base 上找得到；只出現在 PR 描述裡的隨手說法不算。
 - 寫結果，不寫自己怎麼驗證：寫「改 `conf/app.yaml` 不會產生事件」，不要寫「我用真的 kernel 測過」。沒驗證到的部分直接說哪裡沒驗證。
 - 引用外部文件時，在連結旁邊貼上關鍵的那一句原文，不要放截圖：截圖不能搜尋、不能複製，文件改版後也對不上。
 
@@ -427,7 +430,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 1. 標題 `### Code review`，接各嚴重度的數量標籤：`🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`，0 也要寫。
 2. finding 依嚴重度分在 `#### 🔴 High`、`#### 🟡 Medium`、`#### 🟢 Low` 底下，由高到低。沒有 finding 的組不放。編號跨組連續。還沒解決的討論串已經提過的問題不算這裡的 finding：列在各組後面的 `**Already raised**` 底下，一個問題一點，附上討論串的連結（見[既有的 review 討論串](#既有的-review-討論串)）。沒有就不放。
 3. `**Confidence Score: N/5**`，再用一句話寫主要原因，用嚴重度名稱，不用 `P` 標籤。分數是被[合併前檢查](report.md#confidence-score-1)壓到 4 的，直接寫出是哪一項，例如 `審查的 commit 上 CI 還沒通過` 或 `共同祖先之後，base branch 也改了同一批檔案`，不寫 JSON 欄位或指令。
-4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。沒有就不放。
+4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。設定檔或 repo 已經指出證據在哪裡（例如使用方 repo、branch 或檔案），而且讀得到，就直接去讀，不要用問的。沒有就不放。
    接著是 `**Decision questions**`：作者沒交代原因的選擇，最多三則，寫法見[決策提問](report.md#決策提問)，file:line 寫成 permalink。沒有就不放。
 5. `Diagram` 區塊，裡面放 Mermaid 圖，預設展開（`<details open>`），不用點就看得到圖，讀者還是可以收起來。
 6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。
@@ -480,7 +483,7 @@ review 發出後，檢查畫出來的圖。
 
 - 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
-- 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head SHA。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。
+- 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head 完整 SHA，`--base` 都帶審查時舊內容連結用的 merge base 完整 SHA（review JSON 的 `old`）。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。兩個 commit 都找不到的 backtick 名稱，它會各印一行 `Warning: not found at …`。Warning 不會擋住發文，但每個被警告的名稱都要查過：拼錯或不存在的名稱要改掉，確認過出處的才保留。
 - 發出前，先讀 PR 上已經有什麼，重跑或重試時才不會重複發。自己的帳號用 `gh api user --jq .login` 查。列表要加 `--paginate`，第一頁以後的內容才不會漏掉：`gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` 和 `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`。只算 `user.login` 是自己的那些。
   - 自己的 comment 裡，有一則帶著記號 `<!-- repo-context-review summary sha=<完整 head SHA> -->`，就代表 PR summary 已經發過。
   - 自己的 review 裡，有一份帶著記號 `<!-- repo-context-review review sha=<完整 head SHA> -->`、`state` 不是 `PENDING`，就代表 review 已經發過。自己手寫的 review 沒有這個記號，不算。
@@ -556,7 +559,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 
 ## 給草稿前自己檢查
 
-1. 作者看第一句就知道哪裡會壞嗎？
+1. 作者看第一句就知道哪裡會壞嗎？講的是具體結果，不是影響範圍、嚴重度這類分類嗎？
 2. 每個數字、設定和名稱都看得到來源嗎？
 3. 重現步驟照著打就能跑嗎？
 4. 還有沒有只是在交代審查者怎麼做事的句子？
@@ -565,6 +568,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 7. 作者要點開看的 file:line 都連到固定的 commit 了嗎？每個連結在那個 SHA 都指到要指的行嗎？只有要求審查的人需要的內容都拿掉了嗎？
 8. 在 PR 頁面上，每個 `<details>` 區塊打開後，條列、表格和圖都有正常顯示，而不是原始的 Markdown 嗎？
 9. 有沒有 inline comment 或 finding 重複了還沒解決的討論串，或重提已經處理的問題卻沒寫出哪裡變糟？
+10. 每個檔案、型別、函式和領域概念，用的都是審查的 commit 上 repo 裡的名字（PR 刪掉或改名的名字看 base 上的），不是自己造的詞嗎？
 
 ## 範例
 

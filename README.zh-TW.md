@@ -184,7 +184,7 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--plan LEVEL` | `map`、`trace`、`review` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 時完全相同。`advanced` 會在 JSON 加上 `"plan": "advanced"`，`review` 另外加上從本機 `git log` 找出的 `prior_reverts_for_changed_paths`；之後的版本會再加入只用本機資料的檢查。 |
 | `--ticket URL` | `review` | 加入這次變更要符合的 ticket。每個網址各加一次，最多 10 個。只接受不含帳密的 `http`、`https` 網址。由 Agent 用瀏覽器讀取，CLI 不會去抓。 |
 | `--profile PATH` | `review` | 只讀這一份設定檔，列出其中涵蓋這次變更的規則；不再依 Git remote 比對設定檔的 `repository:` 行。路徑從目前目錄算起。 |
-| `--base REF` | `review` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。 |
+| `--base REF` | `review`、`check-draft` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。`check-draft` 要帶共同祖先的完整 SHA，名稱也會到那裡找。 |
 | `--head REF` | `map`、`trace`、`review --base`、`check-draft` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。`check-draft` 一定要帶審查的 commit 的完整 SHA。 |
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
@@ -208,11 +208,11 @@ printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
 
 ### 發出前檢查草稿
 
-`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。每份本文的最後一行必須是對應種類和這個 SHA 的隱藏標記，`<!-- repo-context-review summary sha=<SHA> -->` 或 `<!-- repo-context-review review sha=<SHA> -->`，沒有的話就不會通過。它只檢查格式，不檢查內容對不對，而且只讀這個檔案。
+`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。每份本文的最後一行必須是對應種類和這個 SHA 的隱藏標記，`<!-- repo-context-review summary sha=<SHA> -->` 或 `<!-- repo-context-review review sha=<SHA> -->`，沒有的話就不會通過。審查 PR 時也要帶 `--base`，值是 merge base 的完整 SHA（review JSON 的 `old`），變更刪掉的名稱也會到那裡找。它只檢查格式，不檢查內容對不對。另外，Fix prompt 以外用 backtick 包起來的名稱或路徑，如果在你執行它的 repository 裡審查的 commit 找不到，它會印出 warning，但不會因此不通過。
 
 ```bash
-repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md
-repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
+repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c summary.md
+repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c review.md
 ```
 
 Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。會送出 PR comment 或 review 本文的指令（`gh pr comment`、帶本文的 `gh pr review`，以及把本文送到 PR comment 或 review 的 `gh api`，包括 GraphQL 的 review mutation），除非同一個指令先對某個檔案跑 `repo-context-review check-draft`，再用 `&&` 接上、發出同一個檔案，否則會被擋下。讀取、不帶本文的 `gh pr review --approve`，以及只帶 `event` 的送出不會被擋。需要 `jq`。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
@@ -254,7 +254,7 @@ if [[ $check =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]] && [[ $
   fi
 fi
 echo "Sending a PR comment or review body needs a passing check of that file first, in the same command:" >&2
-echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+echo "repo-context-review check-draft --kind summary|review --head <SHA> --base <SHA> FILE && gh ... FILE" >&2
 exit 2
 ```
 

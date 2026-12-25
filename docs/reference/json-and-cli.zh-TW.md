@@ -69,8 +69,9 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | applicable | 字串清單 | 至少涵蓋一個變更路徑的 `active` 規則 ID，依設定檔順序。沒有合法 `paths` 的規則涵蓋每次變更。改名的檔案，舊路徑和新路徑都算 |
 | not_active | `{id, status}` 清單 | 因為狀態而不套用的規則：`pending`、`retired`，或 `status` 寫錯、重複時的 `invalid` |
 | invalid_fields | `{id, key, reason}` 清單 | 被忽略的標籤。`id` 是規則 ID；標頭的 `repository:` 標籤值不是標準網址時，`id` 是空字串，`key` 是 `repository`，`reason` 是 `invalid_value`。`key` 是欄位名稱；key 不認得或標籤不是 `key: value` 時是 null。`reason` 是 `invalid_value`、`repeated`、`unknown_key` 或 `malformed` |
+| sections | `{heading, mentions_changed}` 清單 | 自 1.7.0 起。設定檔的說明段落，依檔案順序列出，讓 agent 知道該讀哪幾段。段落是 fenced code block 以外、第 2 到第 6 層的 ATX 標題（`##` 到 `######`），依 CommonMark 的定義：開頭最多三個空白，接著一串 `#`，再接空白、tab 或行尾；範圍到下一個任何層級的標題（包括 `#`）或檔案結尾。帶 `repository:` 標籤的 `# 標題` 那行不算段落。規則主題也是 `##` 標題，所以也會列出；雙語設定檔後半的標題也會列出。`heading` 是去掉開頭 `#`，以及結尾前面接空白或 tab、可有可無的一串 `#` 之後的標題文字。段落裡（含標題）有任何一行出現變更的路徑、變更檔案的檔名或 `--term` 的值時，`mentions_changed` 是 true；比對分大小寫，字詞邊界和詞彙搜尋相同（`mod.rs` 不會比對到 `my_mod.rs`；非 UTF-8 的路徑不比對）。只比對前 32 個不重複的 `--term` 值，以及這次審查會讀的變更檔案的 UTF-8 路徑及其檔名：和 `hunks_old_new` 一樣，是沒被略過的前 60 個變更檔案，`--focus` 底下的排在前面。被略過的變更檔案（lockfile、`.env`、secrets 等）不佔這 60 個名額，但仍會比對路徑和檔名，依路徑順序最多再 60 個；不會讀它們的內容。超過這些數量的路徑或詞彙，即使段落有提到也不會讓它變成 true。設定檔沒有這種標題時是空清單 |
 
-輸出只有規則 ID、欄位名稱和原因代碼，不會有規則內容或設定檔裡的值，所以私有設定檔的內容不會出現在輸出裡。沒有符合的設定檔不會列出名稱。只讀 `remote.<name>.url` 和 `remote.<name>.pushurl` 這兩種 key。remote 網址先去掉 query、fragment、使用者名稱、密碼和 port，再去掉結尾的 `/` 和 `.git`。剩下的路徑若還有 `?`、`#`、`@` 或 `:`，就不列入。剩下的部分轉成兩種形式，都是小寫。`repositories` 列的是 repo 路徑：`https://github.com/Owner/Repo.git`、`ssh://git@github.com/owner/repo` 和 `git@github.com:owner/repo.git` 都變成 `owner/repo`；Azure DevOps 的 remote 變成 `org/project/repo`，`git@ssh.dev.azure.com:v3/org/project/repo` 去掉 `v3` 這一層，`https://org@dev.azure.com/org/project/_git/repo` 去掉 `_git` 這一層。比對用的是標準 HTTPS 網址：上面的 GitHub 形式都是 `https://github.com/owner/repo`，Azure DevOps 形式都是 `https://dev.azure.com/org/project/_git/repo`，其他 host 是 `https://<host>/<path>`。只有這兩個 host 才認得 `v3` 和 `_git` 這兩層，其他 host 會當成路徑的一部分，所以 `https://git.example/org/_git/repo` 是 `org/_git/repo` 和 `https://git.example/org/_git/repo`。設定檔的某個 `repository:` 值等於其中一個網址（不分大小寫）就算符合；host 和路徑都要相同，所以兩個 host 上路徑相同不算符合。`ssh.github.com`（GitHub 走 443 port 的 SSH）當成 `github.com`，`.git` 結尾不分大小寫都會去掉。其他 host（包括 `git@github-work:owner/repo` 這種 SSH config alias）照原樣比對：只有在 `repository:` 值宣告了 `https://github-work/owner/repo` 的設定檔才會比對到。`repository:` 值本身必須是標準 HTTPS 網址，寫法見[設定檔規則](../../references/evidence.md#設定檔規則)；其他寫法（例如只寫路徑 `owner/repo`）不會比對到，設定檔有列出時會出現在 `invalid_fields`。沒帶 `--profile` 時，因為沒比對到而略過、又帶著這種值的設定檔，會在 stderr 印一行計數：`repo-context-review: N profiles skipped: repository header is not a canonical HTTPS URL; see references/evidence.md#profile-rules`（一份時是 `1 profile`）。只印份數，不印路徑或值；執行結果仍是 exit 0，JSON 不變。本機路徑和 `file://` remote 不列入。同一份設定檔裡出現兩次的規則 ID（例如雙語設定檔）只算一次，欄位以第一次出現的為準。fenced code block 裡的行不讀。
+輸出只有規則 ID、段落標題、欄位名稱和原因代碼，不會有規則內容、段落內文或設定檔裡的值，所以私有設定檔除了標題以外的內容不會出現在輸出裡。沒有符合的設定檔不會列出名稱。只讀 `remote.<name>.url` 和 `remote.<name>.pushurl` 這兩種 key。remote 網址先去掉 query、fragment、使用者名稱、密碼和 port，再去掉結尾的 `/` 和 `.git`。剩下的路徑若還有 `?`、`#`、`@` 或 `:`，就不列入。剩下的部分轉成兩種形式，都是小寫。`repositories` 列的是 repo 路徑：`https://github.com/Owner/Repo.git`、`ssh://git@github.com/owner/repo` 和 `git@github.com:owner/repo.git` 都變成 `owner/repo`；Azure DevOps 的 remote 變成 `org/project/repo`，`git@ssh.dev.azure.com:v3/org/project/repo` 去掉 `v3` 這一層，`https://org@dev.azure.com/org/project/_git/repo` 去掉 `_git` 這一層。比對用的是標準 HTTPS 網址：上面的 GitHub 形式都是 `https://github.com/owner/repo`，Azure DevOps 形式都是 `https://dev.azure.com/org/project/_git/repo`，其他 host 是 `https://<host>/<path>`。只有這兩個 host 才認得 `v3` 和 `_git` 這兩層，其他 host 會當成路徑的一部分，所以 `https://git.example/org/_git/repo` 是 `org/_git/repo` 和 `https://git.example/org/_git/repo`。設定檔的某個 `repository:` 值等於其中一個網址（不分大小寫）就算符合；host 和路徑都要相同，所以兩個 host 上路徑相同不算符合。`ssh.github.com`（GitHub 走 443 port 的 SSH）當成 `github.com`，`.git` 結尾不分大小寫都會去掉。其他 host（包括 `git@github-work:owner/repo` 這種 SSH config alias）照原樣比對：只有在 `repository:` 值宣告了 `https://github-work/owner/repo` 的設定檔才會比對到。`repository:` 值本身必須是標準 HTTPS 網址，寫法見[設定檔規則](../../references/evidence.md#設定檔規則)；其他寫法（例如只寫路徑 `owner/repo`）不會比對到，設定檔有列出時會出現在 `invalid_fields`。沒帶 `--profile` 時，因為沒比對到而略過、又帶著這種值的設定檔，會在 stderr 印一行計數：`repo-context-review: N profiles skipped: repository header is not a canonical HTTPS URL; see references/evidence.md#profile-rules`（一份時是 `1 profile`）。只印份數，不印路徑或值；執行結果仍是 exit 0，JSON 不變。本機路徑和 `file://` remote 不列入。同一份設定檔裡出現兩次的規則 ID（例如雙語設定檔）只算一次，欄位以第一次出現的為準。fenced code block 裡的行不讀。
 
 ## 形狀
 
@@ -147,7 +148,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 | Flag | 說明與規則 |
 |---|---|
-| `--base` | 只有 `review`。一個 ref，比較 merge base 與 head。不能與 `--staged`、`--worktree` 並用 |
+| `--base` | `review` 和 `check-draft`。`review` 帶一個 ref，比較 merge base 與 head，不能與 `--staged`、`--worktree` 並用。`check-draft` 1.7.0 起可以帶，值是另一個也要找名稱的 commit 的完整 SHA |
 | `--staged` | 只有 `review`。暫存區對 HEAD。不能與 `--worktree`、`--head` 並用 |
 | `--worktree` | 只有 `review`。工作區中已追蹤的檔案對 HEAD。不能與 `--head` 並用 |
 | `--head` | 要檢查的 commit，預設 HEAD。`check-draft` 一定要帶，值是審查的 commit 的完整 SHA |
@@ -160,7 +161,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -177,6 +178,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `areas` 的目錄數 | 20 |
 | `prior_reverts_for_changed_paths` 搜尋的提交數 | 1,000 |
 | `profile_rules` 讀取的設定檔 | 100 份，每份最多 512 KiB |
+| `sections[].mentions_changed` 比對的變更路徑 | 會讀的 60 個加上被略過的 60 個（含檔名），再加上 32 個搜尋詞 |
 
 | Exit code | 意義 |
 |---|---|
@@ -204,17 +206,20 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### `check-draft`
 
-1.6.0 起。`check-draft --kind summary|review --head SHA [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它只讀輸入，不寫任何檔案，也不連網。它只檢查格式，不檢查內容對不對。
+1.6.0 起。`check-draft --kind summary|review --head SHA [--base SHA] [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它讀輸入，1.7.0 起也讀目前目錄所在 repository 裡 `--head` 和 `--base` 那兩個 commit；不寫任何檔案，自己也不發網路請求（partial clone 的情況見下方）。它只檢查格式，不檢查內容對不對。
 
 - 兩種都檢查：`<details>` 和 `</details>` 成對，每個程式碼區塊都有結束（縮排四個空白以上的是縮排程式碼，不算區塊開頭）；每個 `</summary>` 後面、每個 `</details>` 前面都有空行；除了 code review 的 `Diagram`，區塊都要收合；程式碼以外只用 `details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd` 這些標籤；每個 `github.com/…/blob/` 連結都固定在完整 SHA；內文和 Mermaid 裡沒有 em dash；內文（不含行內程式碼和連結網址）沒有只給審查要求者看的內容（`P0`、`P1`、`P2`、`Coverage:` 開頭的行、以完整單字出現的 `call_candidates_hop_1` 這類報告 key）；最後一個非空白行在程式碼區塊外，而且剛好是對應種類和 `--head` 的記號：`<!-- repo-context-review summary sha=<--head> -->` 或 `<!-- repo-context-review review sha=<--head> -->`。少了記號、SHA 是舊的或種類不對，都會輸出一行問題，寫出要加的記號。
 - `summary`：以 `### PR summary` 開頭，接著一行說明 PR 目的；第一個區塊之前有一到三個變更類型標籤和一個 review 時間標籤；最上層區塊依序是 `Description`（至少一個項目）、`Merge Risk`、可省略的 `High-Level Assessment`、`Files changed (N) <code>+A / -D</code>`（不能是空的）；`Merge Risk` 有整體等級，底下依序有 `Blast radius`、`Behavioral complexity`、`Potential damage`，各有等級、`💥`、`🧩` 或 `🩹` 標籤和證據項目，最後一行是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Assessed commit`。
 - `review`：以 `### Code review` 開頭，接著三個嚴重度徽章；每個數字等於該嚴重度標題底下有編號的 finding 數，沒有 finding 的標題不出現；每個 finding 都有類別，以及 `Fix prompt` 區塊，裡面的 `text` 區塊有 `Issue`、`Focus lines`、`Recommended fix` 三行，每行後面都有內容（`Focus lines` 至少一個 `- ` 項目）；只有一行 `**Confidence Score: N/5**`；有 `<details open>` 的 `Diagram` 區塊和 `mermaid` 程式碼區塊，或一行 `No diagram:`；記號前的最後一行在程式碼區塊外，是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Reviewed commit`。
 
-通過時不輸出任何內容，以 exit 0 結束。本文有問題時，每個問題一行輸出到 stderr，stdout 沒有內容，以 exit 1 結束；檔案無法讀取、輸入不是 UTF-8、輸入是空的也是 exit 1。一定要帶 `--kind`，`--head` 必須是完整的 commit SHA（40 或 64 個十六進位字元），否則以 exit 2 結束。
+通過時不輸出任何內容，以 exit 0 結束。本文有問題時，每個問題一行輸出到 stderr，stdout 沒有內容，以 exit 1 結束；檔案無法讀取、輸入不是 UTF-8、輸入是空的也是 exit 1。一定要帶 `--kind`，`--head` 必須是完整的 commit SHA（40 或 64 個十六進位字元）；1.7.0 起可以加 `--base`，同樣必須是完整的 commit SHA；不符合就以 exit 2 結束。`--head` 或 `--base` 的值是空的（例如 shell 變數沒有設定）也不是完整 SHA，同樣以 exit 2 結束，不會當成沒帶這個 flag。
+
+1.7.0 起，上面的檢查做完後，它會到目前目錄所在 repository 的 `--head` commit 裡找本文中用 backtick 包起來的名稱。名稱是行內程式碼的內容，去掉結尾的 `()`、`:行號`、`:行號-行號` 或 `#Lx-Ly`；只能有 ASCII 英文字母、數字和 `_ . / : @ $ -`，要含 `/`、`.`、`_`、`::`，或是 camelCase；URL、`--head` 這類 flag、數字或版本號、commit SHA 都不算。程式碼區塊和 `Fix prompt` 區塊裡的內容不找，因為修正建議常會提到還不存在的程式碼。那個 commit 有檔案路徑包含這個名稱，或 `git grep -F` 在某個檔案裡找到它（`a::b` 只找最後一段 `b`），就算找到。每個哪裡都找不到的名稱，會在 stderr 印一行 `` Warning: not found at <short SHA>: `名稱` ``，排在所有問題之後。Warning 不影響 exit code。有帶 `--base` 時，`--head` 找不到的名稱會用同樣方式到 `--base` 那個 commit 再找一次，兩邊都找不到才警告，這時 warning 寫成 `` Warning: not found at <head 短 SHA> or <base 短 SHA>: `名稱` ``。`--base` 請帶審查時舊內容連結用的 commit，也就是 merge base（`review` JSON 的 `old`），這樣變更刪掉、審查從 base 引用的名稱就不會被警告。沒帶 `--base` 時只找 `--head`。不在 Git repository 裡，或 `--head` 不是那裡的 commit 時，不找也不警告；`--base` 不是那裡的 commit 時略過 base，warning 只寫 `--head`。搜尋失敗當作找到。它執行 Git 時帶 `GIT_NO_LAZY_FETCH=1`，所以 Git 2.44 以上只讀 repository 裡已有的物件，即使是 partial clone 也不會下載。更舊的 Git 不認得這個變數，在 partial clone 裡 `git grep` 可能會從 promisor remote 下載缺少的 blob。
 
 | 上限 | 值 |
 |---|---|
 | 本文長度 | 65,536 字元，GitHub 對 comment 和 review 本文的上限 |
+| 查找的名稱數 | 50 個，取本文中最先出現的不重複名稱；1.7.0 起 |
 
 ## 版本政策
 
