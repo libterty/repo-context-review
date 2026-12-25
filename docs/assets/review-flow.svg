@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1194" width="760" height="1194" role="img" aria-labelledby="title" xml:lang="en">
-  <title id="title">Review workflow in two stages. Analyze: from the Git diff at pinned SHAs, trace dependencies and check project context (history, tests, rule files at the merge base, the repo profile's rules and threat model, the security checklist, tickets, review threads and bot findings), check the affected paths, compare behavior and try to disprove each finding. Deliver, for a PR review: report with evidence, draft the PR summary and code review, run check-draft, have a fresh subagent review the diagram, post a pending review, submit only when you say so, then check the drawn diagram on the PR page. Fetching a missing PR head and submitting are your decisions.</title>
+  <title id="title">Review workflow in two stages. Analyze: from the Git diff at pinned SHAs, trace dependencies and check project context (history, tests, rule files at the merge base, the repo profile's rules and threat model, the security checklist, tickets, review threads and bot findings), check the affected paths, compare behavior and try to disprove each finding. Deliver, for a PR review: report with evidence, draft the PR summary and code review, run check-draft, have a fresh subagent review the diagram, then in the same run post the PR summary and submit the code review (retrying network errors and skipping what is already posted), read both back with a status line and both links, and check the drawn diagram on the PR page. Fetching a missing PR head and saying don't post, which stops before anything is posted, are your decisions.</title>
   <rect width="760" height="1194" rx="16" fill="#f6f8fb"/>
   <g font-family="Arial, Helvetica, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif" fill="#142e49">
     <rect x="12" y="12" width="736" height="712" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#d3dde8"/>
@@ -91,25 +91,30 @@
     <path d="M240 945h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="953" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
     <text id="label-36" x="245" y="980" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Fresh subagent reviews the diagram</text>
+    <path d="M245 1000H462V974H466" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <path d="M466 969v10l8-5Z" fill="#597189"/>
+    <rect x="474" y="949" width="262" height="50" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-37" x="605" y="970" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">Said “don’t post”?</text>
+    <text id="label-38" x="605" y="990" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">Stop: drafts stay in reply</text>
     <path d="M245 995V1005" stroke="#597189" stroke-width="2" fill="none"/>
     <path d="M240 1002h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="1010" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-37" x="245" y="1037" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Post a pending review on the PR</text>
+    <text id="label-39" x="245" y="1037" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Post summary, submit review</text>
     <path d="M450 1031H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
     <rect x="474" y="1006" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
-    <text id="label-38" x="605" y="1027" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Only you see it</text>
-    <text id="label-39" x="605" y="1047" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">until you submit</text>
+    <text id="label-40" x="605" y="1027" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Retries network errors,</text>
+    <text id="label-41" x="605" y="1047" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">skips what is posted</text>
     <path d="M245 1052V1062" stroke="#597189" stroke-width="2" fill="none"/>
     <path d="M240 1059h10l-5 8Z" fill="#597189"/>
-    <rect x="40" y="1067" width="410" height="42" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
-    <text id="label-40" x="245" y="1094" text-anchor="middle" font-weight="700" font-size="18" fill="#7a4500">You say submit</text>
+    <rect x="40" y="1067" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-42" x="245" y="1094" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">Read both back from the PR</text>
     <path d="M450 1088H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
     <rect x="474" y="1063" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
-    <text id="label-41" x="605" y="1084" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Posts the summary,</text>
-    <text id="label-42" x="605" y="1104" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">then submits the review</text>
+    <text id="label-43" x="605" y="1084" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">Status line</text>
+    <text id="label-44" x="605" y="1104" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">with both links</text>
     <path d="M245 1109V1119" stroke="#597189" stroke-width="2" fill="none"/>
     <path d="M240 1116h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="1124" width="410" height="42" rx="10" fill="#193653" stroke="#193653"/>
-    <text id="label-43" x="245" y="1151" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Check the drawn diagram on the PR</text>
+    <text id="label-45" x="245" y="1151" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">Check the drawn diagram on the PR</text>
   </g>
 </svg>

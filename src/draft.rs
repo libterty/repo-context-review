@@ -157,7 +157,29 @@ pub fn check(text: &str, kind: DraftKind, head: &str) -> Vec<String> {
         DraftKind::Summary => check_summary(&draft, head, &mut problems),
         DraftKind::Review => check_review(&draft, head, &mut problems),
     }
+    check_marker(&draft, kind, head, &mut problems);
     problems
+}
+
+/// The hidden line that ends a posted body, so the next run finds the entry on the PR again.
+fn marker(kind: DraftKind, head: &str) -> String {
+    let name = match kind {
+        DraftKind::Summary => "summary",
+        DraftKind::Review => "review",
+    };
+    format!("<!-- repo-context-review {name} sha={head} -->")
+}
+
+/// The last non-blank line must be the marker for this kind and the reviewed commit.
+fn check_marker(draft: &Draft, kind: DraftKind, head: &str, problems: &mut Vec<String>) {
+    let expected = marker(kind, head);
+    let last = draft.content().last();
+    let prose = last.is_some_and(|(i, _)| draft.lines.get(i).is_some_and(|l| l.prose));
+    if !prose || last.map(|(_, t)| t) != Some(expected.as_str()) {
+        problems.push(format!(
+            "End the body with the marker line `{expected}`, so the next run finds this entry."
+        ));
+    }
 }
 
 /// Only the Diagram section of a code review opens by default.
