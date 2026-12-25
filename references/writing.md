@@ -262,7 +262,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 What the drafts do with them:
 
 - An open issue you would raise yourself gets no inline comment and no numbered finding. List it under `**Already raised**` in the code review body with a link to the thread. Add one sentence only if you found something the thread does not say, such as a second caller.
-- Leave a settled issue out, unless the reviewed head makes it worse than when it was settled: a new caller reaches it, the damage grows, or the fix was undone. Then it is a new finding. Say what got worse and link the earlier thread.
+- Leave a settled issue out, unless the reviewed head makes it worse than when it was settled: a new caller reaches it, the damage grows, or the fix was undone. Then it is a new finding. Say what got worse and link the earlier thread. A problem that the fix itself brings in is also a new finding ([fixes of existing findings](evidence.md#fixes-of-existing-findings)).
 - Verdicts on automated reviewer findings go in the requester's report ([Existing findings](report.md#existing-findings)), not in the posted bodies. Do not reply in an automated reviewer's thread unless the user asks.
 
 ## Tone
@@ -549,7 +549,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 草稿怎麼處理這些內容：
 
 - 還沒解決、你自己也會提的問題，不發 inline comment，也不編成 finding。在 code review 本文的 `**Already raised**` 底下列出來，附上討論串的連結。只有查到討論串沒講的事，例如還有第二個呼叫端，才補一句。
-- 已經處理的問題不要再寫，除非這次審查的 head 讓情況比當時更糟：有新的呼叫端走到它、損害變大，或修正被改回去。這時候就是新的 finding，要寫出哪裡變糟，並附上之前那個討論串的連結。
+- 已經處理的問題不要再寫，除非這次審查的 head 讓情況比當時更糟：有新的呼叫端走到它、損害變大，或修正被改回去。這時候就是新的 finding，要寫出哪裡變糟，並附上之前那個討論串的連結。修正本身帶出來的問題也是新的 finding（見[修正既有 finding 的 commit](evidence.md#修正既有-finding-的-commit)）。
 - 對自動 reviewer finding 的判斷寫在給要求審查的人的報告裡（見[既有的 finding](report.md#既有的-finding)），不放進發到 PR 的內容。使用者沒要求，就不要在自動 reviewer 的討論串回覆。
 
 ## 語氣
