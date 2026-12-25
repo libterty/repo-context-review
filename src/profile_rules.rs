@@ -61,15 +61,17 @@ pub struct NotActive {
     pub status: &'static str,
 }
 
-/// The `profile_rules` value for a review of `changed` in the checkout of `git`. `terms` are
-/// the `--term` values, which mark the sections that mention them.
+/// The `profile_rules` value for a review of `changed` in the checkout of `git`. `read` are the
+/// changed files the review reads, and `terms` the `--term` values; both mark the sections
+/// that mention them.
 pub fn profile_rules(
     git: &Git,
     given: Option<&Path>,
     changed: &[RepoPath],
+    read: &[&RepoPath],
     terms: &[String],
 ) -> Result<ProfileRules, String> {
-    let mentions = TermMatcher::new(&mention_needles(changed, terms))?;
+    let mentions = TermMatcher::new(&mention_needles(read, terms))?;
     let remotes: Vec<remote::Remote> = git
         .remote_urls()?
         .iter()
@@ -143,15 +145,15 @@ fn matched(profile: &Profile, remotes: &[String]) -> Option<String> {
         .cloned()
 }
 
-/// At most this many changed paths, with their file names, mark sections: as many as a review
-/// reads for hunks. The `--term` values are capped at `terms::MAX_TERMS`, as in the search.
+/// At most this many changed paths, with their file names, mark sections: the files a review
+/// reads for hunks, which leave out skipped files and put the `--focus` first. The `--term` values are capped at `terms::MAX_TERMS`, as in the search.
 pub const MENTION_PATHS: usize = 60;
 
 /// What a section is checked for: the first `MAX_TERMS` distinct `--term` values, and the first
-/// `MENTION_PATHS` UTF-8 changed paths and their file names, without repeats. Matching is
+/// `MENTION_PATHS` UTF-8 paths of `read` and their file names, without repeats. Matching is
 /// case-sensitive and follows the term search's word boundaries, so `mod.rs` does not match
 /// inside `my_mod.rs`.
-fn mention_needles(changed: &[RepoPath], terms: &[String]) -> Vec<String> {
+fn mention_needles(read: &[&RepoPath], terms: &[String]) -> Vec<String> {
     let mut seen = HashSet::new();
     let terms: Vec<&str> = terms
         .iter()
@@ -159,7 +161,7 @@ fn mention_needles(changed: &[RepoPath], terms: &[String]) -> Vec<String> {
         .filter(|term| !term.is_empty() && seen.insert(*term))
         .take(crate::terms::MAX_TERMS)
         .collect();
-    let paths: Vec<&str> = changed
+    let paths: Vec<&str> = read
         .iter()
         .filter_map(|path| std::str::from_utf8(path.as_bytes()).ok())
         .take(MENTION_PATHS)
@@ -251,6 +253,10 @@ mod tests {
             .collect()
     }
 
+    fn refs(paths: &[RepoPath]) -> Vec<&RepoPath> {
+        paths.iter().collect()
+    }
+
     const PROFILE: &str = "# P\n`repository: https://github.com/example-org/shop`\n\
 - **T1** Tests.\n  `paths: src/test/**`\n\
 - **D1** Docs.\n  `paths: docs/** *.md`\n\
@@ -304,7 +310,8 @@ mod tests {
 
     fn listed(changed: &[&str], terms: &[&str]) -> Vec<(String, bool)> {
         let terms: Vec<String> = terms.iter().map(|t| (*t).to_owned()).collect();
-        let matcher = TermMatcher::new(&mention_needles(&paths(changed), &terms)).expect("matcher");
+        let matcher =
+            TermMatcher::new(&mention_needles(&refs(&paths(changed)), &terms)).expect("matcher");
         sections(&parse::parse(PROSE), PROSE, &matcher)
             .into_iter()
             .map(|s| (s.heading, s.mentions_changed))
@@ -367,7 +374,7 @@ mod tests {
         changed.insert(0, "src/api/server.py".to_owned());
         changed.push("modules/app/locals.tf".to_owned());
         let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
-        let needles = mention_needles(&paths(&changed), &late("sidecar"));
+        let needles = mention_needles(&refs(&paths(&changed)), &late("sidecar"));
         assert_eq!(
             needles.len(),
             crate::terms::MAX_TERMS + 2 * MENTION_PATHS,

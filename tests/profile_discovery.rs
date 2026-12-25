@@ -207,6 +207,40 @@ fn sections_list_headings_in_order_and_which_mention_the_change() {
 }
 
 #[test]
+fn sections_are_marked_by_the_files_the_review_reads() {
+    let fx = Fixture::minimal();
+    // The lockfile sorts first but is skipped; the focused file sorts after 60 others.
+    fx.write("a/Cargo.lock", "# lock\n");
+    for i in 0..60 {
+        fx.write(&format!("gen/f{i:02}.txt"), "x\n");
+    }
+    fx.write("zz/focus.rs", "fn f() {}\n");
+    fx.git(&["add", "-A"]);
+    let path = fx.tempdir().join("prose.md");
+    let profile = format!(
+        "{SHOP}\n## Locks\nSee `a/Cargo.lock`.\n\n## Last generated\nSee `gen/f59.txt`.\n\n\
+## Focus\nSee `zz/focus.rs`.\n"
+    );
+    std::fs::write(&path, profile).expect("write profile");
+    let given = path.to_str().expect("utf8 path");
+    let marks = |extra: &[&str]| -> Vec<bool> {
+        let mut args = vec!["review", "--staged", "--profile", given];
+        args.extend(extra);
+        let report = fx.call(&args);
+        rules(&report)["profiles"][0]["sections"]
+            .as_array()
+            .expect("sections")
+            .iter()
+            .map(|s| s["mentions_changed"].as_bool().expect("bool"))
+            .collect()
+    };
+    // The skipped lockfile takes no slot, so all 60 generated files are read.
+    assert_eq!(marks(&[]), [false, true, false]);
+    // The focused file comes first and pushes out the last generated file.
+    assert_eq!(marks(&["--focus", "zz"]), [false, false, true]);
+}
+
+#[test]
 fn an_unreadable_profile_fails_the_run() {
     let fx = changed_repo(&[]);
     let missing = fx.tempdir().join("missing.md");
