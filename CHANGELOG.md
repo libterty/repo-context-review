@@ -8,6 +8,10 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Changed
+
+- A PR comment or finding opens with a concrete outcome, such as which file stops being written or which request fails, not with a characterization such as the blast radius, the severity or the category; those belong in the finding title and the severity label ([#208](https://github.com/libterty/repo-context-review/issues/208)).
+
 ## [1.6.1] - 2026-12-25
 
 ### Changed
