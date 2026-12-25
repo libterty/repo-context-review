@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use crate::paths::{RepoPath, os_from_bytes};
 
 pub use command::{
-    ENV, PREFIX, REVERT_SCAN, changed_args, command, edits_args, full_args, literal_pathspec,
-    log_args, rev_args, revert_log_args, run,
+    ENV, PREFIX, REVERT_SCAN, changed_args, command, edits_args, full_args, grep_args,
+    literal_pathspec, log_args, rev_args, revert_log_args, run,
 };
 use command::{git_error, guard_command, os_args, output_of, spawn_piped};
 pub use objects::{Object, ObjectStream};
@@ -152,6 +152,16 @@ impl Git {
             Some(0) => Ok(parse_remote_urls(&output.stdout)),
             // `--get-regexp` exits 1 when no key matches.
             Some(1) if output.stdout.is_empty() => Ok(Vec::new()),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// Whether a file in the tree of `commit` contains the fixed string `text`.
+    pub fn grep_finds(&self, commit: &str, text: &str) -> Result<bool, String> {
+        let output = output_of(command(self.dir.as_deref(), &grep_args(commit, text)))?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
             _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
         }
     }

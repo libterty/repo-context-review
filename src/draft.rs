@@ -3,17 +3,21 @@
 //!
 //! It reads one body and returns one line per problem. It checks shape, not content: the
 //! sections and their order, the labels, the pinned links, the reviewed commit, and the
-//! markup GitHub renders. It reads only the input; nothing is written and nothing is fetched.
+//! markup GitHub renders. Then it warns about backticked names and paths that the reviewed
+//! commit of the repository in the current directory does not contain; a warning never fails
+//! the check. Nothing is written, and Git runs with `GIT_NO_LAZY_FETCH` (Git 2.44+ honors it).
 //!
 //! This file holds the entry point and the checks both kinds share: markup, collapsed
 //! sections and requester lines. `parse` splits the body into lines and `<details>`
-//! sections, `summary` checks a PR summary and `review` checks a code review.
+//! sections, `summary` checks a PR summary, `review` checks a code review and `names` looks
+//! the backticked names up at the reviewed commit.
 
 use std::io::Read;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+mod names;
 mod parse;
 mod review;
 mod summary;
@@ -71,9 +75,23 @@ static REPORT_KEY: LazyLock<Regex> =
     LazyLock::new(|| rx(&format!(r"\b({})\b", REPORT_KEYS.join("|"))));
 static LINK_TARGET: LazyLock<Regex> = LazyLock::new(|| rx(r"\]\([^)\s]*\)|https?://\S+"));
 
-/// Read FILE, or standard input when `path` is `None` or `-`, and check it. The error holds
-/// one problem per line.
-pub fn run(path: Option<&str>, kind: DraftKind, head: &str) -> Result<(), String> {
+/// What `run` found: the layout problems, which fail the check, and the warnings about
+/// backticked names the reviewed commit does not contain, which never do.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    pub problems: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// Read FILE, or standard input when `path` is `None` or `-`, and check it. A name the commit
+/// `head` lacks is looked up at `base` too, when given. The error is input that could not be
+/// read.
+pub fn run(
+    path: Option<&str>,
+    kind: DraftKind,
+    head: &str,
+    base: Option<&str>,
+) -> Result<Checked, String> {
     let bytes = match path {
         None | Some("-") => read_limited(std::io::stdin().lock(), "standard input")?,
         Some(path) => {
@@ -83,12 +101,10 @@ pub fn run(path: Option<&str>, kind: DraftKind, head: &str) -> Result<(), String
         }
     };
     let text = String::from_utf8(bytes).map_err(|_| "The input is not valid UTF-8.".to_owned())?;
-    let problems = check(&text, kind, head);
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(problems.join("\n"))
-    }
+    Ok(Checked {
+        problems: check(&text, kind, head),
+        warnings: names::warnings(&text, head, base),
+    })
 }
 
 fn read_limited(reader: impl Read, name: &str) -> Result<Vec<u8>, String> {

@@ -5,9 +5,12 @@
 // Tests spawn the built binary, which the crate bans in src/.
 #![allow(clippy::disallowed_methods)]
 
+mod common;
+
 use std::path::Path;
 use std::process::Command;
 
+use common::Fixture;
 use repo_context_review::draft::{self, DraftKind};
 
 const BIN: &str = env!("CARGO_BIN_EXE_repo-context-review");
@@ -350,6 +353,7 @@ fn cli_usage_errors_exit_2() {
         vec!["--kind", "summary"],
         vec!["--kind", "summary", "--head", "3f1c9a7"],
         vec!["--kind", "summary", "--head", "main"],
+        vec!["--kind", "summary", "--head", ""],
         vec!["--kind", "summary", "--head", HEAD, "--staged"],
     ] {
         let (code, stdout, _) = cli(&args, &summary());
@@ -508,5 +512,236 @@ fn cli_rejects_limit() {
             &summary(),
         );
         assert_eq!(code, Some(2), "--limit {limit}");
+    }
+}
+
+// Backticked names the reviewed commit does not contain: warnings on stderr, never a failure.
+
+/// Runs check-draft in `cwd` on `body`, written outside the repository, and returns the exit
+/// code and stderr. Stdout is always empty.
+fn cli_in(fx: &Fixture, cwd: &Path, kind: &str, head: &str, body: &str) -> (Option<i32>, String) {
+    cli_with(fx, cwd, &["--kind", kind, "--head", head], body)
+}
+
+/// Runs check-draft in `cwd` with `args` on `body`, written outside the repository.
+fn cli_with(fx: &Fixture, cwd: &Path, args: &[&str], body: &str) -> (Option<i32>, String) {
+    let file = fx.tempdir().join("draft.md");
+    std::fs::write(&file, body).expect("write draft");
+    let file = file.to_str().expect("utf8 path");
+    let mut all = vec!["check-draft"];
+    all.extend_from_slice(args);
+    all.push(file);
+    let out = fx.run_in(cwd, &all);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// The payment fixture plus the other names the summary example mentions, committed alone so
+/// `notes.md` stays staged and is not at HEAD.
+fn reviewed_repo() -> Fixture {
+    let fx = Fixture::payment();
+    fx.write(
+        "orders/billing.py",
+        "def place_order(items):\n    return items\n",
+    );
+    fx.git(&["add", "orders/billing.py"]);
+    fx.git(&["commit", "-qm", "Add billing", "--", "orders/billing.py"]);
+    fx
+}
+
+/// The summary example for the payment fixture's HEAD, with `description` as its last bullet.
+fn payment_summary(fx: &Fixture, description: &str) -> (String, String) {
+    let head = fx.rev("HEAD");
+    let text = summary()
+        .replace(HEAD, &head)
+        .replace(&HEAD[..7], &head[..7]);
+    (head, replace_once(&text, "No tests change.", description))
+}
+
+#[test]
+fn names_found_at_the_head_commit_give_no_warning() {
+    let fx = reviewed_repo();
+    let (head, text) = payment_summary(
+        &fx,
+        "No tests change in `tests/test_order.py:1`, `orders/` or `analytics/report.py`.",
+    );
+    assert_eq!(
+        cli_in(&fx, &fx.repo, "summary", &head, &text),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
+fn an_unknown_name_warns_and_still_passes() {
+    let fx = reviewed_repo();
+    let (head, text) = payment_summary(
+        &fx,
+        "No tests change for `payable_total()`, `orders/refunds.py`, `notes.md` or `--head`.",
+    );
+    let short = &head[..7];
+    assert_eq!(
+        cli_in(&fx, &fx.repo, "summary", &head, &text),
+        (
+            Some(0),
+            format!(
+                "Warning: not found at {short}: `payable_total`\n\
+                 Warning: not found at {short}: `orders/refunds.py`\n\
+                 Warning: not found at {short}: `notes.md`\n"
+            )
+        )
+    );
+}
+
+#[test]
+fn fix_prompt_names_are_not_looked_up() {
+    let fx = reviewed_repo();
+    let head = fx.rev("HEAD");
+    let text = "### Code review\n\n<details>\n<summary>Fix prompt</summary>\n\n\
+                Add `refund_cents()` next to `payable_cents`.\n\n</details>\n\n\
+                See `missing_helper`.\n";
+    let (code, stderr) = cli_in(&fx, &fx.repo, "review", &head, text);
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("`missing_helper`"), "{stderr}");
+    assert!(!stderr.contains("refund_cents"), "{stderr}");
+}
+
+#[test]
+fn layout_problems_still_exit_1_and_come_before_the_warnings() {
+    let fx = reviewed_repo();
+    let (head, text) = payment_summary(&fx, "No tests change \u{2014} `missing_helper`.");
+    let (code, stderr) = cli_in(&fx, &fx.repo, "summary", &head, &text);
+    assert_eq!(code, Some(1));
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 2, "{stderr}");
+    assert!(lines[0].contains("em dash"), "{stderr}");
+    assert_eq!(
+        lines[1],
+        format!("Warning: not found at {}: `missing_helper`", &head[..7])
+    );
+}
+
+#[test]
+fn no_lookup_outside_a_repository_or_for_a_head_that_is_not_there() {
+    let text = replace_once(
+        &summary(),
+        "No tests change.",
+        "No tests change for `missing_helper`.",
+    );
+    let plain = Fixture::plain("dir");
+    assert_eq!(
+        cli_in(&plain, &plain.repo, "summary", HEAD, &text),
+        (Some(0), String::new())
+    );
+    let fx = reviewed_repo();
+    assert_eq!(
+        cli_in(&fx, &fx.repo, "summary", HEAD, &text),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
+fn a_lowercase_rust_path_is_looked_up() {
+    let fx = reviewed_repo();
+    let (head, text) = payment_summary(
+        &fx,
+        "No tests change for `draft::rnu` or `pricing::payable_cents`.",
+    );
+    assert_eq!(
+        cli_in(&fx, &fx.repo, "summary", &head, &text),
+        (
+            Some(0),
+            format!("Warning: not found at {}: `draft::rnu`\n", &head[..7])
+        )
+    );
+}
+
+/// `reviewed_repo` plus a head commit that deletes the ADR and renames `test_empty`, and the
+/// base and head SHAs.
+fn removing_repo() -> (Fixture, String, String) {
+    let fx = reviewed_repo();
+    let base = fx.rev("HEAD");
+    fx.git(&["rm", "-q", "docs/adr/004-payment.md"]);
+    fx.write(
+        "tests/test_order.py",
+        "from orders.pricing import payable_cents\n\n\
+         def test_no_items():\n    assert payable_cents([]) == 0\n",
+    );
+    fx.git(&["add", "tests/test_order.py"]);
+    let paths = ["docs/adr/004-payment.md", "tests/test_order.py"];
+    fx.git(&[&["commit", "-qm", "Drop the ADR", "--"][..], &paths[..]].concat());
+    let head = fx.rev("HEAD");
+    (fx, base, head)
+}
+
+const REMOVED: &str =
+    "No tests change for `test_empty()`, `docs/adr/004-payment.md` or `missing_helper`.";
+
+fn removed_summary(head: &str) -> String {
+    let text = summary()
+        .replace(HEAD, head)
+        .replace(&HEAD[..7], &head[..7]);
+    replace_once(&text, "No tests change.", REMOVED)
+}
+
+#[test]
+fn names_removed_since_the_base_give_no_warning_with_base() {
+    let (fx, base, head) = removing_repo();
+    let text = removed_summary(&head);
+    let args = ["--kind", "summary", "--head", &head, "--base", &base];
+    assert_eq!(
+        cli_with(&fx, &fx.repo, &args, &text),
+        (
+            Some(0),
+            format!(
+                "Warning: not found at {} or {}: `missing_helper`\n",
+                &head[..7],
+                &base[..7]
+            )
+        )
+    );
+}
+
+#[test]
+fn without_base_removed_names_still_warn() {
+    let (fx, _, head) = removing_repo();
+    let text = removed_summary(&head);
+    let (code, stderr) = cli_in(&fx, &fx.repo, "summary", &head, &text);
+    assert_eq!(code, Some(0));
+    let short = &head[..7];
+    assert_eq!(
+        stderr,
+        format!(
+            "Warning: not found at {short}: `test_empty`\n\
+             Warning: not found at {short}: `docs/adr/004-payment.md`\n\
+             Warning: not found at {short}: `missing_helper`\n"
+        )
+    );
+}
+
+#[test]
+fn a_base_that_is_not_a_commit_here_is_skipped() {
+    let (fx, _, head) = removing_repo();
+    let text = removed_summary(&head);
+    let args = ["--kind", "summary", "--head", &head, "--base", OTHER];
+    let (code, stderr) = cli_with(&fx, &fx.repo, &args, &text);
+    assert_eq!(code, Some(0));
+    assert_eq!(stderr.lines().count(), 3, "{stderr}");
+    assert!(stderr.contains(&format!("not found at {}: `test_empty`", &head[..7])));
+}
+
+#[test]
+fn cli_base_needs_a_full_sha() {
+    let (fx, _, head) = removing_repo();
+    let text = removed_summary(&head);
+    // An explicit empty `--base`, such as an unset `$BASE`, is an error, not "no --base".
+    for base in ["main", "abc1234", "HEAD~1", ""] {
+        let args = ["--kind", "summary", "--head", &head, "--base", base];
+        let (code, stderr) = cli_with(&fx, &fx.repo, &args, &text);
+        assert_eq!(code, Some(2), "--base {base:?}: {stderr}");
+        let message = "check-draft --base needs the full SHA of a commit.";
+        assert!(stderr.contains(message), "{stderr}");
     }
 }

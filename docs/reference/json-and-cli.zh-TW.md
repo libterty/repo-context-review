@@ -148,7 +148,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 | Flag | 說明與規則 |
 |---|---|
-| `--base` | 只有 `review`。一個 ref，比較 merge base 與 head。不能與 `--staged`、`--worktree` 並用 |
+| `--base` | `review` 和 `check-draft`。`review` 帶一個 ref，比較 merge base 與 head，不能與 `--staged`、`--worktree` 並用。`check-draft` 1.7.0 起可以帶，值是另一個也要找名稱的 commit 的完整 SHA |
 | `--staged` | 只有 `review`。暫存區對 HEAD。不能與 `--worktree`、`--head` 並用 |
 | `--worktree` | 只有 `review`。工作區中已追蹤的檔案對 HEAD。不能與 `--head` 並用 |
 | `--head` | 要檢查的 commit，預設 HEAD。`check-draft` 一定要帶，值是審查的 commit 的完整 SHA |
@@ -161,7 +161,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -206,17 +206,20 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### `check-draft`
 
-1.6.0 起。`check-draft --kind summary|review --head SHA [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它只讀輸入，不寫任何檔案，也不連網。它只檢查格式，不檢查內容對不對。
+1.6.0 起。`check-draft --kind summary|review --head SHA [--base SHA] [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它讀輸入，1.7.0 起也讀目前目錄所在 repository 裡 `--head` 和 `--base` 那兩個 commit；不寫任何檔案，自己也不發網路請求（partial clone 的情況見下方）。它只檢查格式，不檢查內容對不對。
 
 - 兩種都檢查：`<details>` 和 `</details>` 成對，每個程式碼區塊都有結束（縮排四個空白以上的是縮排程式碼，不算區塊開頭）；每個 `</summary>` 後面、每個 `</details>` 前面都有空行；除了 code review 的 `Diagram`，區塊都要收合；程式碼以外只用 `details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd` 這些標籤；每個 `github.com/…/blob/` 連結都固定在完整 SHA；內文和 Mermaid 裡沒有 em dash；內文（不含行內程式碼和連結網址）沒有只給審查要求者看的內容（`P0`、`P1`、`P2`、`Coverage:` 開頭的行、以完整單字出現的 `call_candidates_hop_1` 這類報告 key）。
 - `summary`：以 `### PR summary` 開頭，接著一行說明 PR 目的；第一個區塊之前有一到三個變更類型標籤和一個 review 時間標籤；最上層區塊依序是 `Description`（至少一個項目）、`Merge Risk`、可省略的 `High-Level Assessment`、`Files changed (N) <code>+A / -D</code>`（不能是空的）；`Merge Risk` 有整體等級，底下依序有 `Blast radius`、`Behavioral complexity`、`Potential damage`，各有等級、`💥`、`🧩` 或 `🩹` 標籤和證據項目，最後一行是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Assessed commit`。
 - `review`：以 `### Code review` 開頭，接著三個嚴重度徽章；每個數字等於該嚴重度標題底下有編號的 finding 數，沒有 finding 的標題不出現；每個 finding 都有類別，以及 `Fix prompt` 區塊，裡面的 `text` 區塊有 `Issue`、`Focus lines`、`Recommended fix` 三行，每行後面都有內容（`Focus lines` 至少一個 `- ` 項目）；只有一行 `**Confidence Score: N/5**`；有 `<details open>` 的 `Diagram` 區塊和 `mermaid` 程式碼區塊，或一行 `No diagram:`；最後一行在程式碼區塊外，是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Reviewed commit`。
 
-通過時不輸出任何內容，以 exit 0 結束。本文有問題時，每個問題一行輸出到 stderr，stdout 沒有內容，以 exit 1 結束；檔案無法讀取、輸入不是 UTF-8、輸入是空的也是 exit 1。一定要帶 `--kind`，`--head` 必須是完整的 commit SHA（40 或 64 個十六進位字元），否則以 exit 2 結束。
+通過時不輸出任何內容，以 exit 0 結束。本文有問題時，每個問題一行輸出到 stderr，stdout 沒有內容，以 exit 1 結束；檔案無法讀取、輸入不是 UTF-8、輸入是空的也是 exit 1。一定要帶 `--kind`，`--head` 必須是完整的 commit SHA（40 或 64 個十六進位字元）；1.7.0 起可以加 `--base`，同樣必須是完整的 commit SHA；不符合就以 exit 2 結束。`--head` 或 `--base` 的值是空的（例如 shell 變數沒有設定）也不是完整 SHA，同樣以 exit 2 結束，不會當成沒帶這個 flag。
+
+1.7.0 起，上面的檢查做完後，它會到目前目錄所在 repository 的 `--head` commit 裡找本文中用 backtick 包起來的名稱。名稱是行內程式碼的內容，去掉結尾的 `()`、`:行號`、`:行號-行號` 或 `#Lx-Ly`；只能有 ASCII 英文字母、數字和 `_ . / : @ $ -`，要含 `/`、`.`、`_`、`::`，或是 camelCase；URL、`--head` 這類 flag、數字或版本號、commit SHA 都不算。程式碼區塊和 `Fix prompt` 區塊裡的內容不找，因為修正建議常會提到還不存在的程式碼。那個 commit 有檔案路徑包含這個名稱，或 `git grep -F` 在某個檔案裡找到它（`a::b` 只找最後一段 `b`），就算找到。每個哪裡都找不到的名稱，會在 stderr 印一行 `` Warning: not found at <short SHA>: `名稱` ``，排在所有問題之後。Warning 不影響 exit code。有帶 `--base` 時，`--head` 找不到的名稱會用同樣方式到 `--base` 那個 commit 再找一次，兩邊都找不到才警告，這時 warning 寫成 `` Warning: not found at <head 短 SHA> or <base 短 SHA>: `名稱` ``。`--base` 請帶審查時舊內容連結用的 commit，也就是 merge base（`review` JSON 的 `old`），這樣變更刪掉、審查從 base 引用的名稱就不會被警告。沒帶 `--base` 時只找 `--head`。不在 Git repository 裡，或 `--head` 不是那裡的 commit 時，不找也不警告；`--base` 不是那裡的 commit 時略過 base，warning 只寫 `--head`。搜尋失敗當作找到。它執行 Git 時帶 `GIT_NO_LAZY_FETCH=1`，所以 Git 2.44 以上只讀 repository 裡已有的物件，即使是 partial clone 也不會下載。更舊的 Git 不認得這個變數，在 partial clone 裡 `git grep` 可能會從 promisor remote 下載缺少的 blob。
 
 | 上限 | 值 |
 |---|---|
 | 本文長度 | 65,536 字元，GitHub 對 comment 和 review 本文的上限 |
+| 查找的名稱數 | 50 個，取本文中最先出現的不重複名稱；1.7.0 起 |
 
 ## 版本政策
 
