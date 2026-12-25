@@ -234,10 +234,40 @@ fn sections_are_marked_by_the_files_the_review_reads() {
             .map(|s| s["mentions_changed"].as_bool().expect("bool"))
             .collect()
     };
-    // The skipped lockfile takes no slot, so all 60 generated files are read.
-    assert_eq!(marks(&[]), [false, true, false]);
+    // The skipped lockfile takes no slot, so all 60 generated files are read; its path still
+    // marks its section.
+    assert_eq!(marks(&[]), [true, true, false]);
     // The focused file comes first and pushes out the last generated file.
-    assert_eq!(marks(&["--focus", "zz"]), [false, false, true]);
+    assert_eq!(marks(&["--focus", "zz"]), [true, false, true]);
+}
+
+#[test]
+fn a_skipped_file_still_marks_the_section_that_names_it() {
+    let fx = Fixture::minimal();
+    fx.write("config/secrets.yaml", "token: synthetic\n");
+    fx.git(&["add", "-A"]);
+    let path = fx.tempdir().join("prose.md");
+    let profile = format!(
+        "{SHOP}\n## Secrets\nRotate `config/secrets.yaml` after a change.\n\n\
+## Names\nThe file `secrets.yaml` is generated.\n\n## Other\nNothing.\n"
+    );
+    std::fs::write(&path, profile).expect("write profile");
+    let report = fx.call(&[
+        "review",
+        "--staged",
+        "--profile",
+        path.to_str().expect("utf8"),
+    ]);
+    let stdout = report.to_string();
+    assert!(!stdout.contains("synthetic"), "{stdout}");
+    let marks: Vec<bool> = rules(&report)["profiles"][0]["sections"]
+        .as_array()
+        .expect("sections")
+        .iter()
+        .map(|s| s["mentions_changed"].as_bool().expect("bool"))
+        .collect();
+    // The skipped file is not read, but its path and its name still mark sections.
+    assert_eq!(marks, [true, true, false]);
 }
 
 #[test]

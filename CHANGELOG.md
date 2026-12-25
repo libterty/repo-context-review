@@ -10,7 +10,7 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ### Added
 
-- Each profile in `profile_rules.profiles[]` has `sections`: the profile's `##` to `######` headings in file order, each with `mentions_changed`, true when the section names a changed path, a changed file's name or a `--term` value. Only headings are printed, never section text ([#172](https://github.com/libterty/repo-context-review/issues/172)).
+- Each profile in `profile_rules.profiles[]` has `sections`: the profile's `##` to `######` headings in file order, each with `mentions_changed`, true when the section names a changed path, a changed file's name or a `--term` value. Skipped files such as lockfiles and secrets are matched by path and name too, without reading them. Only headings are printed, never section text ([#172](https://github.com/libterty/repo-context-review/issues/172)).
 
 ### Changed
 

@@ -62,8 +62,8 @@ pub struct NotActive {
 }
 
 /// The `profile_rules` value for a review of `changed` in the checkout of `git`. `read` are the
-/// changed files the review reads, and `terms` the `--term` values; both mark the sections
-/// that mention them.
+/// changed files the review reads, and `terms` the `--term` values; they, and the paths of the
+/// skipped changed files, mark the sections that mention them.
 pub fn profile_rules(
     git: &Git,
     given: Option<&Path>,
@@ -71,7 +71,7 @@ pub fn profile_rules(
     read: &[&RepoPath],
     terms: &[String],
 ) -> Result<ProfileRules, String> {
-    let mentions = TermMatcher::new(&mention_needles(read, terms))?;
+    let mentions = TermMatcher::new(&mention_needles(read, changed, terms))?;
     let remotes: Vec<remote::Remote> = git
         .remote_urls()?
         .iter()
@@ -146,14 +146,17 @@ fn matched(profile: &Profile, remotes: &[String]) -> Option<String> {
 }
 
 /// At most this many changed paths, with their file names, mark sections: the files a review
-/// reads for hunks, which leave out skipped files and put the `--focus` first. The `--term` values are capped at `terms::MAX_TERMS`, as in the search.
+/// reads for hunks, which leave out skipped files and put the `--focus` first. Skipped files,
+/// which the review does not read, take none of these slots and are matched by path and name
+/// only, up to the same number again. The `--term` values are capped at `terms::MAX_TERMS`, as
+/// in the search.
 pub const MENTION_PATHS: usize = 60;
 
-/// What a section is checked for: the first `MAX_TERMS` distinct `--term` values, and the first
-/// `MENTION_PATHS` UTF-8 paths of `read` and their file names, without repeats. Matching is
+/// What a section is checked for: the first `MAX_TERMS` distinct `--term` values, and the
+/// UTF-8 paths of `mention_paths` and their file names, without repeats. Matching is
 /// case-sensitive and follows the term search's word boundaries, so `mod.rs` does not match
 /// inside `my_mod.rs`.
-fn mention_needles(read: &[&RepoPath], terms: &[String]) -> Vec<String> {
+fn mention_needles(read: &[&RepoPath], changed: &[RepoPath], terms: &[String]) -> Vec<String> {
     let mut seen = HashSet::new();
     let terms: Vec<&str> = terms
         .iter()
@@ -161,11 +164,7 @@ fn mention_needles(read: &[&RepoPath], terms: &[String]) -> Vec<String> {
         .filter(|term| !term.is_empty() && seen.insert(*term))
         .take(crate::terms::MAX_TERMS)
         .collect();
-    let paths: Vec<&str> = read
-        .iter()
-        .filter_map(|path| std::str::from_utf8(path.as_bytes()).ok())
-        .take(MENTION_PATHS)
-        .collect();
+    let paths = mention_paths(read, changed);
     let names = paths
         .iter()
         .map(|path| path.rsplit('/').next().unwrap_or(path));
@@ -178,6 +177,23 @@ fn mention_needles(read: &[&RepoPath], terms: &[String]) -> Vec<String> {
         .filter(|needle| !needle.is_empty() && seen.insert(*needle))
         .map(str::to_owned)
         .collect()
+}
+
+/// The first `MENTION_PATHS` UTF-8 paths of `read`, the files the review reads, then the first
+/// `MENTION_PATHS` UTF-8 paths of `changed` that are skipped. A skipped file's content is never
+/// read; only its path and name are compared.
+fn mention_paths<'p>(read: &[&'p RepoPath], changed: &'p [RepoPath]) -> Vec<&'p str> {
+    let utf8 = |path: &'p RepoPath| std::str::from_utf8(path.as_bytes()).ok();
+    let read = read
+        .iter()
+        .filter_map(|path| utf8(path))
+        .take(MENTION_PATHS);
+    let skipped = changed
+        .iter()
+        .filter(|path| crate::rules::is_skipped(path.as_bytes()))
+        .filter_map(utf8)
+        .take(MENTION_PATHS);
+    read.chain(skipped).collect()
 }
 
 /// The headings of `profile`, read from `text`, each marked when one of its lines holds a match
@@ -310,8 +326,9 @@ mod tests {
 
     fn listed(changed: &[&str], terms: &[&str]) -> Vec<(String, bool)> {
         let terms: Vec<String> = terms.iter().map(|t| (*t).to_owned()).collect();
+        let changed = paths(changed);
         let matcher =
-            TermMatcher::new(&mention_needles(&refs(&paths(changed)), &terms)).expect("matcher");
+            TermMatcher::new(&mention_needles(&refs(&changed), &changed, &terms)).expect("matcher");
         sections(&parse::parse(PROSE), PROSE, &matcher)
             .into_iter()
             .map(|s| (s.heading, s.mentions_changed))
@@ -373,13 +390,21 @@ mod tests {
         let mut changed: Vec<String> = (0..5000).map(|i| format!("gen/f{i}.txt")).collect();
         changed.insert(0, "src/api/server.py".to_owned());
         changed.push("modules/app/locals.tf".to_owned());
+        changed.extend((0..5000).map(|i| format!("vendor/v{i}.js")));
         let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
-        let needles = mention_needles(&refs(&paths(&changed)), &late("sidecar"));
+        let changed = paths(&changed);
+        let read: Vec<&RepoPath> = refs(&changed)
+            .into_iter()
+            .filter(|path| !crate::rules::is_skipped(path.as_bytes()))
+            .collect();
+        let needles = mention_needles(&read, &changed, &late("sidecar"));
         assert_eq!(
             needles.len(),
-            crate::terms::MAX_TERMS + 2 * MENTION_PATHS,
-            "terms, paths and file names are capped"
+            crate::terms::MAX_TERMS + 4 * MENTION_PATHS,
+            "terms, read paths, skipped paths and their file names are capped"
         );
+        assert!(needles.iter().any(|n| n == "vendor/v0.js"));
+        assert!(!needles.iter().any(|n| n == "vendor/v60.js"));
         let matcher = TermMatcher::new(&needles).expect("matcher");
         let marks: Vec<bool> = sections(&parse::parse(PROSE), PROSE, &matcher)
             .into_iter()
