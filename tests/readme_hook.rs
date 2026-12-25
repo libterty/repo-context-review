@@ -185,6 +185,11 @@ mod run {
             0,
             "repo-context-review check-draft --kind summary --head abc fresh.md && gh pr comment 1 --body-file fresh.md",
         ),
+        // `--base SHA` before the file does not change which file is checked.
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc --base abc summary.md && gh pr comment 1 --body-file summary.md",
+        ),
         // A relative path is read from where `cd` left the command.
         (2, "cd sub && gh issue comment 1 --body-file reply.md"),
         (0, "cd sub && gh issue comment 1 --body-file ../reply.md"),
