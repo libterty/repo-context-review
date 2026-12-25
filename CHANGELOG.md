@@ -8,6 +8,13 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-25
+
+### Changed
+
+- Internal refactor with no change in behavior: `src/` is split into smaller modules and shorter functions, and clippy now rejects functions over 50 lines. The CLI and the JSON output are byte-for-byte the same as in 1.6.0 ([#129](https://github.com/libterty/repo-context-review/issues/129)).
+- The README opens with a demo video and GIF of a real review, followed by How to use, Why this repo and What you get ([#189](https://github.com/libterty/repo-context-review/pull/189)). Its workflow diagram now shows the Analyze and Deliver stages, including the pending review and when you decide ([#178](https://github.com/libterty/repo-context-review/pull/178)).
+
 ## [1.6.0] - 2026-12-24
 
 ### Added
@@ -140,7 +147,8 @@ First release. The skill runs a Rust binary, and the JSON output and CLI are a s
 - Frozen JSON and CLI contract with a version policy ([#52](https://github.com/libterty/repo-context-review/pull/52)).
 - Release archives for four platforms with `SHA256SUMS` and build provenance attestations ([#46](https://github.com/libterty/repo-context-review/pull/46)).
 
-[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/libterty/repo-context-review/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/libterty/repo-context-review/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/libterty/repo-context-review/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/libterty/repo-context-review/compare/v1.3.1...v1.4.0

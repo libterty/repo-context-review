@@ -19,7 +19,7 @@
 
 ## 安裝到現成專案
 
-需要 Git 2.30 以上。從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔，用 `SHA256SUMS` 和 `gh attestation verify` 驗證，解壓縮後執行 `repo-context-review install user`。也可以用 `cargo install --git https://github.com/libterty/repo-context-review --tag v1.6.0 --locked` 自行建置，需要 Rust toolchain 和 C compiler。完整指令見 [README](../../README.zh-TW.md#安裝)。兩種安裝範圍擇一，同一專案避免同名指令重複出現。
+需要 Git 2.30 以上。從 [GitHub Releases](https://github.com/libterty/repo-context-review/releases) 下載對應平台的壓縮檔，用 `SHA256SUMS` 和 `gh attestation verify` 驗證，解壓縮後執行 `repo-context-review install user`。也可以用 `cargo install --git https://github.com/libterty/repo-context-review --tag v1.6.1 --locked` 自行建置，需要 Rust toolchain 和 C compiler。完整指令見 [README](../../README.zh-TW.md#安裝)。兩種安裝範圍擇一，同一專案避免同名指令重複出現。
 
 ```bash
 # 個人使用，所有專案共用。可在任意目錄執行。
