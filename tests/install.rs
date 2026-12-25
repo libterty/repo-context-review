@@ -126,21 +126,28 @@ fn install_user_writes_docs_and_binary_to_both_targets() {
     }
 }
 
-/// `install user` ships the upgrade script beside the binary on macOS and Linux. Windows has no
-/// bash by default, so it gets no script.
+/// `install user` ships the upgrade and stale-profiles scripts beside the binary on macOS and
+/// Linux. Windows has no bash by default, so it gets no script.
 #[test]
-fn install_user_writes_the_upgrade_script_outside_windows() {
+fn install_user_writes_the_scripts_outside_windows() {
     let fx = Fixture::event();
     assert_eq!(fx.run(&["install", "user"]).status.code(), Some(0));
-    for dest in targets(fx.home()) {
-        let script = dest.join("bin").join("repo-context-review-upgrade");
+    let scripts = [
+        "repo-context-review-upgrade",
+        "repo-context-review-stale-profiles",
+    ];
+    for (dest, name) in targets(fx.home())
+        .into_iter()
+        .flat_map(|dest| scripts.map(|name| (dest.clone(), name)))
+    {
+        let script = dest.join("bin").join(name);
         if cfg!(windows) {
             assert!(!script.exists(), "{}", script.display());
             continue;
         }
         assert_eq!(
             std::fs::read(&script).expect("script"),
-            package_file("scripts/repo-context-review-upgrade")
+            package_file(&format!("scripts/{name}"))
         );
         #[cfg(unix)]
         {

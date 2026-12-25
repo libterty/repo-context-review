@@ -68,7 +68,7 @@ Each item of `profiles`:
 | rules | integer | Distinct rule IDs in the profile |
 | applicable | list of strings | IDs of the `active` rules that cover at least one changed path, in profile order. A rule without a valid `paths` covers every change. A renamed file counts under its old and its new path |
 | not_active | list of `{id, status}` | Rules not applied because of their status: `pending`, `retired`, or `invalid` for an invalid or repeated `status` |
-| invalid_fields | list of `{id, key, reason}` | Badges that were ignored. `id` is the rule ID, or empty for a `repository:` badge of the header whose value is not a canonical URL (`key` is then `repository` and `reason` is `invalid_value`). `key` is the field name, or null for an unknown key or a badge that is not `key: value`. `reason` is `invalid_value`, `repeated`, `unknown_key` or `malformed` |
+| invalid_fields | list of `{id, key, reason}` | Badges that were ignored. `id` is the rule ID, or empty for a `repository:` badge of the header whose value is not a canonical URL (`key` is then `repository` and `reason` is `invalid_value`), or, since 1.7.0, a `researched:` badge whose value is not a full SHA and a date (`key` is then `researched`). `key` is the field name, or null for an unknown key or a badge that is not `key: value`. `reason` is `invalid_value`, `repeated`, `unknown_key` or `malformed` |
 | sections | list of `{heading, mentions_changed}` | Since 1.7.0. The profile's prose sections, in file order, so an agent can see which ones to read. A section is an ATX heading of level 2 to 6 (`##` to `######`) outside a fenced code block, as CommonMark defines it: up to three leading spaces, then the `#` run, then a space, a tab or the end of the line; it runs to the next heading of any level, `#` included, or the end of the file. The `# Title` line that carries the `repository:` badges is not a section. Rule topics are `##` headings too, so they are listed, and in a bilingual profile so are the headings of the second half. `heading` is the heading text without the `#` run and an optional closing run of `#` after a space or tab. `mentions_changed` is true when a line of the section, heading included, holds a changed path, a changed file's name or a `--term` value, compared case-sensitively with the word boundaries of the term search (`mod.rs` does not match inside `my_mod.rs`; non-UTF-8 paths are skipped). Only the first 32 distinct `--term` values and the UTF-8 paths of the changed files the review reads, with their file names, are compared: the first 60 changed files that are not skipped, those under `--focus` first, as for `hunks_old_new`. Changed files that are skipped (lockfiles, `.env`, secrets and the like) take none of those 60 slots but are still compared by path and file name, up to another 60 in path order; their content is never read. A mention of anything past those limits does not set it. Empty when the profile has no such heading |
 
 Only rule IDs, section headings, field names and reason codes are printed, never rule or section text or the values in a profile, so a private profile's content stays out of the output, apart from its headings. A profile that did not match is not named. Only the `remote.<name>.url` and `remote.<name>.pushurl` keys are read. Each remote URL loses its query, fragment, user name, password and port, then a trailing `/` and `.git`. A path that still holds `?`, `#`, `@` or `:` is skipped. What is left gives two forms, both in lower case. `repositories` lists the repository path: `https://github.com/Owner/Repo.git`, `ssh://git@github.com/owner/repo` and `git@github.com:owner/repo.git` all become `owner/repo`; Azure DevOps remotes become `org/project/repo`, since `git@ssh.dev.azure.com:v3/org/project/repo` loses its `v3` segment and `https://org@dev.azure.com/org/project/_git/repo` its `_git` segment. Matching uses the canonical HTTPS URL: `https://github.com/owner/repo` for those GitHub forms, `https://dev.azure.com/org/project/_git/repo` for those Azure DevOps forms, and `https://<host>/<path>` on any other host. The `v3` and `_git` segments are recognized only on those two hosts; elsewhere they stay part of the path, so `https://git.example/org/_git/repo` is `org/_git/repo` and `https://git.example/org/_git/repo`. A profile matches when one of its `repository:` values equals one of these URLs, ignoring case; host and path must both be equal, so the same path on two hosts does not match. `ssh.github.com` (GitHub's SSH on port 443) is read as `github.com`, and a `.git` suffix is dropped in any case. Any other host, an SSH config alias such as `git@github-work:owner/repo` included, is compared as written: it matches only a profile that declares `https://github-work/owner/repo` as one of its `repository:` values. A `repository:` value must itself be a canonical HTTPS URL, as [profile rules](../../references/evidence.md#profile-rules) describes; any other value, such as the bare path `owner/repo`, never matches and is reported in `invalid_fields` when the profile is listed. Without `--profile`, profiles skipped because they did not match and hold such a value are counted in one line on stderr, `repo-context-review: N profiles skipped: repository header is not a canonical HTTPS URL; see references/evidence.md#profile-rules` (`1 profile` for one). Only the count is printed, never a path or value; the run still exits 0 and the JSON is unchanged. Local paths and `file://` remotes are skipped. A rule ID that appears twice in a profile, as in a bilingual one, counts once, with the fields of its first occurrence. Lines inside fenced code blocks are not read.
@@ -144,7 +144,7 @@ A counter key either always appears or appears only once the event happened. A m
 
 ## CLI
 
-Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, `diagram [FILE]`, and `check-draft [FILE]`. `--help` and `--version` print to stdout and exit 0.
+Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, `list-profiles [DIR]`, `diagram [FILE]`, and `check-draft [FILE]`. `--help` and `--version` print to stdout and exit 0.
 
 | Flag | Meaning and rules |
 |---|---|
@@ -161,7 +161,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--profile` | `review` only. Since 1.4.0. A profile file, relative to the current directory. Only this file is read for `profile_rules` and no profile is looked up by remote. It must be a regular file (not a symlink) of at most 512 KiB in UTF-8, or the run exits 1. It is read only when the review has a changed file |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base` and a file; any other flag exits 2, and `--kind` with any other command exits 2.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base` and a file; any other flag exits 2, and `--kind` with any other command exits 2.
 
 | Limit | Value |
 |---|---|
@@ -220,6 +220,29 @@ Since 1.7.0, after those checks it looks up the backticked names of the body in 
 |---|---|
 | Body size | 65,536 characters, GitHub's limit for a comment or review body |
 | Names looked up | 50, the first distinct ones in the body; since 1.7.0 |
+
+### `list-profiles`
+
+Since 1.7.0. `list-profiles [DIR]` prints, as JSON, every project profile with the values of its `repository:` and `researched:` header badges ([profile rules](../../references/evidence.md#profile-rules)), so a staleness check does not have to read header prose. Without DIR it reads where `review` looks: the install the binary runs from, or else the public profiles built into the binary. With DIR, a repo-context-review checkout or a skill folder, it reads `DIR/references/projects/public/*/profile.md` and `DIR/references/projects/secrets/*/profile.md`, with the limits of `profile_rules` (100 files, each at most 512 KiB, no symlinks). It reads only: no files are written, there is no network access, and it needs no Git repository. Any inspection flag, `--plan` included, exits 2. A DIR without a real `references/projects` folder exits 1 with a message on stderr and nothing on stdout.
+
+The name follows `sync-profiles` and `check-draft`, which also name a verb and its object. There is no `--json` flag: like `map`, `trace` and `review`, it always prints JSON. The output is its own document, not a report; its keys follow the version policy below.
+
+| Field | Type | Meaning |
+|---|---|---|
+| source | string | `installed`, `embedded` or `given` (DIR), as in `profile_rules` |
+| profiles | list of objects | Every profile read, by path |
+| unread | integer | Profiles that were skipped, as in `profile_rules`. Their paths are not printed |
+
+Each item of `profiles`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| profile | string | The path relative to the skill folder or DIR, such as `references/projects/secrets/shop/profile.md` |
+| repositories | list of strings | The valid `repository:` values as canonical URLs in lower case, in order, without repeats. Empty when there is none |
+| researched | object or null | The first valid `researched:` value as `{commit, date}`: the full commit SHA in lower case and the date as `yyyy-mm-dd`. Null when there is none |
+| invalid_fields | list of `{id, key, reason}` | Header badges whose value is not valid: `id` is empty, `key` is `repository` or `researched`, `reason` is `invalid_value`. Rule fields are not listed |
+
+Unlike `profile_rules`, which never names a profile that did not match, this lists the path and header values of every profile found, private ones included, because that listing is what was asked for. It never prints rule text. Keep the output on this machine.
 
 ## Version policy
 

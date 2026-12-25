@@ -73,6 +73,18 @@ The line right below the profile's `# Title`, or below one blank line after it, 
 - Any other host, including an SSH config alias, is compared as written: `git@github-work:example-org/shop.git` becomes `https://github-work/example-org/shop` and does not match `https://github.com/example-org/shop`. To match a checkout that uses an alias, add the alias URL as a second badge: `` `repository: https://github.com/example-org/shop` `repository: https://github-work/example-org/shop` ``.
 - When the binary looks profiles up by remote, a profile with an invalid `repository:` value that matches nothing is skipped, and one line on stderr counts those profiles, without their paths or values. Rewrite such a header to the URL form; until then, a review finds the profile only through `--profile`.
 
+**Researched marker**
+
+A profile built by `research` also records on the same line the commit it was researched at and the date:
+
+```markdown
+`repository: https://github.com/example-org/shop` `researched: 0123456789abcdef0123456789abcdef01234567 2026-12-01`
+```
+
+- The value is the full commit SHA in lower case (40 or 64 hexadecimal digits), one space, and the date as `yyyy-mm-dd`. `research` writes it and `refresh` updates it, in every language half ([Maintain project profiles](profiles.md#refresh-a-profile)).
+- A review does not use it. `list-profiles` prints it, and `repo-context-review-stale-profiles` compares it with the repository's default branch. A profile without a valid marker counts as "unknown, refresh recommended".
+- Any other value, such as an abbreviated SHA or another date form, is ignored and appears in `invalid_fields` as `{"id": "", "key": "researched", "reason": "invalid_value"}`. When the profile has more than one valid value, the first counts.
+
 **Fields**
 
 | Key | Allowed values | Default | Meaning |
@@ -186,6 +198,18 @@ C5 沒有欄位行，所以是 `Medium`、適用整個 repo、`active`，來源�
 - 只有在 `ssh.dev.azure.com` 才認得 `v3` 這一層，只有 `dev.azure.com` 的 HTTPS 網址才認得 `_git` 這一層。其他 host 會把這兩層當成路徑的一部分，所以 `https://git.example/org/_git/repo.git` 變成 `https://git.example/org/_git/repo`。
 - 其他 host（包括 SSH config 的 alias）照原樣比對：`git@github-work:example-org/shop.git` 變成 `https://github-work/example-org/shop`，不會比對到 `https://github.com/example-org/shop`。checkout 用 alias 時，把 alias 網址加成第二個標籤：`` `repository: https://github.com/example-org/shop` `repository: https://github-work/example-org/shop` ``。
 - binary 依 remote 找設定檔時，`repository:` 值不合法、又沒比對到任何 remote 的設定檔會被略過，stderr 會印一行略過的份數，不含路徑或值。把這種標頭改成網址形式；改之前，review 只能用 `--profile` 找到這份設定檔。
+
+**研究標記**
+
+用 `research` 建立的設定檔，同一行還會記下研究時的 commit 和日期：
+
+```markdown
+`repository: https://github.com/example-org/shop` `researched: 0123456789abcdef0123456789abcdef01234567 2026-12-01`
+```
+
+- 值是小寫的完整 commit SHA（40 或 64 個十六進位字元）、一個空格，再加上 `yyyy-mm-dd` 格式的日期。`research` 會寫入，`refresh` 會更新，每一半都要寫（見[維護專案設定檔](profiles.md#更新設定檔)）。
+- review 不會用到它。`list-profiles` 會印出它，`repo-context-review-stale-profiles` 拿它跟 repo 的預設分支比對。沒有有效標記的設定檔算是「不知道，建議更新」。
+- 其他寫法，例如縮短的 SHA 或其他日期格式，都會被忽略，並出現在 `invalid_fields`，寫成 `{"id": "", "key": "researched", "reason": "invalid_value"}`。一份設定檔有不只一個有效值時，以第一個為準。
 
 **欄位**
 

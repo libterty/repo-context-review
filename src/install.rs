@@ -1,7 +1,7 @@
 //! `install user` / `install project`: the only module that writes to disk.
 //!
 //! The six documents are embedded at compile time. `install user` also copies the running
-//! binary into `bin/`, and on macOS and Linux the upgrade script beside it. Both targets are checked before anything is written, and nothing that
+//! binary into `bin/`, and on macOS and Linux the upgrade and stale-profiles scripts beside it. Both targets are checked before anything is written, and nothing that
 //! already exists is ever replaced.
 
 use std::fs::{self, OpenOptions};
@@ -50,10 +50,18 @@ pub(crate) const DOCS: [(&str, &[u8]); 9] = [
 ];
 /// Downloads and verifies a release, then reinstalls. Network use stays in this script, which the
 /// user runs on purpose: the binary itself never reaches the network.
-const UPGRADE_SCRIPT: (&str, &[u8]) = (
-    "repo-context-review-upgrade",
-    include_bytes!("../scripts/repo-context-review-upgrade"),
-);
+/// The stale-profiles script reports which profiles are behind their repositories, with
+/// read-only `gh` calls; it never writes. Like the upgrade script, it is the only network user.
+const SCRIPTS: [(&str, &[u8]); 2] = [
+    (
+        "repo-context-review-upgrade",
+        include_bytes!("../scripts/repo-context-review-upgrade"),
+    ),
+    (
+        "repo-context-review-stale-profiles",
+        include_bytes!("../scripts/repo-context-review-stale-profiles"),
+    ),
+];
 
 /// Installs for `target` and returns the directories written, in order.
 pub fn run(target: Target) -> Result<Vec<PathBuf>, String> {
@@ -165,8 +173,9 @@ fn write_target(
         make_dir(&bin)?;
         write_new(&bin.join(name), data, true)?;
         if !cfg!(windows) {
-            let (script, bytes) = UPGRADE_SCRIPT;
-            write_new(&bin.join(script), bytes, true)?;
+            for (script, bytes) in SCRIPTS {
+                write_new(&bin.join(script), bytes, true)?;
+            }
         }
     }
     Ok(())

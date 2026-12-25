@@ -15,6 +15,7 @@ use crate::draft;
 use crate::git::Git;
 use crate::install;
 use crate::output;
+use crate::profile_rules;
 use crate::profiles;
 
 mod changes;
@@ -54,6 +55,7 @@ where
     match command {
         Command::Install(target) => print_paths(install::run(target)),
         Command::SyncProfiles(checkout) => print_paths(profiles::run(checkout)),
+        Command::ListProfiles(dir) => print_json(profile_rules::list::run(dir.as_deref())),
         Command::Diagram { path, ascii } => match diagram::run(path.as_deref(), ascii) {
             Ok(text) => write_stdout(&format!("{text}\n"), 0),
             Err(message) => fail(&message),
@@ -88,6 +90,16 @@ fn print_paths(result: Result<Vec<PathBuf>, String>) -> ExitCode {
                 .collect();
             write_stdout(&lines, 0)
         }
+        Err(message) => fail(&message),
+    }
+}
+
+/// Prints the value as JSON, or fails with the message.
+fn print_json<T: serde::Serialize>(result: Result<T, String>) -> ExitCode {
+    match result.and_then(|value| {
+        output::to_json(&value).map_err(|err| format!("Cannot encode output: {err}"))
+    }) {
+        Ok(json) => write_stdout(&format!("{json}\n"), 0),
         Err(message) => fail(&message),
     }
 }
