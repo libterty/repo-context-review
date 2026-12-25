@@ -159,18 +159,20 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
 | `diagram [FILE]` | 把報告裡的 Mermaid 圖用文字畫在終端機。見[畫出圖表](#畫出圖表)。 |
 | `check-draft [FILE]` | 發出前檢查 PR summary 或 code review 草稿是否符合發文格式。見[發出前檢查草稿](#發出前檢查草稿)。 |
+| `list-profiles [DIR]` | 用 JSON 印出每份設定檔和它的 `repository:`、`researched:` 值，不連網。讀的位置跟 `review` 一樣，或讀 `DIR/references/projects`。見 [CLI 契約](docs/reference/json-and-cli.zh-TW.md#list-profiles)。 |
 | `sync-profiles [DIR]` | 把 repo-context-review checkout（預設為目前的 Git 根目錄）的 `references/projects/secrets/` 私有設定檔複製到兩個使用者安裝目錄。見[貢獻指南](CONTRIBUTING.zh-TW.md#文件)。 |
 
 ### Agent 指令
 
-這些指令是請 Agent 執行的，例如 `/repo-context-review research https://github.com/owner/repo`，不是 binary 的子指令。只有這些請求會改動檔案。binary 本身不連網；會連網的只有 `upgrade`，以及 `suggest-rules`、`research` 用唯讀 `gh` 讀資料的部分。
+這些指令是請 Agent 執行的，例如 `/repo-context-review research https://github.com/owner/repo`，不是 binary 的子指令。只有這些請求會改動檔案。binary 本身不連網；會連網的只有 `upgrade`，以及 `suggest-rules`、`research`、`refresh` 用唯讀 `gh` 讀資料的部分。
 
 | 指令 | 用途 |
 |---|---|
 | `upgrade [TAG] [--force]` | 安裝最新 release，或指定 tag 的版本。見[安裝](#安裝)裡的**升級**。 |
 | `sync-profiles [DIR]` | 執行上表的 `sync-profiles` 子指令。 |
 | `suggest-rules <repo-url> [count]` | 讀最近開的、已 merge 的 150 個 PR（或 `count` 個）上的 review 意見，把至少在兩個 PR 被採納、但還沒有規則涵蓋的要求寫成 `pending` 規則草稿。只加到既有的設定檔，而且只寫入你接受的規則。 |
-| `research <repo-url> [expose]` | 根據 repo 的規則檔、暫存 clone 的程式碼地圖和 review 紀錄，建立新的設定檔。預設是私有的（`references/projects/secrets/`）；加上 `expose` 才寫成公開的，而且 repo 必須是公開的。只寫入你同意的內容，不覆寫既有的設定檔。 |
+| `research <repo-url> [expose]` | 根據 repo 的規則檔、暫存 clone 的程式碼地圖和 review 紀錄，建立新的設定檔。預設是私有的（`references/projects/secrets/`）；加上 `expose` 才寫成公開的，而且 repo 必須是公開的。只寫入你同意的內容，不覆寫既有的設定檔。設定檔標頭會用 `researched:` 標籤記下研究時的 commit 和日期。 |
+| `refresh <repo-url>` 或 `refresh --all` | 讓一份或全部設定檔跟上它的 repo：拿 `researched:` 的 commit 跟預設分支比對，沒落後就略過；落後的設定檔重新研究成草稿，只整理之後 merge 的 PR，重新檢查每個連結，每份設定檔給一份 diff。只寫入你同意的變更，再更新 `researched:`。想定期檢查，就在自己的電腦上用 `launchd` 或 `cron` 每週執行 `bin/repo-context-review-stale-profiles`，不要排成雲端服務，見[定期檢查](references/profiles.md#定期檢查)。 |
 
 Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專案設定檔)。
 

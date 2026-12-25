@@ -68,7 +68,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | rules | integer | 設定檔裡不重複的規則 ID 數 |
 | applicable | 字串清單 | 至少涵蓋一個變更路徑的 `active` 規則 ID，依設定檔順序。沒有合法 `paths` 的規則涵蓋每次變更。改名的檔案，舊路徑和新路徑都算 |
 | not_active | `{id, status}` 清單 | 因為狀態而不套用的規則：`pending`、`retired`，或 `status` 寫錯、重複時的 `invalid` |
-| invalid_fields | `{id, key, reason}` 清單 | 被忽略的標籤。`id` 是規則 ID；標頭的 `repository:` 標籤值不是標準網址時，`id` 是空字串，`key` 是 `repository`，`reason` 是 `invalid_value`。`key` 是欄位名稱；key 不認得或標籤不是 `key: value` 時是 null。`reason` 是 `invalid_value`、`repeated`、`unknown_key` 或 `malformed` |
+| invalid_fields | `{id, key, reason}` 清單 | 被忽略的標籤。`id` 是規則 ID；標頭的 `repository:` 標籤值不是標準網址時，`id` 是空字串，`key` 是 `repository`，`reason` 是 `invalid_value`；1.7.0 起，標頭的 `researched:` 標籤值不是完整 SHA 加日期時也一樣，`key` 是 `researched`。`key` 是欄位名稱；key 不認得或標籤不是 `key: value` 時是 null。`reason` 是 `invalid_value`、`repeated`、`unknown_key` 或 `malformed` |
 
 輸出只有規則 ID、欄位名稱和原因代碼，不會有規則內容或設定檔裡的值，所以私有設定檔的內容不會出現在輸出裡。沒有符合的設定檔不會列出名稱。只讀 `remote.<name>.url` 和 `remote.<name>.pushurl` 這兩種 key。remote 網址先去掉 query、fragment、使用者名稱、密碼和 port，再去掉結尾的 `/` 和 `.git`。剩下的路徑若還有 `?`、`#`、`@` 或 `:`，就不列入。剩下的部分轉成兩種形式，都是小寫。`repositories` 列的是 repo 路徑：`https://github.com/Owner/Repo.git`、`ssh://git@github.com/owner/repo` 和 `git@github.com:owner/repo.git` 都變成 `owner/repo`；Azure DevOps 的 remote 變成 `org/project/repo`，`git@ssh.dev.azure.com:v3/org/project/repo` 去掉 `v3` 這一層，`https://org@dev.azure.com/org/project/_git/repo` 去掉 `_git` 這一層。比對用的是標準 HTTPS 網址：上面的 GitHub 形式都是 `https://github.com/owner/repo`，Azure DevOps 形式都是 `https://dev.azure.com/org/project/_git/repo`，其他 host 是 `https://<host>/<path>`。只有這兩個 host 才認得 `v3` 和 `_git` 這兩層，其他 host 會當成路徑的一部分，所以 `https://git.example/org/_git/repo` 是 `org/_git/repo` 和 `https://git.example/org/_git/repo`。設定檔的某個 `repository:` 值等於其中一個網址（不分大小寫）就算符合；host 和路徑都要相同，所以兩個 host 上路徑相同不算符合。`ssh.github.com`（GitHub 走 443 port 的 SSH）當成 `github.com`，`.git` 結尾不分大小寫都會去掉。其他 host（包括 `git@github-work:owner/repo` 這種 SSH config alias）照原樣比對：只有在 `repository:` 值宣告了 `https://github-work/owner/repo` 的設定檔才會比對到。`repository:` 值本身必須是標準 HTTPS 網址，寫法見[設定檔規則](../../references/evidence.md#設定檔規則)；其他寫法（例如只寫路徑 `owner/repo`）不會比對到，設定檔有列出時會出現在 `invalid_fields`。沒帶 `--profile` 時，因為沒比對到而略過、又帶著這種值的設定檔，會在 stderr 印一行計數：`repo-context-review: N profiles skipped: repository header is not a canonical HTTPS URL; see references/evidence.md#profile-rules`（一份時是 `1 profile`）。只印份數，不印路徑或值；執行結果仍是 exit 0，JSON 不變。本機路徑和 `file://` remote 不列入。同一份設定檔裡出現兩次的規則 ID（例如雙語設定檔）只算一次，欄位以第一次出現的為準。fenced code block 裡的行不讀。
 
@@ -143,7 +143,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ## CLI
 
-指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`diagram [FILE]`，以及 `check-draft [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
+指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`list-profiles [DIR]`、`diagram [FILE]`，以及 `check-draft [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
 
 | Flag | 說明與規則 |
 |---|---|
@@ -160,7 +160,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -215,6 +215,29 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 上限 | 值 |
 |---|---|
 | 本文長度 | 65,536 字元，GitHub 對 comment 和 review 本文的上限 |
+
+### `list-profiles`
+
+1.7.0 起。`list-profiles [DIR]` 用 JSON 印出每份專案設定檔，以及它標頭 `repository:` 和 `researched:` 標籤的值（見[設定檔規則](../../references/evidence.md#設定檔規則)），過期檢查就不用去讀標頭的文字。不帶 DIR 時，讀的位置跟 `review` 一樣：binary 所在的安裝目錄；不是從安裝目錄執行時，讀包在 binary 裡的公開設定檔。帶 DIR（repo-context-review 的 checkout 或 skill 資料夾）時，讀 `DIR/references/projects/public/*/profile.md` 和 `DIR/references/projects/secrets/*/profile.md`，上限跟 `profile_rules` 相同（100 個檔案，每個最多 512 KiB，不跟隨 symlink）。它只讀：不寫任何檔案、不連網，也不需要在 Git repo 裡執行。帶任何檢查用的 flag（包括 `--plan`）都會以 exit 2 結束。DIR 底下沒有真正的 `references/projects` 資料夾時，以 exit 1 結束，訊息輸出到 stderr，stdout 沒有內容。
+
+名稱跟 `sync-profiles`、`check-draft` 一樣是動詞加受詞。沒有 `--json` flag：它跟 `map`、`trace`、`review` 一樣永遠輸出 JSON。輸出是獨立的文件，不是報告；它的 key 一樣照下面的版本政策。
+
+| 欄位 | 型別 | 意思 |
+|---|---|---|
+| source | string | `installed`、`embedded` 或 `given`（DIR），意思同 `profile_rules` |
+| profiles | object 清單 | 讀到的每份設定檔，依路徑排序 |
+| unread | integer | 被略過的設定檔，意思同 `profile_rules`。不會印出路徑 |
+
+`profiles` 的每一項：
+
+| 欄位 | 型別 | 意思 |
+|---|---|---|
+| profile | string | 相對於 skill 資料夾或 DIR 的路徑，例如 `references/projects/secrets/shop/profile.md` |
+| repositories | string 清單 | 合法的 `repository:` 值，轉成小寫的標準網址，照順序、不重複。沒有就是空清單 |
+| researched | object 或 null | 第一個合法的 `researched:` 值，寫成 `{commit, date}`：小寫的完整 commit SHA 和 `yyyy-mm-dd` 格式的日期。沒有就是 null |
+| invalid_fields | `{id, key, reason}` 清單 | 值不合法的標頭標籤：`id` 是空字串，`key` 是 `repository` 或 `researched`，`reason` 是 `invalid_value`。規則欄位不列 |
+
+`profile_rules` 不會列出沒比對到的設定檔；這個指令則會列出找到的每份設定檔的路徑和標頭值，包括私有的，因為使用者要的就是這份清單。它不會印出規則內容。輸出請留在這台電腦上。
 
 ## 版本政策
 

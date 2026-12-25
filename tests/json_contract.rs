@@ -990,3 +990,57 @@ fn both_docs_state_the_limits_and_exit_codes() {
         );
     }
 }
+
+// --- list-profiles -------------------------------------------------------------------------
+
+/// Checks one `list-profiles` document: `source`, `profiles` and `unread`, each profile with
+/// exactly four keys, and a `researched` that is null or `{commit, date}`.
+fn listing(value: &Value) {
+    let object = value.as_object().expect("object");
+    assert_eq!(keys_of(object), set(&["source", "profiles", "unread"]));
+    assert!(one_of(
+        &object["source"],
+        &["installed", "embedded", "given"]
+    ));
+    assert!(is_int(&object["unread"]));
+    for profile in array(&object["profiles"], "profiles") {
+        let profile = profile.as_object().expect("profile");
+        assert_eq!(
+            keys_of(profile),
+            set(&["profile", "repositories", "researched", "invalid_fields"])
+        );
+        match &profile["researched"] {
+            Value::Null => {}
+            Value::Object(found) => assert_eq!(keys_of(found), set(&["commit", "date"])),
+            other => panic!("researched: {other}"),
+        }
+    }
+}
+
+/// `list-profiles`, since 1.7.0, is its own document and is documented in both languages.
+#[test]
+#[allow(clippy::disallowed_methods)] // writes a synthetic profile
+fn list_profiles_follows_the_contract() {
+    let fx = Fixture::plain("plain");
+    let root = fx.tempdir().join("checkout");
+    let dir = root.join("references/projects/secrets/shop");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    std::fs::write(
+        dir.join("profile.md"),
+        format!("# Shop\n\n`repository: https://github.com/o/r` `researched: {sha} 2026-12-01`\n"),
+    )
+    .expect("write");
+    listing(&fx.call(&["list-profiles"]));
+    let given = fx.call(&["list-profiles", root.to_str().expect("utf8")]);
+    listing(&given);
+    assert_eq!(given["profiles"][0]["researched"]["commit"], sha);
+    for file in DOCS {
+        let text = contract_text(file);
+        assert!(
+            text.contains("Since 1.7.0. `list-profiles")
+                || text.contains("1.7.0 起。`list-profiles"),
+            "{file}"
+        );
+    }
+}

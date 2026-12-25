@@ -177,3 +177,30 @@ fn skill_md_reads_project_rules_from_the_merge_base_in_both_languages() {
         }
     }
 }
+
+#[test]
+fn skill_md_lists_refresh_under_the_maintenance_commands_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, anchor) in [
+        (
+            "English",
+            english,
+            "references/profiles.md#refresh-a-profile",
+        ),
+        ("Chinese", chinese, "references/profiles.md#更新設定檔"),
+    ] {
+        for needle in [
+            "**refresh** `<repo-url>`",
+            "`refresh --all`",
+            "bin/repo-context-review-stale-profiles",
+            "`researched:`",
+            "`sync-profiles`",
+            anchor,
+        ] {
+            assert!(half.contains(needle), "{language} section lacks {needle}");
+        }
+    }
+}
