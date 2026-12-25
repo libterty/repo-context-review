@@ -208,7 +208,7 @@ Only `flowchart`/`graph`, `sequenceDiagram` and `erDiagram` are drawn; any other
 
 ### Check a draft before posting
 
-`check-draft` checks a PR summary or code review body against the posted shape in the [writing guide](references/writing.md#posted-review) before the agent posts it. It prints nothing and exits 0 when the body passes, and prints one problem per line and exits 1 when it does not. `--head` is the full SHA of the reviewed commit, which the Assessed commit and Reviewed commit links must point at. It checks shape, not whether the content is right, and it reads only the file.
+`check-draft` checks a PR summary or code review body against the posted shape in the [writing guide](references/writing.md#posted-review) before the agent posts it. It prints nothing and exits 0 when the body passes, and prints one problem per line and exits 1 when it does not. `--head` is the full SHA of the reviewed commit, which the Assessed commit and Reviewed commit links must point at. Each body must end with the hidden marker line for its kind and that SHA, `<!-- repo-context-review summary sha=<SHA> -->` or `<!-- repo-context-review review sha=<SHA> -->`, and a body without it fails. It checks shape, not whether the content is right, and it reads only the file.
 
 ```bash
 repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md
