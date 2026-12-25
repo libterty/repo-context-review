@@ -58,12 +58,15 @@ where
             Ok(text) => write_stdout(&format!("{text}\n"), 0),
             Err(message) => fail(&message),
         },
-        Command::CheckDraft { path, kind, head } => {
-            match draft::run(path.as_deref(), kind, &head) {
-                Ok(checked) => report_draft(&checked),
-                Err(message) => fail(&message),
-            }
-        }
+        Command::CheckDraft {
+            path,
+            kind,
+            head,
+            base,
+        } => match draft::run(path.as_deref(), kind, &head, base.as_deref()) {
+            Ok(checked) => report_draft(&checked),
+            Err(message) => fail(&message),
+        },
         Command::Inspect(inspect) => match inspect_repository(&inspect) {
             Ok(json) => write_stdout(&format!("{json}\n"), 0),
             Err(Failure::Usage(message)) => {

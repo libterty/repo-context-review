@@ -184,7 +184,7 @@ The steps the agent follows are in [Maintain project profiles](references/profil
 | `--plan LEVEL` | `map`, `trace`, `review` | `basic` (default) or `advanced`. `basic` prints the same output as no flag. `advanced` adds `"plan": "advanced"` and, for `review`, `prior_reverts_for_changed_paths` from local `git log`; later releases add more local-only checks to it. |
 | `--ticket URL` | `review` | Add a ticket the change must follow. Repeat for each URL, up to 10. Only `http` and `https` URLs without credentials are accepted. The agent reads it in a browser. The CLI does not fetch it. |
 | `--profile PATH` | `review` | Read this one profile file and list its rules that cover the change, instead of finding profiles whose `repository:` line matches a Git remote. The path is relative to the current directory. |
-| `--base REF` | `review` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. |
+| `--base REF` | `review`, `check-draft` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. `check-draft` takes the full SHA of the merge base and also looks names up there. |
 | `--head REF` | `map`, `trace`, `review --base`, `check-draft` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. `check-draft` requires the full SHA of the reviewed commit. |
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |
 | `--worktree` | `review` | Compare HEAD to tracked files on disk, including staged and unstaged edits. |

@@ -5,7 +5,7 @@
 //! sections and their order, the labels, the pinned links, the reviewed commit, and the
 //! markup GitHub renders. Then it warns about backticked names and paths that the reviewed
 //! commit of the repository in the current directory does not contain; a warning never fails
-//! the check. Nothing is written and nothing is fetched.
+//! the check. Nothing is written, and Git runs with `GIT_NO_LAZY_FETCH` (Git 2.44+ honors it).
 //!
 //! This file holds the entry point and the checks both kinds share: markup, collapsed
 //! sections and requester lines. `parse` splits the body into lines and `<details>`
@@ -83,9 +83,15 @@ pub struct Checked {
     pub warnings: Vec<String>,
 }
 
-/// Read FILE, or standard input when `path` is `None` or `-`, and check it. The error is
-/// input that could not be read.
-pub fn run(path: Option<&str>, kind: DraftKind, head: &str) -> Result<Checked, String> {
+/// Read FILE, or standard input when `path` is `None` or `-`, and check it. A name the commit
+/// `head` lacks is looked up at `base` too, when given. The error is input that could not be
+/// read.
+pub fn run(
+    path: Option<&str>,
+    kind: DraftKind,
+    head: &str,
+    base: Option<&str>,
+) -> Result<Checked, String> {
     let bytes = match path {
         None | Some("-") => read_limited(std::io::stdin().lock(), "standard input")?,
         Some(path) => {
@@ -97,7 +103,7 @@ pub fn run(path: Option<&str>, kind: DraftKind, head: &str) -> Result<Checked, S
     let text = String::from_utf8(bytes).map_err(|_| "The input is not valid UTF-8.".to_owned())?;
     Ok(Checked {
         problems: check(&text, kind, head),
-        warnings: names::warnings(&text, head),
+        warnings: names::warnings(&text, head, base),
     })
 }
 

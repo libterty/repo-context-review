@@ -184,7 +184,7 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--plan LEVEL` | `map`、`trace`、`review` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 時完全相同。`advanced` 會在 JSON 加上 `"plan": "advanced"`，`review` 另外加上從本機 `git log` 找出的 `prior_reverts_for_changed_paths`；之後的版本會再加入只用本機資料的檢查。 |
 | `--ticket URL` | `review` | 加入這次變更要符合的 ticket。每個網址各加一次，最多 10 個。只接受不含帳密的 `http`、`https` 網址。由 Agent 用瀏覽器讀取，CLI 不會去抓。 |
 | `--profile PATH` | `review` | 只讀這一份設定檔，列出其中涵蓋這次變更的規則；不再依 Git remote 比對設定檔的 `repository:` 行。路徑從目前目錄算起。 |
-| `--base REF` | `review` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。 |
+| `--base REF` | `review`、`check-draft` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。`check-draft` 要帶共同祖先的完整 SHA，名稱也會到那裡找。 |
 | `--head REF` | `map`、`trace`、`review --base`、`check-draft` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。`check-draft` 一定要帶審查的 commit 的完整 SHA。 |
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |

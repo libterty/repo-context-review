@@ -44,7 +44,8 @@ pub struct Cli {
     /// `sync-profiles` (default: the current Git root); the file for `diagram` (default:
     /// standard input, also `-`); the draft for `check-draft` (default: standard input, also `-`).
     name: Option<String>,
-    /// Review the commits since the merge base with REF.
+    /// Review the commits since the merge base with REF; for `check-draft`, the full SHA of
+    /// the commit to look names up at when the head does not have them.
     #[arg(long, value_name = "REF", conflicts_with_all = ["staged", "worktree"])]
     base: Option<OsString>,
     /// Review the index against HEAD.
@@ -135,6 +136,8 @@ pub enum Command {
         kind: DraftKind,
         /// The reviewed commit: a full SHA in lower case.
         head: String,
+        /// `--base`: where to look up names the head does not have; a full SHA in lower case.
+        base: Option<String>,
     },
     Inspect(Inspect),
 }
@@ -197,9 +200,8 @@ impl Cli {
         if self.kind.is_some() && self.mode != Mode::CheckDraft {
             return Err("--kind applies only to check-draft.".to_owned());
         }
-        // Every inspection argument except `--head` and `--limit`.
-        let inspects = base.is_some()
-            || self.staged
+        // Every inspection argument except `--base`, `--head` and `--limit`.
+        let scans = self.staged
             || self.worktree
             || !self.term.is_empty()
             || !self.focus.is_empty()
@@ -207,9 +209,10 @@ impl Cli {
             || self.plan.is_some()
             || profile.is_some();
         if self.mode == Mode::CheckDraft {
-            let others = inspects || self.ascii || self.limit.is_some();
-            return check_draft(others, self.kind, head, name);
+            let others = scans || self.ascii || self.limit.is_some();
+            return check_draft(others, self.kind, [head, base], name);
         }
+        let inspects = scans || base.is_some();
         if matches!(
             self.mode,
             Mode::Install | Mode::SyncProfiles | Mode::Diagram
@@ -309,29 +312,39 @@ fn maintenance_command(
     }
 }
 
-/// `check-draft` takes `--kind`, a full `--head` SHA and a file; nothing else.
+/// `check-draft` takes `--kind`, a full `--head` SHA, an optional full `--base` SHA and a
+/// file; nothing else.
 fn check_draft(
     others: bool,
     kind: Option<DraftKind>,
-    head: Option<OsString>,
+    [head, base]: [Option<OsString>; 2],
     name: Option<String>,
 ) -> Result<Command, String> {
     if others {
-        return Err("check-draft takes only --kind, --head and a file.".to_owned());
+        return Err("check-draft takes only --kind, --head, --base and a file.".to_owned());
     }
     let Some(kind) = kind else {
         return Err("check-draft needs --kind summary or --kind review.".to_owned());
     };
-    let head = head
-        .and_then(|h| h.into_string().ok())
-        .map(|h| h.to_ascii_lowercase())
-        .filter(|h| draft::is_full_sha(h))
+    let head = full_sha(head)
         .ok_or("check-draft needs --head with the full SHA of the reviewed commit.")?;
+    let base = base
+        .map(|b| full_sha(Some(b)).ok_or("check-draft --base needs the full SHA of a commit."))
+        .transpose()?;
     Ok(Command::CheckDraft {
         path: name,
         kind,
         head,
+        base,
     })
+}
+
+/// The value in lower case when it is a full commit SHA.
+fn full_sha(value: Option<OsString>) -> Option<String> {
+    value
+        .and_then(|v| v.into_string().ok())
+        .map(|v| v.to_ascii_lowercase())
+        .filter(|v| draft::is_full_sha(v))
 }
 
 #[cfg(test)]

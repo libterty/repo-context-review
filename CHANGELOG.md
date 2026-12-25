@@ -10,7 +10,7 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ### Added
 
-- `check-draft` warns on stderr about each backticked name or path, outside code blocks and Fix prompts, that the commit `--head` of the repository in the current directory does not contain. It looks up at most 50 names, skips the lookup outside a repository or when `--head` is not a commit there, and never changes the exit code ([#209](https://github.com/libterty/repo-context-review/issues/209)).
+- `check-draft` warns on stderr about each backticked name or path, outside code blocks and Fix prompts, that the commit `--head` of the repository in the current directory does not contain. It looks up at most 50 names, skips the lookup outside a repository or when `--head` is not a commit there, and never changes the exit code. Names with `::`, such as `draft::run`, are looked up too. With the new optional `--base SHA`, a name missing at `--head` is looked up at that commit as well, so a name the change removes is not warned about; the skill passes the merge base. With Git older than 2.44, a lookup in a partial clone may fetch missing blobs ([#209](https://github.com/libterty/repo-context-review/issues/209)).
 
 ## [1.6.1] - 2026-12-25
 

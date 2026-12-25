@@ -24,20 +24,33 @@ static NUMBER: LazyLock<Regex> = LazyLock::new(|| rx(r"^v?[0-9][0-9.]*$"));
 static CAMEL: LazyLock<Regex> = LazyLock::new(|| rx(r"[a-z][A-Z]"));
 
 /// One warning line for each backticked name in `text` that the commit `head` of the
-/// repository in the current directory contains nowhere. Empty outside a repository, or when
-/// `head` is not a commit there.
-pub(super) fn warnings(text: &str, head: &str) -> Vec<String> {
+/// repository in the current directory contains nowhere, nor the commit `base` when given.
+/// Empty outside a repository, or when `head` is not a commit there. A `base` that is not a
+/// commit there is skipped.
+pub(super) fn warnings(text: &str, head: &str, base: Option<&str>) -> Vec<String> {
     let names = candidates(text);
     if names.is_empty() {
         return Vec::new();
     }
-    let Some(lookup) = Lookup::open(head) else {
+    let Some(git) = Git::toplevel().ok().map(Git::at) else {
         return Vec::new();
     };
-    names
+    let Some(at_head) = Lookup::open(&git, head) else {
+        return Vec::new();
+    };
+    let missing: Vec<String> = names.into_iter().filter(|n| !at_head.finds(n)).collect();
+    let at_base = match base {
+        Some(base) if !missing.is_empty() => Lookup::open(&git, base),
+        _ => None,
+    };
+    let place = match &at_base {
+        Some(at_base) => format!("{} or {}", short(head), short(&at_base.commit)),
+        None => short(head).to_owned(),
+    };
+    missing
         .into_iter()
-        .filter(|name| !lookup.finds(name))
-        .map(|name| format!("Warning: not found at {}: `{name}`", short(head)))
+        .filter(|name| !at_base.as_ref().is_some_and(|b| b.finds(name)))
+        .map(|name| format!("Warning: not found at {place}: `{name}`"))
         .collect()
 }
 
@@ -74,7 +87,7 @@ fn name_of(span: &str) -> String {
 /// A name or path: it has a `/`, `.`, `_` or `::`, or is camelCase. URLs, flags, numbers,
 /// commit SHAs and plain words are not.
 fn looks_like_name(name: &str) -> bool {
-    let shaped = name.contains(['/', '.', '_']) || CAMEL.is_match(name);
+    let shaped = name.contains(['/', '.', '_']) || name.contains("::") || CAMEL.is_match(name);
     shaped
         && name.len() >= 3
         && NAME.is_match(name)
@@ -94,21 +107,21 @@ fn search_text(name: &str) -> &str {
     name.rsplit("::").find(|s| !s.is_empty()).unwrap_or(name)
 }
 
-/// The reviewed commit of the repository in the current directory, and its file paths.
-struct Lookup {
-    git: Git,
-    head: String,
+/// A commit of the repository in the current directory, and its file paths.
+struct Lookup<'a> {
+    git: &'a Git,
+    commit: String,
     paths: Vec<RepoPath>,
 }
 
-impl Lookup {
-    fn open(head: &str) -> Option<Lookup> {
-        let git = Git::at(Git::toplevel().ok()?);
-        git.rev(OsStr::new(head)).ok().filter(|id| id == head)?;
-        let paths = git.inventory(Some(head)).ok()?;
+impl<'a> Lookup<'a> {
+    /// `None` when `commit`, a full SHA, is not a commit of the repository.
+    fn open(git: &'a Git, commit: &str) -> Option<Lookup<'a>> {
+        git.rev(OsStr::new(commit)).ok().filter(|id| id == commit)?;
+        let paths = git.inventory(Some(commit)).ok()?;
         Some(Lookup {
             git,
-            head: head.to_owned(),
+            commit: commit.to_owned(),
             paths: paths.into_iter().map(|(path, _)| path).collect(),
         })
     }
@@ -121,6 +134,6 @@ impl Lookup {
         self.paths
             .iter()
             .any(|path| path.as_bytes().windows(needle.len()).any(|w| w == needle))
-            || self.git.grep_finds(&self.head, text).unwrap_or(true)
+            || self.git.grep_finds(&self.commit, text).unwrap_or(true)
     }
 }
