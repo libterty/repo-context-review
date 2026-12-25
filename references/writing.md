@@ -2,7 +2,7 @@
 
 This guide covers the map, trace and review reports and the PR comment drafts that follow a review. The first section applies to both. The sections after it add rules for PR comments only.
 
-The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review always ends with two drafts, even when it has no findings: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. For a PR, the code review goes on the PR as a pending review by default, which only its author sees ([Post as a pending review](#post-as-a-pending-review)); nothing becomes visible to others until the user says to submit. Never post anything else from a review, such as a summary you wrote yourself.
+The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review always ends with two drafts, even when it has no findings: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. For a GitHub PR, both go on the PR in the same run by default: the PR summary as a comment, then the code review as a submitted review ([Publish the summary and the review](#publish-the-summary-and-the-review)). They stay in the reply only when the user asks for that. Never post anything else from a review, such as a summary you wrote yourself.
 
 ## Rules for reports and comments
 
@@ -37,7 +37,7 @@ The review report and the PR comment have different readers. The report goes to 
 What goes on the PR is two bodies. Write both for the author and the other reviewers.
 
 - The **PR summary** is a normal PR comment: what the PR does, how risky it is to merge, other ways it could have been built, and the changed files by kind.
-- The **code review** is the body of the pending review, with the inline comments attached: the findings by severity, the Confidence Score, open questions, decision questions and the diagram.
+- The **code review** is the body of the submitted review, with the inline comments attached: the findings by severity, the Confidence Score, open questions, decision questions and the diagram.
 
 Rules for both bodies:
 
@@ -168,7 +168,7 @@ For the diagram:
 
 ### Check the diagram
 
-The diagram gets two checks: a review before it is posted, and a look at the rendered page after the review is submitted.
+The diagram gets two checks: a review before it is posted, and a look at the rendered page after the review is posted.
 
 Before you post, have a separate reviewer read the diagram. Use a subagent that has none of the review's context. Give it only the diagram, the PR summary's Description, the finding titles and the rules in [For the diagram](#code-review). Do not give it the report, the code or the review threads: it should read the diagram as the PR author will. It checks three things:
 
@@ -178,35 +178,35 @@ Before you post, have a separate reviewer read the diagram. Use a subagent that 
 
 It returns a revised diagram. Apply it, or say in your reply why you kept your version. If you cannot start a subagent, say so in your reply; do not review the diagram yourself and call it reviewed.
 
-After the review is submitted, check the rendered diagram. Before that you cannot: GitHub's web UI does not show a pending review's body.
+After the review is posted, check the rendered diagram.
 
-1. Open the PR page in a browser and find the submitted review.
+1. Open the PR page in a browser and find the review.
 2. Expand its Diagram section if it is collapsed.
 3. Look at the drawn diagram, such as in a screenshot, and compare each node and edge label with the source. The page's text is always complete, even where the drawing cuts a label off, so reading the text proves nothing.
-4. If a label is cut off, shorten or reword it, and check that the flowchart starts with the `init` line above. Update the review body with `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` and `body`, and check again.
+4. If a label is cut off, shorten or reword it, and check that the flowchart starts with the `init` line above. Update the review body with `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` and `body`, after `check-draft` passes on the new file in the same command, and check again.
 
 Say in your reply whether you checked the rendered diagram, and how, such as "checked in a browser screenshot: all 6 labels show in full". If you have no browser tool, say plainly that the diagram was not checked on the rendered page, and give the user the PR link to check it. Never say it was checked when it was not.
 
-### Post as a pending review
+### Publish the summary and the review
 
-After a review of a GitHub PR, post the code review as a pending review without waiting to be asked, and print both bodies in your reply. Do this when there are no findings too. The PR summary is not posted yet. Only the pending review's author sees it until it is submitted.
+After a review of a GitHub PR, publish both bodies in the same run, without waiting to be asked: the PR summary as a PR comment, then the code review as a submitted review with its inline comments. Do this when there are no findings too. Print both bodies in your reply as well.
 
-- Do not create the pending review when the user says not to post, when the review has no PR (a local `--base` branch), or when the user already has a pending review on that PR. Print both drafts anyway, and in the last case say that the existing one blocks a new one.
+- Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
-
-- Create it in one request: `POST /repos/{owner}/{repo}/pulls/{number}/reviews` with `body` (the code review), `commit_id` (the reviewed head SHA) and `comments` (the inline comments), and no `event`. Without `event` the review stays `PENDING`.
-- GitHub allows one pending review per user per PR. A second create fails with 422 "User can only have one pending review per pull request". REST `POST /repos/{owner}/{repo}/pulls/{number}/comments` also fails with 422 while the pending review exists, so it cannot add a comment to it either.
-- To add an inline comment to the pending review, use GraphQL `addPullRequestReviewThread` with `pullRequestReviewId`, the review's node id. To change the code review body, use REST `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body`, or GraphQL `updatePullRequestReview`. Both keep the review `PENDING`. To change the PR summary before it is posted, change the draft in your reply.
-- GitHub's web UI does not show the stored body of a pending review. That is why both bodies go in your reply: the user reads there what will be posted.
-- Stop at the pending review until the user explicitly says to submit. Then post in this order, so the page reads summary, then review:
+- Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the reviewed head SHA. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again.
+- Before you post, read what is already on the PR, so a rerun or a retry never posts an entry twice. Your login is `gh api user --jq .login`.
+  - A PR summary is already posted when one of your comments (`GET /repos/{owner}/{repo}/issues/{number}/comments`) has an `Assessed commit` link to the reviewed head, `/commit/<full head sha>`.
+  - A review is already posted when one of your reviews (`GET /repos/{owner}/{repo}/pulls/{number}/reviews`) has `commit_id` equal to the reviewed head and a `state` other than `PENDING`.
+  - Post only what is missing, and say which entry was already there.
+  - If you have a `PENDING` review on the PR, post nothing. GitHub allows one pending review per user per PR, so creating the review would fail with 422. Say that the pending review blocks publishing, and do not submit or delete it yourself.
+- Post in this order, so the page reads summary, then review:
   1. Post the PR summary: `POST /repos/{owner}/{repo}/issues/{number}/comments` with `body`.
-  2. Submit the review: `POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events` with only `event` and no `body`. Use `COMMENT` unless the user explicitly asks to approve (`APPROVE`) or to request changes (`REQUEST_CHANGES`); a plain "submit" is not either.
-- If step 1 fails, do not submit the review; tell the user. If step 2 fails after step 1 worked, retry only step 2; do not post the summary again.
-- Read both back: the comment's `body` is not empty, and the review's `state` changed and its `body` is not empty.
-- Run `repo-context-review check-draft` on each body before it is posted: `--kind review` before you create or update the pending review, `--kind summary` before you post the summary, both with `--head` set to the reviewed head SHA. Post only a body that passed, unchanged, in the same command as the check. A body that fails is not posted; fix what it lists and check again. Before the submit step, check the review file again and confirm it is the body you stored; if it fails or differs, update the pending review first.
-- Do not ask the user to submit through GitHub's **Finish your review** panel. The panel does not show the stored body, text typed there replaces it, and submitting with an empty box clears it. Inline comments survive either way.
-- To discard a pending review you created, call `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with the id you got when you created it. Its inline comments go with it.
-- Never delete a pending review you did not create. If the user already has one on the PR, say so: it blocks a new one.
+  2. Post the code review: `POST /repos/{owner}/{repo}/pulls/{number}/reviews` with `body` (the code review), `commit_id` (the reviewed head SHA), `comments` (the inline comments) and `event` `COMMENT`, in one request. The review is submitted at once and never waits as a pending review. Use `APPROVE` or `REQUEST_CHANGES` only when the user explicitly asks to approve or to request changes.
+- If step 1 fails, do not post the review. If step 2 fails after step 1 worked, retry only step 2; never post the summary again.
+- Retry a `gh` call that fails with a transient error up to 3 more times, waiting 2, 4 and then 8 seconds: a host name that does not resolve, a TLS handshake timeout, a connection reset, or an HTTP 5xx. Never retry a 4xx, such as 403 or 422; report it. Before you retry a post, read the PR again as above: a request that timed out may still have been stored.
+- Read both back by id: `GET /repos/{owner}/{repo}/issues/comments/{comment_id}` and `GET /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`. The comment's `body` matches the summary file. The review's `body` matches the review file, its `commit_id` is the reviewed head, and its `state` is `COMMENTED` (`APPROVED` or `CHANGES_REQUESTED` when the user asked for that).
+- End your reply with one status line that names each step and its result, followed by both links (each entry's `html_url`), such as `Published: summary posted, review submitted (COMMENT), both read back. Summary: <link> · Review: <link>`. When a step failed, name the entry that is missing, the step that failed and the error `gh` returned, such as `Not published: summary posted; review not submitted (HTTP 502 after 3 retries). Summary: <link>`. Never call the review published while an entry is missing.
+- To change a body after it is posted, run `check-draft` on the new file and send it in the same command: `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}` for the summary, `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body` for the review. Inline comments are not changed that way. Never change or delete an entry you did not post.
 
 ### Links to evidence
 
@@ -283,7 +283,7 @@ What the drafts do with them:
 
 這份指引適用於 map、trace、review 的報告，以及審查後附上的 PR comment 草稿。第一節兩者都適用，後面幾節是 PR comment 另外要守的規則。
 
-審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面一定附上兩份草稿，沒有問題也一樣：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。審查 PR 時，code review 預設發成 pending review，只有建立的人看得到（見[用 pending review 發出](#用-pending-review-發出)）；使用者說要送出之前，其他人都看不到。審查結果不要用其他形式發到 PR 上，例如自己另外寫的摘要。
+審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面一定附上兩份草稿，沒有問題也一樣：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。審查 GitHub 上的 PR 時，預設在同一次執行裡把兩份都發到 PR 上：PR summary 發成 comment，接著把 code review 送出成 review（見[發出 summary 和 review](#發出-summary-和-review)）。只有使用者要求時，才只留在回覆裡。審查結果不要用其他形式發到 PR 上，例如自己另外寫的摘要。
 
 ## 報告和 comment 共用的規則
 
@@ -320,7 +320,7 @@ What the drafts do with them:
 發到 PR 上的是兩份內容，都寫給作者和其他 reviewer 看。
 
 - **PR summary** 是一般的 PR comment：這個 PR 做了什麼、合併的風險多高、還有哪些做法，以及依種類分組的變更檔案。
-- **Code review** 是 pending review 的本文，加上掛在底下的 inline comment：依嚴重度分組的 finding、Confidence Score、待確認事項、決策提問和圖。
+- **Code review** 是送出的 review 的本文，加上掛在底下的 inline comment：依嚴重度分組的 finding、Confidence Score、待確認事項、決策提問和圖。
 
 兩份共用的規則：
 
@@ -451,7 +451,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 
 ### 檢查圖
 
-圖要檢查兩次：發出前請別人審一次，review 送出後再看一次 PR 頁面上實際畫出來的樣子。
+圖要檢查兩次：發出前請別人審一次，review 發出後再看一次 PR 頁面上實際畫出來的樣子。
 
 發出前，請另一個審查者看圖。用一個完全沒有這次審查脈絡的 subagent，只給它圖、PR summary 的 Description、各個 finding 的標題，和[圖的規則](#第二份code-review)。不要給報告、程式碼或 review 討論串：它要用 PR 作者的角度看圖。它檢查三件事：
 
@@ -461,35 +461,35 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 
 它會交回一張修改後的圖。照著改，或在回覆裡說明為什麼保留原本的版本。沒辦法開 subagent 時，在回覆裡講出來；不要自己審完就說審過了。
 
-review 送出後，檢查畫出來的圖。送出前沒辦法檢查：GitHub 網頁不會顯示 pending review 的本文。
+review 發出後，檢查畫出來的圖。
 
-1. 用瀏覽器打開 PR 頁面，找到送出的 review。
+1. 用瀏覽器打開 PR 頁面，找到這份 review。
 2. Diagram 區塊收起來的話，把它展開。
 3. 看畫出來的圖（例如截圖），把每個節點和連線的標籤跟原始碼對一遍。就算畫面上的標籤被切掉，頁面裡的文字還是完整的，所以讀文字證明不了什麼。
-4. 有標籤被切掉時，把它縮短或換個說法，並確認 flowchart 開頭有上面那行 `init`。用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body` 更新 review 本文，再檢查一次。
+4. 有標籤被切掉時，把它縮短或換個說法，並確認 flowchart 開頭有上面那行 `init`。新的檔案先在同一個指令裡通過 `check-draft`，再用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body` 更新 review 本文，然後再檢查一次。
 
 回覆裡要說有沒有檢查畫出來的圖、怎麼檢查的，例如「用瀏覽器截圖檢查過：6 個標籤都完整顯示」。沒有瀏覽器工具時，直接說沒有在 PR 頁面上檢查圖，並附上 PR 連結請使用者自己看。沒檢查就不能說檢查過。
 
-### 用 pending review 發出
+### 發出 summary 和 review
 
-審查 GitHub 上的 PR 後，不用等使用者要求，就把 code review 發成 pending review，並在回覆裡印出兩份內容。沒有問題時也一樣。PR summary 這時還不發。pending review 在送出前只有建立的人看得到。
+審查 GitHub 上的 PR 後，不用等使用者要求，就在同一次執行裡把兩份都發出：PR summary 發成 PR comment，接著把 code review 連同 inline comment 送出成 review。沒有問題時也一樣。兩份內容也都要印在回覆裡。
 
-- 使用者說不要發、這次審查沒有 PR（本機的 `--base` 分支），或使用者在那個 PR 已經有 pending review 時，不建立 pending review。兩份草稿照樣印出；已經有 pending review 時，要說明它會擋住新的 pending review。
+- 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
-
-- 一次建立：`POST /repos/{owner}/{repo}/pulls/{number}/reviews`，同一個 request 帶 `body`（code review）、`commit_id`（審查的 head SHA）和 `comments`（inline comment），不帶 `event`。沒有 `event`，review 就會停在 `PENDING`。
-- GitHub 規定同一個人在同一個 PR 只能有一個 pending review。再建立一次會回 422「User can only have one pending review per pull request」。pending review 還在的時候，REST 的 `POST /repos/{owner}/{repo}/pulls/{number}/comments` 也會回 422，所以也不能用它把 comment 加進 pending review。
-- 要在 pending review 裡加 inline comment，用 GraphQL 的 `addPullRequestReviewThread`，帶上 review 的 node id 當 `pullRequestReviewId`。要改 code review 本文，用 REST 的 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`，或用 GraphQL 的 `updatePullRequestReview`。兩種做法改完 review 都還是 `PENDING`。PR summary 還沒發，要改就直接改回覆裡的草稿。
-- GitHub 網頁不會顯示 pending review 存好的本文，所以兩份內容都要印在回覆裡，使用者才看得到會發出去的內容。
-- 使用者明確說要送出之前，停在 pending review。說要送出後，照下面的順序發，頁面上才會先看到 summary 再看到 review：
+- 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head SHA。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。
+- 發出前，先讀 PR 上已經有什麼，重跑或重試時才不會重複發。自己的帳號用 `gh api user --jq .login` 查。
+  - 自己的 comment（`GET /repos/{owner}/{repo}/issues/{number}/comments`）裡，有一則的 `Assessed commit` 連到審查的 head（`/commit/<完整 head SHA>`），就代表 PR summary 已經發過。
+  - 自己的 review（`GET /repos/{owner}/{repo}/pulls/{number}/reviews`）裡，有一份的 `commit_id` 等於審查的 head、`state` 不是 `PENDING`，就代表 review 已經發過。
+  - 只發還沒發的那份，並說明哪一份原本就在。
+  - 你在這個 PR 有 `PENDING` 的 review 時，什麼都不發。GitHub 規定同一個人在同一個 PR 只能有一個 pending review，再建立 review 會回 422。要講出是這個 pending review 擋住了發出，不要自己送出或刪掉它。
+- 照下面的順序發，頁面上才會先看到 summary 再看到 review：
   1. 發 PR summary：`POST /repos/{owner}/{repo}/issues/{number}/comments`，帶 `body`。
-  2. 送出 review：`POST /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/events`，只帶 `event`，不帶 `body`。`event` 用 `COMMENT`，除非使用者明確說要核准（`APPROVE`）或要求修改（`REQUEST_CHANGES`）；只說「送出」不算。
-- 第 1 步失敗就不要送出 review，直接跟使用者說。第 1 步成功、第 2 步失敗時，只重試第 2 步，不要再發一次 summary。
-- 兩份都要再讀一次：comment 的 `body` 不是空的，review 的 `state` 變了、`body` 不是空的。
-- 每份本文發出前都先跑 `repo-context-review check-draft`：建立或更新 pending review 前用 `--kind review`，發 summary 前用 `--kind summary`，`--head` 都帶審查的 head SHA。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。沒通過的不要發，照它列出的問題修正後再檢查一次。送出 review 之前，再檢查一次 review 的檔案，確認它就是存進 pending review 的本文；沒通過或內容不同，就先更新 pending review。
-- 不要請使用者從 GitHub 的 **Finish your review** 面板送出。面板不會顯示存好的本文，在面板打的字會取代本文，空著直接送出會把本文清掉。inline comment 兩種情況都會保留。
-- 要捨棄自己建立的 pending review，呼叫 `DELETE /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`，帶建立時拿到的 id。底下的 inline comment 會一起刪掉。
-- 不是你建立的 pending review 不要刪。使用者在這個 PR 已經有 pending review 時要講出來，因為它會擋住新的 pending review。
+  2. 發 code review：`POST /repos/{owner}/{repo}/pulls/{number}/reviews`，同一個 request 帶 `body`（code review）、`commit_id`（審查的 head SHA）、`comments`（inline comment）和 `event` `COMMENT`。review 會直接送出，不會停在 pending review。使用者明確說要核准或要求修改時，才用 `APPROVE` 或 `REQUEST_CHANGES`。
+- 第 1 步失敗就不要發 review。第 1 步成功、第 2 步失敗時，只重試第 2 步，不要再發一次 summary。
+- `gh` 遇到暫時性的錯誤時，最多再試 3 次，分別等 2、4、8 秒：主機名稱解析不到、TLS handshake timeout、連線被重設，或 HTTP 5xx。4xx（例如 403、422）一律不重試，直接回報。重試發出之前，照上面的方式再讀一次 PR：逾時的 request 可能其實已經存進去了。
+- 用 id 把兩份都讀回來：`GET /repos/{owner}/{repo}/issues/comments/{comment_id}` 和 `GET /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`。comment 的 `body` 要和 summary 檔案一致。review 的 `body` 要和 review 檔案一致，`commit_id` 是審查的 head，`state` 是 `COMMENTED`（使用者要求核准或要求修改時是 `APPROVED` 或 `CHANGES_REQUESTED`）。
+- 回覆最後用一行狀態列出每一步和結果，後面附兩份的連結（各自的 `html_url`），例如 `已發出：summary 已發、review 已送出（COMMENT）、兩份都讀回確認。Summary：<連結> · Review：<連結>`。有一步失敗時，寫出缺哪一份、哪一步失敗、`gh` 回的錯誤，例如 `未完成：summary 已發；review 沒有送出（重試 3 次後仍是 HTTP 502）。Summary：<連結>`。還缺一份時，不能說已經發出。
+- 發出後要改本文，新的檔案先跑 `check-draft`，並在同一個指令裡送出：summary 用 `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}`，review 用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`。inline comment 不能用這個方式改。不是你發的內容，不要改也不要刪。
 
 ### 證據連結
 

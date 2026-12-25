@@ -18,19 +18,19 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 1. Install a release. See [Install](#install).
 2. In a clone of the project, ask Claude Code for `/repo-context-review review <PR URL>`, or Codex for `$repo-context-review review <PR URL>`.
-3. Read the report, then the two drafts. The code review goes on the PR as a pending review that only you can see. Say "submit" to post the PR summary and submit the review, or "don't post" to keep both in the reply. See [Try it](#try-it-in-an-existing-project).
+3. Read the report and the two drafts. In the same run, once `check-draft` passes on both, the agent posts the PR summary and submits the code review as a comment, then ends with a status line and both links. Add "don't post" to the request to keep both in the reply. See [Try it](#try-it-in-an-existing-project).
 
 ## Why this repo
 
 - **Local and read-only by default.** The binary runs on your machine and never uses the network. There is no upload or indexing service. The agent reads the code it needs and sends that only to its configured model. [Limits and data handling](#limits-and-data-handling), [SKILL.md](SKILL.md)
 - **Traces the change, not just the diff.** It follows callers up to two hops, reads the project's rule files at the merge base and never at the PR head, and with `--plan advanced` lists earlier reverts of the changed paths. [Limits and data handling](#limits-and-data-handling), [Identify the component](SKILL.md#identify-the-component-and-its-controls), [Options](#options)
 - **Drafts are checked before they are posted.** `check-draft` fails a PR summary or code review that does not match the posted format. [Check a draft before posting](#check-a-draft-before-posting)
-- **Nothing is public until you say submit.** The code review waits on the PR as a pending review, and the PR summary stays in the reply. [Post as a pending review](references/writing.md#post-as-a-pending-review)
+- **One run publishes both, or nothing if you say so.** The PR summary and the code review go on the PR in the same run. The agent retries network errors, never posts the same entry twice, reads both back and says which one is missing if a step fails. Say "don't post" to keep them in the reply. [Publish the summary and the review](references/writing.md#publish-the-summary-and-the-review)
 
 ## What you get
 
 - **PR summary**, a PR comment: what the change does, its type and review time, Merge Risk rated on blast radius, behavioral complexity and potential damage with linked evidence, and the changed files by kind.
-- **Code review**, a pending review: the finding counts by severity, each finding with its file:line, what goes wrong and a `Fix prompt` to paste into your coding agent, one short inline comment per finding, a Confidence Score with its reason, and a Mermaid diagram of the verified path.
+- **Code review**, a review submitted as a comment: the finding counts by severity, each finding with its file:line, what goes wrong and a `Fix prompt` to paste into your coding agent, one short inline comment per finding, a Confidence Score with its reason, and a Mermaid diagram of the verified path.
 - **Report**, in your reply: the evidence, the `P0`/`P1`/`P2` labels and what is still unverified.
 
 PR #183 is a move-only refactor, so its [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627) has zero findings and a score of 4/5, and its [PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) rates Merge Risk Low on all three dimensions. See the [writing guide](references/writing.md#posted-review) for every section.
@@ -88,7 +88,7 @@ $repo-context-review review --base origin/main Check whether unchanged callers s
 
 Use the actual target branch. For a local review, use `review --staged` or `review --worktree`.
 
-When you review a PR or a branch (a PR link or `--base`), you get the review report first, then two drafts, even when there are no findings: a PR summary comment and a code review with one short inline comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. For a GitHub PR, the agent adds the code review to the PR as a pending review by default. A pending review is a draft that only you can see. Nothing is visible to others until you tell the agent to submit: it then posts the PR summary and submits the review. Say "don't post" to keep everything in the reply. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
+When you review a PR or a branch (a PR link or `--base`), you get the review report first, then two drafts, even when there are no findings: a PR summary comment and a code review with one short inline comment per finding, each with its file:line. The report keeps the evidence and anything still unverified. The comments only say what breaks, why and how to fix it. For a GitHub PR, the agent publishes both in the same run by default: after `check-draft` passes on both, it posts the PR summary as a comment, then submits the code review as a review with event `COMMENT`. It does not wait for you to say submit. It retries a transient `gh` failure, posts only what is not already on the PR for the reviewed commit, reads both back, and ends with a status line and both links. Say "don't post" to keep everything in the reply. Local reviews (`--staged`, `--worktree`) return only the report unless you ask for drafts. Map, trace and review reports and the drafts all follow the [writing guide](references/writing.md).
 
 When the PR's head commit is not in your clone (the usual case for someone else's PR), the agent asks before fetching it into a separate ref and runs the CLI on the pinned SHAs. You can also fetch it yourself first:
 
@@ -116,7 +116,7 @@ The agent opens each ticket in a browser tool such as Claude in Chrome, using yo
 
 ## How the review works
 
-![Review workflow in two stages. Analyze: from the diff at pinned SHAs, trace dependencies and check project context, then verify behavior and try to disprove each finding. Deliver: report with evidence, check the drafts and the diagram, post a pending review, and submit only when you say so.](docs/assets/review-flow.svg)
+![Review workflow in two stages. Analyze: from the diff at pinned SHAs, trace dependencies and check project context, then verify behavior and try to disprove each finding. Deliver: report with evidence, check the drafts and the diagram, then post the PR summary and submit the code review in the same run, unless you say don't post.](docs/assets/review-flow.svg)
 
 ## Project detection and security review
 

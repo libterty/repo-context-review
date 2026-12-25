@@ -18,19 +18,19 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 1. 安裝 release，見[安裝](#安裝)。
 2. 在專案的 clone 裡，對 Claude Code 輸入 `/repo-context-review review <PR 網址>`，Codex 則用 `$repo-context-review review <PR 網址>`。
-3. 先看報告，再看兩份草稿。code review 會以 pending review 放在 PR 上，只有你看得到。說「送出」就會發出 PR summary 並送出 review；說「不要發」，兩份都只留在回覆裡。見[在既有專案裡使用](#在既有專案裡使用)。
+3. 看報告和兩份草稿。兩份都通過 `check-draft` 後，Agent 會在同一次執行裡發出 PR summary，並把 code review 送出成 comment，最後用一行狀態附上兩個連結。要求時加上「不要發」，兩份都只留在回覆裡。見[在既有專案裡使用](#在既有專案裡使用)。
 
 ## 為什麼用這個 repo
 
 - **在本機執行，預設唯讀。** binary 在你的電腦上執行，從不連網，也沒有上傳或索引服務。Agent 只讀需要的程式碼，並只送給它設定的模型。[限制與資料處理](#限制與資料處理)、[SKILL.md](SKILL.md)
 - **追的是變更的影響，不只是 diff。** 呼叫端最多追兩層，專案規則檔從 merge base 讀、不讀 PR head 的版本，加上 `--plan advanced` 還會列出同一批路徑以前的 revert。[限制與資料處理](#限制與資料處理)、[辨識模組與資安控制措施](SKILL.md#辨識模組與資安控制措施)、[參數](#參數)
 - **草稿發出前先檢查。** PR summary 或 code review 不符合發文格式時，`check-draft` 會擋下。[發出前檢查草稿](#發出前檢查草稿)
-- **你說送出之前，什麼都不公開。** code review 以 pending review 留在 PR 上，PR summary 留在回覆裡。[用 pending review 發出](references/writing.md#用-pending-review-發出)
+- **一次執行就發出兩份，你說不要發就都不發。** PR summary 和 code review 在同一次執行裡發到 PR 上。Agent 遇到網路錯誤會重試，同一份不會發兩次，發完會讀回來確認；有一步失敗時，會說缺的是哪一份。說「不要發」，兩份都只留在回覆裡。[發出 summary 和 review](references/writing.md#發出-summary-和-review)
 
 ## 會拿到什麼
 
 - **PR summary**，一則 PR comment：這次變更做了什麼、變更種類和審查時間、從 Blast radius、Behavioral complexity、Potential damage 三個面向評估的 Merge Risk（附證據連結），以及依種類分組的變更檔案。
-- **Code review**，一份 pending review：各嚴重度的 finding 數量；每個 finding 附 file:line、會出什麼問題，和可以貼給自己 coding agent 的 `Fix prompt`；每個 finding 一則短 inline comment；Confidence Score 和理由；以及畫出已查證路徑的 Mermaid 圖。
+- **Code review**，一份以 comment 送出的 review：各嚴重度的 finding 數量；每個 finding 附 file:line、會出什麼問題，和可以貼給自己 coding agent 的 `Fix prompt`；每個 finding 一則短 inline comment；Confidence Score 和理由；以及畫出已查證路徑的 Mermaid 圖。
 - **報告**，留在回覆裡：證據、`P0`/`P1`/`P2` 標籤，以及還沒查證的地方。
 
 PR #183 只搬移程式碼，所以它的 [code review](https://github.com/libterty/repo-context-review/pull/183#pullrequestreview-6496676627) 沒有 finding、分數 4/5，[PR summary](https://github.com/libterty/repo-context-review/pull/183#issuecomment-8034209016) 的 Merge Risk 三個面向都是 Low。各區塊的寫法見[寫作指引](references/writing.md#發到-pr-上的內容)。
@@ -88,7 +88,7 @@ $repo-context-review review --base origin/main 檢查這次改動會不會影響
 
 請將 origin/main 換成實際的合併目標。想看本機修改時，可以用 `review --staged` 或 `review --worktree`。
 
-審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附兩份草稿，沒有問題也一樣：一則 PR summary comment，以及一份 code review，每個問題各寫成一則短 inline comment，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。審查 GitHub 上的 PR 時，Agent 預設把 code review 加到 PR 上成為 pending review。pending review 是只有你看得到的草稿，你叫 Agent 送出之前，其他人都看不到；送出時 Agent 會先發 PR summary，再送出 review。不想發到 PR 上，就跟 Agent 說「不要發」，內容只會留在回覆裡。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
+審查 PR 或分支（PR 連結或 `--base`）時，會先給審查報告，再附兩份草稿，沒有問題也一樣：一則 PR summary comment，以及一份 code review，每個問題各寫成一則短 inline comment，標出要留在哪個 file:line。報告保留證據和還沒驗證的地方，comment 只講哪裡會壞、為什麼、怎麼改。審查 GitHub 上的 PR 時，Agent 預設在同一次執行裡把兩份都發出：兩份都通過 `check-draft` 後，先把 PR summary 發成 comment，再把 code review 送出成 `event` 為 `COMMENT` 的 review，不用等你說送出。`gh` 暫時失敗時會重試，審查的 commit 已經有的內容不會再發，發完兩份都會讀回來確認，最後用一行狀態附上兩個連結。不想發到 PR 上，就跟 Agent 說「不要發」，內容只會留在回覆裡。審查本機修改（`--staged`、`--worktree`）時只給報告，需要草稿再另外說。map、trace、review 的報告和 comment 草稿都依[寫作指引](references/writing.md)撰寫。
 
 PR 的 head commit 不在你的 clone 裡時（審別人的 PR 通常是這樣），Agent 會先問你，同意才把它 fetch 到另一個 ref，再用固定的 SHA 執行 CLI。也可以先自己 fetch：
 
@@ -116,7 +116,7 @@ Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 sessi
 
 ## 審查流程
 
-![兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景，確認行為差異並試著推翻每個問題。交付：附證據列出問題，檢查草稿和圖，建立 pending review，你說送出才送出。](docs/assets/review-flow.zh-TW.svg)
+![兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景，確認行為差異並試著推翻每個問題。交付：附證據列出問題，檢查草稿和圖，接著在同一次執行裡發出 PR summary、送出 code review；你說不要發就不發。](docs/assets/review-flow.zh-TW.svg)
 
 ## 專案辨識與資安審查
 

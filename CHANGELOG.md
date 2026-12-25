@@ -8,6 +8,10 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Changed
+
+- A review of a GitHub PR publishes both entries in the same run: after `check-draft` passes on both, the agent posts the PR summary as a comment and then submits the code review with event `COMMENT`, instead of leaving a pending review until you say submit. Say "don't post" to keep both in the reply. A transient `gh` failure (host name, TLS timeout, connection reset, HTTP 5xx) is retried up to 3 times, a 4xx never is; an entry already posted for the reviewed head is not posted again; and the run reads both back and ends with a status line and both links, or names the entry that is missing and the error ([#168](https://github.com/libterty/repo-context-review/issues/168)).
+
 ## [1.6.1] - 2026-12-25
 
 ### Changed
