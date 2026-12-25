@@ -1,9 +1,12 @@
 //! Reads a profile in the format of references/evidence.md#profile-rules: the `repository:`
 //! badges under each `# Title`, then each rule's ID, status and path patterns. Rule text is
 //! never kept. Lines inside fenced code blocks are skipped. A bilingual profile repeats each
-//! rule ID in its second half; the first occurrence of an ID counts.
+//! rule ID in its second half; the first occurrence of an ID counts. Each heading of level 2
+//! to 6 starts a section that runs to the next heading of any level; only its heading text and
+//! line range are kept, never its body.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use super::{glob, remote};
 
@@ -45,12 +48,23 @@ pub struct Rule {
     pub paths: Option<Vec<String>>,
 }
 
+/// A `##` to `######` heading outside a fenced code block and the lines it covers: from the
+/// heading line to the next heading of any level, `#` included, or the end of the file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Section {
+    pub heading: String,
+    /// Indexes into the profile's `str::lines`.
+    pub lines: Range<usize>,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     /// Declared repositories as canonical HTTPS URLs, lower-cased, in order, without repeats.
     pub repositories: Vec<String>,
     pub rules: Vec<Rule>,
     pub invalid_fields: Vec<InvalidField>,
+    /// In file order.
+    pub sections: Vec<Section>,
 }
 
 const KEYS: [&str; 4] = ["severity", "paths", "status", "source"];
@@ -74,6 +88,9 @@ pub fn parse(text: &str) -> Profile {
             continue;
         }
         let next = |offset: usize| lines.get(index + offset).copied().unwrap_or_default();
+        if let Some(level) = heading_level(line) {
+            section_boundary(&mut profile.sections, line, level, index..lines.len());
+        }
         if line.starts_with("# ") {
             let header = if next(1).trim().is_empty() {
                 next(2)
@@ -121,6 +138,35 @@ fn closes(line: &str, open: (char, usize)) -> bool {
     fence_run(line).is_some_and(|(marker, length, rest)| {
         marker == open.0 && length >= open.1 && rest.trim().is_empty()
     })
+}
+
+/// The level of an ATX heading line: one to six `#` at the start, then a space or nothing.
+fn heading_level(line: &str) -> Option<usize> {
+    let rest = line.trim_start_matches('#');
+    let level = line.len() - rest.len();
+    ((1..=6).contains(&level) && (rest.is_empty() || rest.starts_with(' '))).then_some(level)
+}
+
+/// Ends the open section at the heading that starts at `lines.start`, and opens a new one if
+/// the heading is of level 2 or deeper. The heading text drops an optional closing run of `#`.
+fn section_boundary(sections: &mut Vec<Section>, line: &str, level: usize, lines: Range<usize>) {
+    if let Some(open) = sections.last_mut() {
+        open.lines.end = open.lines.end.min(lines.start);
+    }
+    if level < 2 {
+        return;
+    }
+    let text = line.get(level..).unwrap_or_default().trim();
+    let unclosed = text.trim_end_matches('#');
+    let heading = if unclosed.is_empty() || unclosed.ends_with(' ') {
+        unclosed.trim_end()
+    } else {
+        text
+    };
+    sections.push(Section {
+        heading: heading.to_owned(),
+        lines,
+    });
 }
 
 /// The ID of a rule line `- **ID** text`: upper-case ASCII letters, then digits.
@@ -366,6 +412,34 @@ mod tests {
                 reason: "invalid_value",
             }]
         );
+    }
+
+    #[test]
+    fn sections_are_headings_of_level_two_and_deeper_in_file_order() {
+        let text = "# Title\n`repository: https://github.com/o/r`\n\nIntro.\n\
+## Architecture\nThe sidecar.\n### Consumers ###\n- infra\n\
+```markdown\n## Not a heading\n```\n#hashtag\n####### seven\n\
+# 標題\n## 架構 #\n說明。\n##\n";
+        let profile = parse(text);
+        let sections: Vec<(&str, Range<usize>)> = profile
+            .sections
+            .iter()
+            .map(|s| (s.heading.as_str(), s.lines.clone()))
+            .collect();
+        assert_eq!(
+            sections,
+            [
+                ("Architecture", 4..6),
+                ("Consumers", 6..13),
+                ("架構", 14..16),
+                ("", 16..17)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_profile_without_headings_has_no_sections() {
+        assert!(parse(PROFILE).sections.is_empty());
     }
 
     #[test]

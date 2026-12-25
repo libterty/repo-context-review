@@ -153,11 +153,57 @@ fn profile_names_one_file_and_skips_discovery() {
                 "invalid_fields": [
                     {"id": "X1", "key": "status", "reason": "invalid_value"},
                     {"id": "X1", "key": "severity", "reason": "invalid_value"}
-                ]
+                ],
+                "sections": []
             }],
             "unread": 0
         })
     );
+}
+
+#[test]
+fn sections_list_headings_in_order_and_which_mention_the_change() {
+    let fx = changed_repo(&[]);
+    let path = fx.tempdir().join("prose.md");
+    let profile = format!(
+        "{SHOP}\n## Architecture\nTests live under `src/test/A.java`.\n\n\
+## Cross-repository consumers\nexample-org/infra adds the healthCheck in `locals.tf`.\n\n\
+```markdown\n## Not a section\n```\n\n\
+## Review history\nPRIVATE-BODY-TEXT stays out.\n\n\
+# 商店設定檔\n\n## 架構\n`A.java` 的測試。\n"
+    );
+    std::fs::write(&path, profile).expect("write profile");
+    let given = path.to_str().expect("utf8 path");
+    let call = |terms: &[&str]| {
+        let mut args = vec!["review", "--staged", "--profile", given];
+        for term in terms {
+            args.extend(["--term", term]);
+        }
+        let out = fx.run(&args);
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(!stdout.contains("PRIVATE-BODY-TEXT"), "{stdout}");
+        let report: Value = serde_json::from_str(&stdout).expect("JSON");
+        rules(&report)["profiles"][0]["sections"].clone()
+    };
+    let sections = |marks: [bool; 4]| {
+        let headings = [
+            "Architecture",
+            "Cross-repository consumers",
+            "Review history",
+            "架構",
+        ];
+        Value::Array(
+            headings
+                .iter()
+                .zip(marks)
+                .map(|(heading, mark)| json!({"heading": heading, "mentions_changed": mark}))
+                .collect(),
+        )
+    };
+    // The changed path marks the first section, its file name the Chinese one.
+    assert_eq!(call(&[]), sections([true, false, false, true]));
+    assert_eq!(call(&["healthCheck"]), sections([true, true, false, true]));
+    assert_eq!(call(&["missing"]), sections([true, false, false, true]));
 }
 
 #[test]

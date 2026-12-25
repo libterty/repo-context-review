@@ -1,20 +1,22 @@
 //! `profile_rules` in the review JSON: which rules of the matching profiles cover the change.
 //! A profile matches when one of its `repository:` badges, a canonical HTTPS URL, equals the
 //! canonical URL of one of the checkout's remotes (see `remote`), comparing host and path, or
-//! when it was named with `--profile`. Only rule IDs are written, never rule
-//! text, and the paths of profiles that did not match are never written.
+//! when it was named with `--profile`. Only rule IDs and section headings are written, never
+//! rule or section text, and the paths of profiles that did not match are never written.
 
 pub mod discover;
 pub mod glob;
 pub mod parse;
 pub mod remote;
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde::Serialize;
 
 use crate::git::Git;
-use crate::paths::RepoPath;
+use crate::paths::{self, RepoPath};
+use crate::terms::TermMatcher;
 use parse::{InvalidField, Profile, Rule, Status};
 
 #[derive(Debug, Serialize)]
@@ -41,6 +43,15 @@ pub struct ProfileEntry {
     /// Rules not applied because of their status.
     pub not_active: Vec<NotActive>,
     pub invalid_fields: Vec<InvalidField>,
+    /// The profile's `##` to `######` headings, in file order. Never the section text.
+    pub sections: Vec<SectionEntry>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct SectionEntry {
+    pub heading: String,
+    /// Whether the section names a changed path, a changed file's name or a `--term` value.
+    pub mentions_changed: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -50,12 +61,15 @@ pub struct NotActive {
     pub status: &'static str,
 }
 
-/// The `profile_rules` value for a review of `changed` in the checkout of `git`.
+/// The `profile_rules` value for a review of `changed` in the checkout of `git`. `terms` are
+/// the `--term` values, which mark the sections that mention them.
 pub fn profile_rules(
     git: &Git,
     given: Option<&Path>,
     changed: &[RepoPath],
+    terms: &[String],
 ) -> Result<ProfileRules, String> {
+    let mentions = TermMatcher::new(&mention_needles(changed, terms))?;
     let remotes: Vec<remote::Remote> = git
         .remote_urls()?
         .iter()
@@ -81,8 +95,10 @@ pub fn profile_rules(
             if repository.is_none() && require_match && has_invalid_header(&parsed) {
                 invalid_headers += 1;
             }
-            (repository.is_some() || !require_match)
-                .then(|| entry(&profile.name, repository, parsed, changed))
+            (repository.is_some() || !require_match).then(|| {
+                let sections = sections(&parsed, &profile.text, &mentions);
+                entry(&profile.name, repository, parsed, changed, sections)
+            })
         })
         .collect();
     if let Some(warning) = invalid_header_warning(invalid_headers) {
@@ -127,11 +143,49 @@ fn matched(profile: &Profile, remotes: &[String]) -> Option<String> {
         .cloned()
 }
 
+/// What a section is checked for: every `--term` value, and each UTF-8 changed path and its
+/// file name, without repeats. Matching is case-sensitive and follows the term search's word
+/// boundaries, so `mod.rs` does not match inside `my_mod.rs`.
+fn mention_needles(changed: &[RepoPath], terms: &[String]) -> Vec<String> {
+    let paths = changed
+        .iter()
+        .filter_map(|path| std::str::from_utf8(path.as_bytes()).ok());
+    let names = changed
+        .iter()
+        .filter_map(|path| std::str::from_utf8(paths::name(path.as_bytes())).ok());
+    let mut seen = HashSet::new();
+    terms
+        .iter()
+        .map(String::as_str)
+        .chain(paths)
+        .chain(names)
+        .filter(|needle| !needle.is_empty() && seen.insert(*needle))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The headings of `profile`, read from `text`, each marked when one of its lines holds a match
+/// of `mentions`. Only the heading text is kept.
+fn sections(profile: &Profile, text: &str, mentions: &TermMatcher) -> Vec<SectionEntry> {
+    let lines: Vec<&str> = text.lines().collect();
+    profile
+        .sections
+        .iter()
+        .map(|section| SectionEntry {
+            heading: section.heading.clone(),
+            mentions_changed: lines
+                .get(section.lines.clone())
+                .is_some_and(|body| body.iter().any(|line| mentions.find(line).is_some())),
+        })
+        .collect()
+}
+
 pub fn entry(
     name: &str,
     repository: Option<String>,
     profile: Profile,
     changed: &[RepoPath],
+    sections: Vec<SectionEntry>,
 ) -> ProfileEntry {
     let applicable = profile
         .rules
@@ -155,6 +209,7 @@ pub fn entry(
         applicable,
         not_active,
         invalid_fields: profile.invalid_fields,
+        sections,
     }
 }
 
@@ -198,6 +253,7 @@ mod tests {
             None,
             parse::parse(PROFILE),
             &paths(&["src/test/A.java"]),
+            Vec::new(),
         );
         assert_eq!(got.applicable, ["T1", "C1", "B1"]);
         assert_eq!(got.rules, 7);
@@ -215,8 +271,95 @@ mod tests {
 
     #[test]
     fn rules_without_paths_apply_to_any_change() {
-        let got = entry("p.md", None, parse::parse(PROFILE), &paths(&["README.md"]));
+        let got = entry(
+            "p.md",
+            None,
+            parse::parse(PROFILE),
+            &paths(&["README.md"]),
+            Vec::new(),
+        );
         assert_eq!(got.applicable, ["D1", "C1", "B1"]);
+    }
+
+    const PROSE: &str = "# P\n`repository: https://github.com/example-org/shop`\n\
+- **T1** Tests.\n\
+## Architecture\nThe API lives in `src/api/server.py`.\n\
+## Cross-repository consumers\nexample-org/infra wires the sidecar in `modules/app/locals.tf`.\n\
+## Checklist\nConsumers add a healthCheck after the release.\n\
+## Review history\nNothing relevant. Secret body text.\n";
+
+    fn listed(changed: &[&str], terms: &[&str]) -> Vec<(String, bool)> {
+        let terms: Vec<String> = terms.iter().map(|t| (*t).to_owned()).collect();
+        let matcher = TermMatcher::new(&mention_needles(&paths(changed), &terms)).expect("matcher");
+        sections(&parse::parse(PROSE), PROSE, &matcher)
+            .into_iter()
+            .map(|s| (s.heading, s.mentions_changed))
+            .collect()
+    }
+
+    #[test]
+    fn sections_are_listed_in_order_and_marked_by_a_changed_path_or_its_file_name() {
+        let expected = |marks: [bool; 4]| {
+            [
+                "Architecture",
+                "Cross-repository consumers",
+                "Checklist",
+                "Review history",
+            ]
+            .into_iter()
+            .zip(marks)
+            .map(|(heading, mark)| (heading.to_owned(), mark))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            listed(&["src/api/server.py"], &[]),
+            expected([true, false, false, false])
+        );
+        // Only the file name appears in the profile.
+        assert_eq!(
+            listed(&["infra/modules/app/locals.tf"], &[]),
+            expected([false, true, false, false])
+        );
+        assert_eq!(
+            listed(&["docs/other.md"], &[]),
+            expected([false, false, false, false])
+        );
+    }
+
+    #[test]
+    fn a_term_marks_the_sections_that_contain_it_as_a_word() {
+        let marks = |terms: &[&str]| -> Vec<bool> {
+            listed(&["x.txt"], terms)
+                .into_iter()
+                .map(|(_, m)| m)
+                .collect()
+        };
+        assert_eq!(marks(&["healthCheck"]), [false, false, true, false]);
+        assert_eq!(marks(&["sidecar", ""]), [false, true, false, false]);
+        // Case-sensitive, and a term inside a longer word does not count.
+        assert_eq!(marks(&["HEALTHCHECK", "health"]), [false; 4]);
+    }
+
+    #[test]
+    fn a_profile_entry_has_headings_only() {
+        let matcher = TermMatcher::new(&["Secret".to_owned()]).expect("matcher");
+        let parsed = parse::parse(PROSE);
+        let found = sections(&parsed, PROSE, &matcher);
+        let got = entry("p.md", None, parsed, &paths(&["a"]), found);
+        let json = serde_json::to_string(&got).expect("json");
+        assert!(json.contains(r#"{"heading":"Review history","mentions_changed":true}"#));
+        assert!(
+            !json.contains("body text") && !json.contains("locals.tf"),
+            "{json}"
+        );
+        let plain = entry(
+            "p.md",
+            None,
+            parse::parse(PROFILE),
+            &[],
+            sections(&parse::parse(PROFILE), PROFILE, &matcher),
+        );
+        assert!(plain.sections.is_empty());
     }
 
     #[test]
@@ -227,6 +370,7 @@ mod tests {
             None,
             parse::parse(PROFILE),
             &paths(&["src/test/Old.java", "src/main/New.java"]),
+            Vec::new(),
         );
         assert!(got.applicable.iter().any(|id| id == "T1"));
     }
