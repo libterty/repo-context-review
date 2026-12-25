@@ -14,6 +14,8 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ### Changed
 
+- A PR comment or finding opens with a concrete outcome, such as which file stops being written or which request fails, not with a characterization such as the blast radius, the severity or the category; those belong in the finding title and the severity label ([#208](https://github.com/libterty/repo-context-review/issues/208)).
+- PR comments name files, types, functions and domain concepts the way the repository names them at the reviewed commit, or at the base for a name the change removes or renames, not with a shorter word the reviewer made up ([#207](https://github.com/libterty/repo-context-review/issues/207)).
 - When a profile applies, the agent also reads its other sections (architecture, cross-repository relationships, checklists, review history), starting with those `sections` marks, and verifies the consumers, branches and files they name with read-only `gh api`. An Open question about something the profile locates is asked only after that lookup failed, and says what failed. The writing guide adds: if the evidence's location is known and readable, read it instead of asking ([#172](https://github.com/libterty/repo-context-review/issues/172)).
 
 ## [1.6.1] - 2026-12-25

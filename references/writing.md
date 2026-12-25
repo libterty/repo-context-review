@@ -22,13 +22,14 @@ The review report and the PR comment have different readers. The report goes to 
 - When the cause is a removal, anchor on the deleted line in the old revision, not on whatever replaced it, and name both the deleted line and the line to change. A comment about something that was taken out reads as unrelated when it sits on a new line that does not show the removal.
 - Give every comment one explicit ask. A finding with nothing to change on any line belongs in the code review body, not inline; an inline comment that only describes a risk leaves the author guessing what you want.
 - Keep it short: one or two sentences on what goes wrong, one sentence on the cause, one sentence on the fix. Then add a code block if it helps. Leave analysis, alternatives you ruled out and your verification steps in the report.
-- Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name.
+- Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name, and do not open with your characterization of the problem: its blast radius, its severity, its category, or a line like "the behavior here is inconsistent". The first sentence needs a concrete outcome: which file stops being written, which number comes out wrong, which request fails. The characterization belongs in the finding title and the severity label.
 - Mark minor items with the team's prefix, such as `NIT:`. Use a `suggestion` block when the fix fits on the commented lines.
 
 ## Make it readable without the reviewer
 
 - Write the reproduction as a command or input block with names from the project domain, such as `/srv/app/conf` and `conf.new`. Never use placeholders like `a`, `x` or `foo`. The reader should recognize the scenario from the names alone.
 - When you refer to the PR description, a spec or a doc, quote the exact wording and say where it appears. Do not paraphrase it into a term the author never wrote.
+- Name things the way the repository names them: a file by its path, a type or function by its identifier, a domain concept by the wording the spec uses. Do not coin a shorter word of your own, even when it reads better. Before you show the draft, check that each name appears in the repository at the reviewed commit, or at the base for a name the change removes or renames; a gloss that appears only in the PR description does not count.
 - State the result, not how you checked it. Write "writes to `conf/app.yaml` produce no event". Do not write "I verified this with a real kernel". If something is unverified, say what.
 - When you cite an external document, quote the deciding sentence next to the link. Do not attach a screenshot: it cannot be searched or copied, and it stops matching the page once the docs change.
 
@@ -269,7 +270,7 @@ What the drafts do with them:
 
 ## Check before showing the draft
 
-1. Can the author tell what breaks from the first sentence?
+1. Can the author tell what breaks from the first sentence, as a concrete outcome rather than a characterization such as the blast radius or the severity?
 2. Does every number, setting and name have a visible source?
 3. Could someone run the reproduction as written?
 4. Is anything left that only explains how the reviewer worked?
@@ -278,6 +279,7 @@ What the drafts do with them:
 7. Does every file:line the author should open link to a pinned commit, does each link show the intended lines at that SHA, and are the requester-only lines gone?
 8. On the rendered page, does every `<details>` section open with its lists, tables and diagram rendered, not shown as raw Markdown?
 9. Does any inline comment or finding repeat an open thread, or raise a settled one again without saying what got worse?
+10. Does every file, type, function and domain concept go by the name the repository uses at the reviewed commit, or at the base for a name the change removes or renames, not a word you made up?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
@@ -305,13 +307,14 @@ What the drafts do with them:
 - 問題出在被刪掉的程式碼時，comment 標在舊版的刪除那一行，不要標在取代它的新行，並在內文同時點出被刪的那行和要改的那行。把「某段被拿掉了」標在一行看不出刪除的新程式碼上，讀的人看不出關聯。
 - 每則 comment 都要有一個明確的請求。某個問題在任何一行上都沒有東西要改，就寫進 code review 本文，不要做成 inline comment；只描述風險、沒說要幹嘛的 inline comment，作者只能用猜的。
 - 寫短：問題一到兩句、原因一句、建議一句，需要的話再接程式碼。分析過程、排除過的可能和驗證步驟留在報告裡。
-- 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住，不要用函式名稱開頭。
+- 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住。不要用函式名稱開頭，也不要用自己對問題的分類開頭，例如影響範圍、嚴重度、問題類型，或「這裡的行為不一致」這種話。第一句要有一個具體結果：哪個檔案沒更新、哪個數字會錯、哪個請求會失敗。分類留給 finding 的標題和嚴重度標籤。
 - 小問題用團隊習慣的前綴，例如 `NIT：`。修法剛好落在被留言的那幾行，就用 `suggestion` 區塊。
 
 ## 不靠審查者解釋也看得懂
 
 - 重現步驟寫成指令或輸入區塊，名稱用專案實際會出現的，例如 `/srv/app/conf`、`conf.new`。不要用 `a`、`x`、`foo` 這種代號，讀者光看名稱就要能認出是哪種情境。
 - 引用 PR 描述、規格或文件時，照原文引用並說明出處，不要自己換成作者沒寫過的詞。
+- 指稱 repo 裡已經有名字的東西時，用它原本的名字：檔案用路徑，型別和函式用識別字，領域概念用規格裡的寫法。不要自己造簡稱或換個說法，就算比較短、比較好讀也不要。給草稿前，確認每個名字在審查的 commit 上的 repo 裡找得到，PR 刪掉或改名的名字則在 base 上找得到；只出現在 PR 描述裡的隨手說法不算。
 - 寫結果，不寫自己怎麼驗證：寫「改 `conf/app.yaml` 不會產生事件」，不要寫「我用真的 kernel 測過」。沒驗證到的部分直接說哪裡沒驗證。
 - 引用外部文件時，在連結旁邊貼上關鍵的那一句原文，不要放截圖：截圖不能搜尋、不能複製，文件改版後也對不上。
 
@@ -552,7 +555,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 
 ## 給草稿前自己檢查
 
-1. 作者看第一句就知道哪裡會壞嗎？
+1. 作者看第一句就知道哪裡會壞嗎？講的是具體結果，不是影響範圍、嚴重度這類分類嗎？
 2. 每個數字、設定和名稱都看得到來源嗎？
 3. 重現步驟照著打就能跑嗎？
 4. 還有沒有只是在交代審查者怎麼做事的句子？
@@ -561,6 +564,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 7. 作者要點開看的 file:line 都連到固定的 commit 了嗎？每個連結在那個 SHA 都指到要指的行嗎？只有要求審查的人需要的內容都拿掉了嗎？
 8. 在 PR 頁面上，每個 `<details>` 區塊打開後，條列、表格和圖都有正常顯示，而不是原始的 Markdown 嗎？
 9. 有沒有 inline comment 或 finding 重複了還沒解決的討論串，或重提已經處理的問題卻沒寫出哪裡變糟？
+10. 每個檔案、型別、函式和領域概念，用的都是審查的 commit 上 repo 裡的名字（PR 刪掉或改名的名字看 base 上的），不是自己造的詞嗎？
 
 ## 範例
 
