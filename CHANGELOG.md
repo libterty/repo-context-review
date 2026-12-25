@@ -8,6 +8,10 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Fixed
+
+- The README's optional `check-draft` hook decides by the body a `gh` command sends, not by the command. A body that starts with `### PR summary` or `### Code review` needs a passing `check-draft` of that file in the same command, also when it goes out through `gh issue comment`; an inline one is blocked with a message to send it from a file. Replies, issue comments and inline review comments are no longer blocked ([#170](https://github.com/libterty/repo-context-review/issues/170)).
+
 ## [1.6.1] - 2026-12-25
 
 ### Changed

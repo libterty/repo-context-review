@@ -215,47 +215,126 @@ repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9
 repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
 ```
 
-Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。會送出 PR comment 或 review 本文的指令（`gh pr comment`、帶本文的 `gh pr review`，以及把本文送到 PR comment 或 review 的 `gh api`，包括 GraphQL 的 review mutation），除非同一個指令先對某個檔案跑 `repo-context-review check-draft`，再用 `&&` 接上、發出同一個檔案，否則會被擋下。讀取、不帶本文的 `gh pr review --approve`，以及只帶 `event` 的送出不會被擋。需要 `jq`。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
+Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。它看 `gh` 指令送出的本文開頭來決定，不管是哪個指令送的（`gh pr comment`、`gh issue comment`、`gh pr review`，或帶 `-F body=@FILE`、`--input FILE`、GraphQL `body:` 的 `gh api`）。本文第一個非空白行以 `### PR summary` 或 `### Code review` 開頭時，除非同一個指令先對那個檔案跑 `repo-context-review check-draft`，再用 `&&` 接上、發出同一個檔案，否則會被擋下。這種本文如果直接寫在指令裡（`--body`、`-b`、`-f body=…` 或 heredoc），沒辦法檢查，會被擋下並提示改用檔案送出。其他本文都會放行：回覆、issue comment、inline review comment，以及只帶 `event` 的送出。需要 bash 和 `jq`；沒有 `jq` 時一律放行。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
 
 ```bash
 #!/usr/bin/env bash
-# Claude Code PreToolUse hook (matcher: Bash). Blocks a command that sends a PR comment or
-# review body unless the same command first runs `repo-context-review check-draft` on a file
-# and, joined by &&, posts that same file.
+# Claude Code PreToolUse hook (matcher: Bash). A gh command whose body starts with
+# `### PR summary` or `### Code review` must send it from a file that the same command checks
+# first: `repo-context-review check-draft ... FILE && gh ... FILE`. Every other body goes through.
 set -euo pipefail
 command -v jq >/dev/null || exit 0
-cmd=$(jq -r '.tool_input.command // ""')
-body='(--body|-b |--body-file|body=|body:|--input)'
-posts=false
-if [[ $cmd == *"gh pr comment"* ]]; then
-  posts=true
-elif [[ $cmd == *"gh pr review"* ]] && [[ $cmd =~ $body ]]; then
-  posts=true
-elif [[ $cmd == *"gh api"* ]]; then
-  if [[ $cmd =~ (updatePullRequestReview|addPullRequestReview|addComment)[^A-Za-z] ]]; then
-    posts=true
-  elif [[ $cmd =~ /issues/[0-9]+/comments|/pulls/[0-9]+/reviews ]]; then
-    if [[ $cmd == */events* ]]; then
-      # Submitting with only an event is allowed; a body sent with it is not.
-      [[ $cmd =~ $body ]] && posts=true
-    elif [[ $cmd =~ (" -f "|" -F "|--field|--raw-field|--input|-X\ P|--method\ P) ]]; then
-      posts=true
+input=$(cat)
+cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
+dir=$(jq -r '.cwd // ""' <<<"$input")
+[[ $cmd =~ (^|[^[:alnum:]_.-])gh[[:space:]] ]] || exit 0
+if [[ -n $dir ]]; then cd "$dir" 2>/dev/null || true; fi
+nl=$'\n'
+line_re="${nl}[[:space:]]*### (PR summary|Code review)"
+
+heading() { [[ $1 == '### PR summary'* || $1 == '### Code review'* ]]; }
+
+# Drops what comes before inline body text: quotes, $(, blank lines and a `cat <<EOF` line.
+lead() {
+  local t=$1
+  while [[ -n $t ]]; do
+    case $t in
+      '\n'*) t=${t:2} ;;
+      [[:space:]\\\"\'\$\(]*) t=${t:1} ;;
+      cat*) [[ ${t%%"$nl"*} == *'<<'* && $t == *"$nl"* ]] || break; t=${t#*"$nl"} ;;
+      *) break ;;
+    esac
+  done
+  printf '%s' "$t"
+}
+
+# Whether the first non-blank line of the file starts with one of the headings.
+file_heading() {
+  local line
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    [[ $line =~ ^[[:space:]]*$ ]] && continue
+    heading "$line"
+    return
+  done <"$1"
+  return 1
+}
+
+# Whether `repo-context-review check-draft ... FILE &&` runs before FILE is sent.
+checked() {
+  local rest=$cmd seg last
+  while [[ $rest == *'&&'* ]]; do
+    seg=${rest%%&&*}
+    rest=${rest#*&&}
+    [[ $seg =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]] || continue
+    last=${seg%"${seg##*[![:space:]]}"}
+    last=${last##*[[:space:]]}
+    last=${last#[\"\']}
+    [[ ${last%[\"\']} == "$1" && $rest == *"$1"* ]] && return 0
+  done
+  return 1
+}
+
+inline=false
+unchecked=()
+s=$cmd
+re='(^|[[:space:]{,(])((--body-file|--input|--body|-b|-F|-f|--field|--raw-field)([[:space:]]*=|[[:space:]]+|$)|body:)'
+while [[ $s =~ $re ]]; do
+  flag=${BASH_REMATCH[3]:-body:}
+  s=${s#*"${BASH_REMATCH[0]}"}
+  token=${s%%[[:space:]]*}
+  file=
+  value=$s
+  case $flag in
+    --body-file | --input) file=$token ;;
+    --body | -b | body:) ;;
+    *)
+      if [[ $token != *=* ]]; then
+        # `gh pr comment -F FILE`; for gh api, -F always has name=value.
+        [[ $flag == -F ]] || continue
+        file=$token
+      elif [[ $token == *=@* && ($flag == -F || $flag == --field) ]]; then
+        file=${token#*=@}
+      else
+        value=${s#*=}
+      fi
+      ;;
+  esac
+  if [[ -z $file ]]; then
+    if heading "$(lead "$value")"; then inline=true; fi
+    continue
+  fi
+  file=${file#[\"\']}
+  file=${file%[\"\']}
+  if [[ $file == - ]]; then
+    # The body comes from stdin: only a heredoc in the command can be read.
+    if [[ $cmd == *'<<'*"$nl"* ]]; then
+      value=${cmd#*<<}
+      if heading "$(lead "${value#*"$nl"}")"; then inline=true; fi
     fi
+    continue
   fi
-fi
-$posts || exit 0
-check=${cmd%%&&*}
-rest=${cmd#*&&}
-if [[ $check =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]] && [[ $rest != "$cmd" ]]; then
-  file=${check%"${check##*[![:space:]]}"}
-  file=${file##*[[:space:]]}
-  if [[ -n $file && $rest == *"$file"* ]]; then
-    exit 0
+  path=$file
+  case $path in \~/*) path=$HOME/${path#\~/} ;; esac
+  if [[ -r $path ]]; then
+    file_heading "$path" || continue
+  else
+    # Not written yet: look for a heading line in the command itself.
+    [[ $nl$cmd =~ $line_re ]] || continue
   fi
+  checked "$file" || unchecked+=("$file")
+done
+
+if $inline; then
+  echo "A PR summary or code review sent inline cannot be checked. Save it to a file and send it with:" >&2
+  echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+  exit 2
 fi
-echo "Sending a PR comment or review body needs a passing check of that file first, in the same command:" >&2
-echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
-exit 2
+if ((${#unchecked[@]})); then
+  echo "${unchecked[0]} is a PR summary or code review. Check it first, in the same command:" >&2
+  echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+  exit 2
+fi
 ```
 
 再註冊到 `~/.claude/settings.json`：
@@ -271,7 +350,7 @@ exit 2
 }
 ```
 
-這個 hook 只是單台電腦上的防護，不是資安控制。它把指令當文字比對，能擋下「沒檢查就發」這種常見錯誤，但無法證明發出去的內容就是檢查過的檔案。每個安裝都會有的是 `check-draft` 和 skill 的規則。
+這個 hook 只是單台電腦上的防護，不是資安控制。它把指令當文字比對，本文檔案也只看第一行，能擋下「沒檢查就發」這種常見錯誤，但無法證明發出去的內容就是檢查過的檔案。每個安裝都會有的是 `check-draft` 和 skill 的規則。
 
 ### 其他範例
 

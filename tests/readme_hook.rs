@@ -1,0 +1,184 @@
+//! The optional Claude Code `PreToolUse` hook lives only in the README, as a bash block. These
+//! tests run that block: a body that starts with `### PR summary` or `### Code review` needs a
+//! passing `check-draft` of the same file in the same command, and every other body goes through
+//! (#170). The Chinese README must carry the same script byte for byte.
+
+// The hook runs under bash, and its body files are fixtures, which the crate bans in src/.
+#![allow(clippy::disallowed_methods)]
+
+use std::path::Path;
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const START: &str = "```bash\n#!/usr/bin/env bash\n# Claude Code PreToolUse hook";
+
+/// The hook script in a README: the bash block that starts with the hook's shebang and comment.
+fn hook_script(readme: &str) -> String {
+    let text = std::fs::read_to_string(Path::new(ROOT).join(readme))
+        .unwrap_or_else(|err| panic!("{readme}: {err}"))
+        .replace("\r\n", "\n");
+    let start = text
+        .find(START)
+        .unwrap_or_else(|| panic!("{readme}: no hook block"))
+        + "```bash\n".len();
+    let len = text[start..]
+        .find("```\n")
+        .unwrap_or_else(|| panic!("{readme}: hook block not closed"));
+    text[start..start + len].to_owned()
+}
+
+#[test]
+fn both_readmes_ship_the_same_hook() {
+    assert_eq!(hook_script("README.md"), hook_script("README.zh-TW.md"));
+}
+
+#[cfg(unix)]
+mod run {
+    use std::io::Write;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    use super::hook_script;
+
+    const SUMMARY: &str = "### PR summary\n\nAdds a hook.\n";
+    const REVIEW: &str = "\n\n### Code review\n\n`🔴 High (0)`\n";
+    const REPLY: &str = "Fixed in abc1234, thanks.\n";
+
+    /// Commands as Claude Code sends them, with the exit code the hook must give (2 = blocked).
+    const CASES: &[(i32, &str)] = &[
+        // The six rows of the table in #170, decided by each body's content.
+        (0, "gh pr comment 166 --body-file reply.md"),
+        (2, "gh issue comment 166 --body-file summary.md"),
+        (0, "gh api repos/o/r/issues/168/comments -F body=@note.md"),
+        (2, "gh pr review 166 --comment --body-file review.md"),
+        (
+            0,
+            "gh api repos/o/r/pulls/166/comments -f body=x -f path=a -F line=1",
+        ),
+        (
+            0,
+            "gh api repos/o/r/pulls/166/comments/123/replies -f body=ok",
+        ),
+        // A summary sent with gh issue comment needs the check, in the same command.
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 166 --body-file summary.md",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc reply.md && gh issue comment 166 --body-file summary.md",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc summary.md; gh issue comment 166 --body-file summary.md",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind review --head abc review.md && gh api -X PUT repos/o/r/pulls/1/reviews/2 -F body=@review.md",
+        ),
+        (2, "gh pr comment 1 -F summary.md"),
+        (2, "gh api repos/o/r/pulls/1/reviews --input review.md"),
+        (
+            2,
+            "gh api graphql -F body=@review.md -f query='mutation($body:String!){addPullRequestReview(input:{body:$body}){clientMutationId}}'",
+        ),
+        (0, "gh pr comment 1 --body-file \"reply.md\""),
+        // A body file written by the same command is judged by the heredoc in the command.
+        (
+            2,
+            "cat > new.md <<'EOF'\n### PR summary\nEOF\ngh pr comment 1 --body-file new.md",
+        ),
+        // Inline bodies with either heading cannot be checked.
+        (
+            2,
+            "gh pr comment 1 --body \"### Code review\n\n`🔴 High (0)`\"",
+        ),
+        (2, "gh pr comment 1 -b '### PR summary'"),
+        (
+            2,
+            "gh api repos/o/r/issues/1/comments -f body='### PR summary'",
+        ),
+        (
+            2,
+            "gh pr comment 1 --body \"$(cat <<'EOF'\n\n### PR summary\nEOF\n)\"",
+        ),
+        (
+            2,
+            "gh pr comment 1 --body-file - <<'EOF'\n### Code review\nEOF",
+        ),
+        (
+            2,
+            "gh api graphql -f query='mutation{addComment(input:{subjectId:\"x\", body:\"### PR summary\"}){clientMutationId}}'",
+        ),
+        (
+            0,
+            "gh pr comment 1 --body \"Thanks, see the ### Code review above\"",
+        ),
+        (0, "gh pr comment 1 --body-file - <<'EOF'\nthanks\nEOF"),
+        // No body at all.
+        (
+            0,
+            "gh api repos/o/r/pulls/1/reviews/2/events -f event=COMMENT",
+        ),
+        (0, "gh pr review 1 --approve"),
+        (0, "gh pr view 1"),
+        (0, "cat summary.md"),
+    ];
+
+    fn has_jq() -> bool {
+        Command::new("bash")
+            .args(["-c", "command -v jq"])
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    fn run_hook(script: &Path, dir: &Path, command: &str) -> (Option<i32>, String) {
+        let input = serde_json::json!({
+            "tool_input": {"command": command},
+            "cwd": dir.to_str().expect("utf-8 temp dir"),
+        });
+        let mut child = Command::new("bash")
+            .arg(script)
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn bash");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(input.to_string().as_bytes())
+            .expect("write stdin");
+        let out = child.wait_with_output().expect("wait");
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.code(), stderr)
+    }
+
+    #[test]
+    fn the_hook_decides_by_the_body_not_the_command() {
+        if !has_jq() {
+            eprintln!("skipped: the hook needs bash and jq");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let script = dir.path().join("rcr-check-draft.sh");
+        std::fs::write(&script, hook_script("README.md")).expect("script");
+        for (name, body) in [
+            ("summary.md", SUMMARY),
+            ("review.md", REVIEW),
+            ("reply.md", REPLY),
+            ("note.md", REPLY),
+        ] {
+            std::fs::write(dir.path().join(name), body).expect("body file");
+        }
+        for &(want, command) in CASES {
+            let (got, stderr) = run_hook(&script, dir.path(), command);
+            assert_eq!(got, Some(want), "{command}\n{stderr}");
+            if want == 2 {
+                assert!(stderr.contains("check-draft"), "{command}\n{stderr}");
+            }
+        }
+    }
+}
