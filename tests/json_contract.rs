@@ -239,6 +239,8 @@ fn profile_rules(value: &Value) {
                 "repository",
                 "rules",
                 "applicable",
+                "applicable_by_path",
+                "applicable_by_default",
                 "not_active",
                 "invalid_fields",
                 "sections"
@@ -248,6 +250,16 @@ fn profile_rules(value: &Value) {
         assert!(profile["repository"].is_string() || profile["repository"].is_null());
         let applicable = array(&profile["applicable"], "applicable");
         assert!(applicable.iter().all(Value::is_string));
+        let by_path = array(&profile["applicable_by_path"], "applicable_by_path");
+        let by_default = array(&profile["applicable_by_default"], "applicable_by_default");
+        assert!(by_path.iter().chain(by_default).all(Value::is_string));
+        assert_eq!(by_path.len() + by_default.len(), applicable.len());
+        assert!(
+            by_path
+                .iter()
+                .chain(by_default)
+                .all(|id| applicable.contains(id))
+        );
         for skipped in array(&profile["not_active"], "not_active") {
             let skipped = skipped.as_object().expect("not_active item");
             assert_eq!(keys_of(skipped), set(&["id", "status"]));
