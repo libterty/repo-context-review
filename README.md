@@ -404,8 +404,10 @@ lead() {
 }
 
 # Reads the shell word at the start of $1 into $word, quotes removed and nothing evaluated,
-# and what follows it into $after. An unquoted ) or backtick, such as the one that closes $( ),
-# ends the word and stays in $after.
+# and what follows it into $after. An unquoted ) or backtick that closes the $( ) or backticks
+# the word is in ends the word and stays in $after; an odd $ticks means the word is inside
+# backticks. A $( or backtick that opens a substitution stays in the word, which then has $ or `
+# in it and cannot be read as a file.
 read_word() {
   local t=$1 part
   word=
@@ -418,15 +420,40 @@ read_word() {
         word+=${t%%"$part"*}
         if [[ $t == *"$part"* ]]; then t=${t#*"$part"}; else t=; fi
         ;;
+      \`*)
+        ((ticks % 2 == 0)) || break
+        word+=\`
+        t=${t:1}
+        ;;
       *)
         part=${t%%[[:space:]\"\'\)\`]*}
         word+=$part
         t=${t:${#part}}
-        [[ $t != [\)\`]* ]] || break
+        [[ $t != \)* ]] || break
         ;;
     esac
   done
   after=$t
+}
+
+# Sets $ticks to the number of backticks in $1 that open or close a substitution: not escaped
+# and not inside single quotes.
+count_ticks() {
+  local t=$1 tok dq=false
+  local re="^([^\"'\\\\\`]+|\\\\.)" sq="^'[^']*'"
+  ticks=0
+  while [[ -n $t ]]; do
+    if [[ $t =~ $re ]] || { ! $dq && [[ $t =~ $sq ]]; }; then
+      tok=${BASH_REMATCH[0]}
+    else
+      tok=${t:0:1}
+    fi
+    case $tok in
+      \") if $dq; then dq=false; else dq=true; fi ;;
+      \`) ticks=$((ticks + 1)) ;;
+    esac
+    t=${t:${#tok}}
+  done
 }
 
 # The last word of $1, quotes removed.
@@ -529,11 +556,12 @@ file_heading() {
 # Looks at every body the arguments $1 of one gh command send. $2 is true for `gh pr` and
 # `gh issue`, where a bare `-F FILE` is the body file; for gh api, -F always has name=value.
 scan() {
-  local s=$1 flag file value path b byfile
+  local s=$1 flag file value path b byfile ticks
   local re='(^|[[:space:]{,(])((--body-file|--input|--body|-b|-F|-f|--field|--raw-field)([[:space:]]*=|[[:space:]]+|$)|body:)'
   while [[ $s =~ $re ]]; do
     flag=${BASH_REMATCH[3]:-body:}
     s=${s#*"${BASH_REMATCH[0]}"}
+    count_ticks "${1:0:${#1}-${#s}}"
     read_word "$s"
     file=
     byfile=true
@@ -592,6 +620,7 @@ scan() {
   done
 }
 
+ticks=0
 inline=false
 json=false
 unchecked=()

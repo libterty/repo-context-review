@@ -272,6 +272,9 @@ mod run {
         ),
         // A cd with an option cannot be followed, so a relative path after it is not read.
         (2, "cd -P sub && gh issue comment 1 --body-file reply.md"),
+        // Neither can a cd whose folder has a substitution in it: `true` prints nothing, but
+        // the hook does not run it.
+        (2, "cd sub`true` && gh issue comment 1 --body-file other.md"),
         // Quotes and && in a heredoc's text are not shell, so they cannot hide the gh after it.
         (
             2,
@@ -370,6 +373,14 @@ mod run {
             0,
             "repo-context-review check-draft --kind summary --head abc --base abc summary.md && echo \"id: $(gh pr comment 1 --body-file summary.md)\"",
         ),
+        // A substitution that starts inside the word adds to the file name, so it cannot be read.
+        (2, "gh pr comment 1 --body-file reply.md`printf .summary`"),
+        (2, "gh pr comment 1 --body-file reply.md` printf .summary`"),
+        (
+            2,
+            "gh pr comment 1 --body-file reply.md`true;printf .summary`",
+        ),
+        (2, "gh pr comment 1 --body-file reply$(printf .md)"),
         // A post after & runs whether or not the check passed; one before || still needs it.
         (
             2,
