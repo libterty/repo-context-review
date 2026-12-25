@@ -1,10 +1,11 @@
 //! Reads a profile in the format of references/evidence.md#profile-rules: the `repository:`
-//! badges under each `# Title`, then each rule's ID, status and path patterns. Rule text is
+//! and `researched:` badges under each `# Title`, then each rule's ID, status and path patterns. Rule text is
 //! never kept. Lines inside fenced code blocks are skipped. A bilingual profile repeats each
 //! rule ID in its second half; the first occurrence of an ID counts.
 
 use std::collections::HashSet;
 
+use super::researched::{self, RESEARCHED_KEY, Researched};
 use super::{glob, remote};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +28,8 @@ impl Status {
     }
 }
 
-/// A badge that was ignored. `id` is the rule ID, or empty for a `repository:` header badge.
+/// A badge that was ignored. `id` is the rule ID, or empty for a `repository:` or `researched:`
+/// header badge.
 /// `key` is `None` when the key is unknown or the badge is not `key: value`, so text from the
 /// profile never reaches the output.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -49,6 +51,8 @@ pub struct Rule {
 pub struct Profile {
     /// Declared repositories as canonical HTTPS URLs, lower-cased, in order, without repeats.
     pub repositories: Vec<String>,
+    /// The first valid `researched:` header badge.
+    pub researched: Option<Researched>,
     pub rules: Vec<Rule>,
     pub invalid_fields: Vec<InvalidField>,
 }
@@ -80,11 +84,7 @@ pub fn parse(text: &str) -> Profile {
             } else {
                 next(1)
             };
-            header_repositories(
-                header,
-                &mut profile.repositories,
-                &mut profile.invalid_fields,
-            );
+            header_fields(header, &mut profile);
         } else if let Some(id) = rule_id(line)
             && seen.insert(id.to_owned())
         {
@@ -213,31 +213,43 @@ fn apply(rule: &mut Rule, key: &str, value: &str) -> bool {
     }
 }
 
-/// Adds each valid `repository:` value of a header line to `out`, once. A value that is not a
-/// canonical HTTPS URL is reported in `invalid` with an empty `id`, since it belongs to no rule.
-fn header_repositories(line: &str, out: &mut Vec<String>, invalid: &mut Vec<InvalidField>) {
+/// Reads the `repository:` and `researched:` badges of a header line into `profile`. Each
+/// valid repository is added once; the first valid `researched:` value counts. A value of
+/// either key that is not valid is reported once per key in `invalid_fields` with an empty
+/// `id`, since it belongs to no rule. Other badges in the header are ignored.
+fn header_fields(line: &str, profile: &mut Profile) {
     if !line.starts_with('`') {
         return;
     }
     for badge in badges(line) {
-        let Some((REPOSITORY_KEY, value)) = badge.split_once(": ") else {
+        let Some((key, value)) = badge.split_once(": ") else {
             continue;
         };
-        match remote::header(value) {
-            Some(repository) => {
-                if !out.contains(&repository) {
-                    out.push(repository);
-                }
-            }
-            None => {
-                let field = InvalidField {
-                    id: String::new(),
-                    key: Some(REPOSITORY_KEY),
-                    reason: "invalid_value",
-                };
-                if !invalid.contains(&field) {
-                    invalid.push(field);
-                }
+        let (key, valid) = match key {
+            REPOSITORY_KEY => (
+                REPOSITORY_KEY,
+                remote::header(value).map(|repository| {
+                    if !profile.repositories.contains(&repository) {
+                        profile.repositories.push(repository);
+                    }
+                }),
+            ),
+            RESEARCHED_KEY => (
+                RESEARCHED_KEY,
+                researched::parse(value).map(|found| {
+                    profile.researched.get_or_insert(found);
+                }),
+            ),
+            _ => continue,
+        };
+        if valid.is_none() {
+            let field = InvalidField {
+                id: String::new(),
+                key: Some(key),
+                reason: "invalid_value",
+            };
+            if !profile.invalid_fields.contains(&field) {
+                profile.invalid_fields.push(field);
             }
         }
     }
@@ -365,6 +377,35 @@ mod tests {
                 key: Some("repository"),
                 reason: "invalid_value",
             }]
+        );
+    }
+
+    #[test]
+    fn reads_the_first_valid_researched_badge_and_reports_a_bad_one() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let profile = parse(&format!(
+            "# A\n\n`repository: https://github.com/o/r` `researched: abc 2026-12-25` \
+`researched: {sha} 2026-12-01`\n\n# B\n\n`repository: https://github.com/o/r` \
+`researched: {sha} 2026-12-24` `researched: x`\n"
+        ));
+        assert_eq!(
+            profile.researched,
+            Some(Researched {
+                commit: sha.to_owned(),
+                date: "2026-12-01".to_owned()
+            })
+        );
+        assert_eq!(
+            profile.invalid_fields,
+            [InvalidField {
+                id: String::new(),
+                key: Some("researched"),
+                reason: "invalid_value",
+            }]
+        );
+        assert_eq!(
+            parse("# A\n`repository: https://github.com/o/r`\n").researched,
+            None
         );
     }
 
