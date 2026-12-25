@@ -1,3 +1,6 @@
+// Table-style tests list many cases in one function, so they may run past the 50-line limit.
+#![allow(clippy::too_many_lines)]
+
 mod common;
 
 use common::Fixture;

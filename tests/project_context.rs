@@ -2,6 +2,9 @@
 //! project_context and security_review. Each test follows the Python smoke tests' order, changing one
 //! repository step by step.
 
+// Table-style tests list many cases in one function, so they may run past the 50-line limit.
+#![allow(clippy::too_many_lines)]
+
 mod common;
 
 use std::collections::BTreeSet;
