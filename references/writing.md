@@ -257,9 +257,9 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 The same head commit can be the head of other PRs, such as an upstream PR that a fork PR was opened next to for CI. Before reading, list them in this repository and, for a fork, in its parent, and read each one with the calls above:
 
 ```bash
-gh api repos/<owner>/<repo>/commits/<head>/pulls --jq '.[] | select(.head.sha == "<head>" and .number != <n>) | .html_url'
+gh api repos/<owner>/<repo>/commits/<head>/pulls --paginate --jq '.[] | select(.head.sha == "<head>" and .number != <n>) | .html_url'
 gh repo view <owner>/<repo> --json parent --jq '.parent | select(. != null) | "\(.owner.login)/\(.name)"'
-gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --jq '.[] | select(.head.sha == "<head>") | .html_url'
+gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --paginate --jq '.[] | select(.head.sha == "<head>") | .html_url'
 ```
 
 - An issue is open when its thread has `isResolved` false, or it is a PR comment, and the author has not replied that it is fixed or will stay as it is. It is settled when the thread is resolved or the author replied that way, for example "by design".
@@ -267,7 +267,7 @@ gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --jq '.[] | selec
 - A comment is from an automated reviewer when its author is a bot account (`user.type` `Bot` or a login ending in `[bot]` in the REST results, `__typename` `Bot` in the GraphQL one) or an account the project uses for automated review.
 - Two comments raise the same issue when they share the cause, not the wording. A rewording or a line that moved after a push is the same issue.
 - Threads on another PR with the same head count as this PR's own and follow the same rules. Never post or reply on that PR.
-- An automated reviewer's summary is a PR comment with no `commit_id`. Find the head it was written for: a SHA it names, or else its `created_at` against the PR's `committed` and `head_ref_force_pushed` events (`gh api --paginate repos/<owner>/<repo>/issues/<n>/timeline`). When it describes an earlier head or code that is no longer in the diff, judge only the parts that still apply.
+- An automated reviewer's summary is a PR comment with no `commit_id`. Find the head it was written for: a SHA it names, or else its `created_at` against the PR timeline (`gh api --paginate repos/<owner>/<repo>/issues/<n>/timeline`): `committer.date` on `committed` events (their `created_at` is null) and `created_at` on `head_ref_force_pushed` events. If neither settles it, say the head is unclear instead of guessing. When it describes an earlier head or code that is no longer in the diff, judge only the parts that still apply.
 
 What the drafts do with them:
 
@@ -554,9 +554,9 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 同一個 head commit 也可能是其他 PR 的 head，例如為了在 fork 跑 CI 而開、跟上游 PR 同一個 commit 的 PR。讀之前先在這個 repo 找，fork 的話也到上游 repo 找，找到的每個 PR 都用上面的呼叫讀：
 
 ```bash
-gh api repos/<owner>/<repo>/commits/<head>/pulls --jq '.[] | select(.head.sha == "<head>" and .number != <n>) | .html_url'
+gh api repos/<owner>/<repo>/commits/<head>/pulls --paginate --jq '.[] | select(.head.sha == "<head>" and .number != <n>) | .html_url'
 gh repo view <owner>/<repo> --json parent --jq '.parent | select(. != null) | "\(.owner.login)/\(.name)"'
-gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --jq '.[] | select(.head.sha == "<head>") | .html_url'
+gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --paginate --jq '.[] | select(.head.sha == "<head>") | .html_url'
 ```
 
 - 討論串的 `isResolved` 是 false，或是一般的 PR 留言，而且作者沒有回覆說已經修好或維持原樣，這個問題就還沒解決。討論串已經 resolve，或作者這樣回覆過（例如「by design」），就算已經處理。
@@ -564,7 +564,7 @@ gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --jq '.[] | selec
 - 留言的帳號是 bot（REST 的結果裡 `user.type` 是 `Bot` 或 login 結尾是 `[bot]`，GraphQL 的結果裡 `__typename` 是 `Bot`），或是專案拿來做自動審查的帳號，就是自動 reviewer 留的。
 - 兩則留言講的是不是同一個問題，看原因，不看用字。換個說法，或 push 之後行號移動，都還是同一個問題。
 - head 相同的其他 PR 上的討論串，當成這個 PR 自己的，照同樣的規則處理。不要在那個 PR 上留言或回覆。
-- 自動 reviewer 的 summary 是一般的 PR 留言，沒有 `commit_id`。要找出它是針對哪個 head 寫的：看它提到的 SHA，沒有的話拿它的 `created_at` 去比 PR 的 `committed` 和 `head_ref_force_pushed` 事件（`gh api --paginate repos/<owner>/<repo>/issues/<n>/timeline`）。內容講的是較早的 head，或是已經不在 diff 裡的程式碼時，只判斷還適用的部分。
+- 自動 reviewer 的 summary 是一般的 PR 留言，沒有 `commit_id`。要找出它是針對哪個 head 寫的：看它提到的 SHA，沒有的話拿它的 `created_at` 去比 PR timeline（`gh api --paginate repos/<owner>/<repo>/issues/<n>/timeline`）：`committed` 事件看 `committer.date`（它的 `created_at` 是 null），`head_ref_force_pushed` 事件看 `created_at`。兩者都判斷不出來時，直接說不確定是哪個 head，不要用猜的。內容講的是較早的 head，或是已經不在 diff 裡的程式碼時，只判斷還適用的部分。
 
 草稿怎麼處理這些內容：
 
