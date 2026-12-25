@@ -42,6 +42,10 @@ mod run {
     const SUMMARY: &str = "### PR summary\n\nAdds a hook.\n";
     const REVIEW: &str = "\n\n### Code review\n\n`🔴 High (0)`\n";
     const REPLY: &str = "Fixed in abc1234, thanks.\n";
+    const REVIEW_JSON: &str = "{\"event\": \"COMMENT\", \"body\": \"\\n### Code review\\n\"}\n";
+    const EVENT_JSON: &str = "{\"event\": \"APPROVE\"}\n";
+    /// A GraphQL comment line that looks like a heading: a query is not a body.
+    const QUERY: &str = "### PR summary\nquery { viewer { login } }\n";
 
     /// Commands as Claude Code sends them, with the exit code the hook must give (2 = blocked).
     const CASES: &[(i32, &str)] = &[
@@ -113,6 +117,53 @@ mod run {
             0,
             "gh pr comment 1 --body \"Thanks, see the ### Code review above\"",
         ),
+        // Editing a posted summary needs the check too.
+        (
+            2,
+            "gh api -X PATCH repos/o/r/issues/comments/123 -F body=@summary.md",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh api -X PATCH repos/o/r/issues/comments/123 -F body=@summary.md",
+        ),
+        // A JSON request's body cannot be checked, with or without check-draft.
+        (2, "gh api repos/o/r/pulls/1/reviews --input payload.json"),
+        (
+            2,
+            "repo-context-review check-draft --kind review --head abc payload.json && gh api repos/o/r/pulls/1/reviews --input payload.json",
+        ),
+        (
+            0,
+            "gh api repos/o/r/pulls/1/reviews/2/events --input event.json",
+        ),
+        // The check must come before the post, joined by && all the way.
+        (
+            2,
+            "gh issue comment 1 --body-file summary.md && repo-context-review check-draft --kind summary --head abc summary.md && cat summary.md",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc summary.md && echo ok; gh issue comment 1 --body-file summary.md",
+        ),
+        // Quoted file names with spaces.
+        (
+            2,
+            "gh pr review 1 --comment --body-file \"review draft.md\"",
+        ),
+        (
+            0,
+            "repo-context-review check-draft --kind review --head abc 'review draft.md' && gh pr review 1 --comment --body-file 'review draft.md'",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind review --head abc review.md && gh pr review 1 --comment --body-file \"review draft.md\"",
+        ),
+        // Only a field named body is a body; a GraphQL query is not.
+        (0, "gh api graphql -F query=@q.graphql -F owner=o"),
+        (
+            0,
+            "gh api graphql -f query='### PR summary\nquery { viewer { login } }'",
+        ),
         (0, "gh pr comment 1 --body-file - <<'EOF'\nthanks\nEOF"),
         // No body at all.
         (
@@ -170,6 +221,10 @@ mod run {
             ("review.md", REVIEW),
             ("reply.md", REPLY),
             ("note.md", REPLY),
+            ("review draft.md", REVIEW),
+            ("payload.json", REVIEW_JSON),
+            ("event.json", EVENT_JSON),
+            ("q.graphql", QUERY),
         ] {
             std::fs::write(dir.path().join(name), body).expect("body file");
         }

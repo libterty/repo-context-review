@@ -215,13 +215,13 @@ repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9
 repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
 ```
 
-The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It looks at the body a `gh` command sends, whichever command sends it (`gh pr comment`, `gh issue comment`, `gh pr review`, `gh api` with `-F body=@FILE`, `--input FILE` or a GraphQL `body:`), and decides by what the body starts with. A body whose first non-blank line starts with `### PR summary` or `### Code review` is blocked unless the same command first runs `repo-context-review check-draft` on that file and, joined by `&&`, sends that same file. Such a body sent inline (`--body`, `-b`, `-f body=…` or a heredoc) is blocked with a message to send it from a file, because inline text cannot be checked. Every other body goes through: replies, issue comments, inline review comments, and a submit that sends only `event`. It needs bash and `jq`; without `jq` it lets every command through. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
+The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It looks at the body a `gh` command sends, whichever command sends it (`gh pr comment`, `gh issue comment`, `gh pr review`, `gh api` with `-F body=@FILE`, `--input FILE` or a GraphQL `body:`), and decides by what the body starts with. A body whose first non-blank line starts with `### PR summary` or `### Code review` is blocked unless an earlier step of the same `&&` chain runs `repo-context-review check-draft` on that same file. Such a body sent inline (`--body`, `-b`, `-f body=…` or a heredoc), or as the `body` of a JSON `--input` file, is blocked with a message to send it from a Markdown file with `-F body=@FILE`, because `check-draft` reads only Markdown. Other fields, such as a GraphQL `query`, are not bodies. Every other body goes through: replies, issue comments, inline review comments, and a submit that sends only `event`. It needs bash and `jq`; without `jq` it lets every command through. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
 
 ```bash
 #!/usr/bin/env bash
 # Claude Code PreToolUse hook (matcher: Bash). A gh command whose body starts with
-# `### PR summary` or `### Code review` must send it from a file that the same command checks
-# first: `repo-context-review check-draft ... FILE && gh ... FILE`. Every other body goes through.
+# `### PR summary` or `### Code review` must send it from a Markdown file that the same command
+# checks first: `repo-context-review check-draft ... FILE && gh ... FILE`. Other bodies go through.
 set -euo pipefail
 command -v jq >/dev/null || exit 0
 input=$(cat)
@@ -231,6 +231,7 @@ dir=$(jq -r '.cwd // ""' <<<"$input")
 if [[ -n $dir ]]; then cd "$dir" 2>/dev/null || true; fi
 nl=$'\n'
 line_re="${nl}[[:space:]]*### (PR summary|Code review)"
+sep_re="(;|\|\||$nl)"
 
 heading() { [[ $1 == '### PR summary'* || $1 == '### Code review'* ]]; }
 
@@ -248,6 +249,55 @@ lead() {
   printf '%s' "$t"
 }
 
+# Reads the shell word at the start of $1 into $word, quotes removed and nothing evaluated,
+# and what follows it into $after.
+read_word() {
+  local t=$1 part
+  word=
+  while [[ -n $t ]]; do
+    case $t in
+      [[:space:]]*) break ;;
+      [\"\']*)
+        part=${t:0:1}
+        t=${t:1}
+        word+=${t%%"$part"*}
+        if [[ $t == *"$part"* ]]; then t=${t#*"$part"}; else t=; fi
+        ;;
+      *)
+        part=${t%%[[:space:]\"\']*}
+        word+=$part
+        t=${t:${#part}}
+        ;;
+    esac
+  done
+  after=$t
+}
+
+# The last word of $1, quotes removed.
+last_word() {
+  local t=$1
+  last=
+  while :; do
+    t=${t#"${t%%[![:space:]]*}"}
+    [[ -n $t ]] || return 0
+    read_word "$t"
+    last=$word
+    t=$after
+  done
+}
+
+# The first character that is not blank in the file.
+first_char() {
+  local line
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line#"${line%%[![:space:]]*}"}
+    if [[ -n $line ]]; then
+      printf '%s' "${line:0:1}"
+      return
+    fi
+  done <"$1"
+}
+
 # Whether the first non-blank line of the file starts with one of the headings.
 file_heading() {
   local line
@@ -260,79 +310,97 @@ file_heading() {
   return 1
 }
 
-# Whether `repo-context-review check-draft ... FILE &&` runs before FILE is sent.
-checked() {
-  local rest=$cmd seg last
-  while [[ $rest == *'&&'* ]]; do
-    seg=${rest%%&&*}
-    rest=${rest#*&&}
-    [[ $seg =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]] || continue
-    last=${seg%"${seg##*[![:space:]]}"}
-    last=${last##*[[:space:]]}
-    last=${last#[\"\']}
-    [[ ${last%[\"\']} == "$1" && $rest == *"$1"* ]] && return 0
+# Looks at every body one && segment sends.
+scan() {
+  local s=$1 flag file value path b
+  local re='(^|[[:space:]{,(])((--body-file|--input|--body|-b|-F|-f|--field|--raw-field)([[:space:]]*=|[[:space:]]+|$)|body:)'
+  while [[ $s =~ $re ]]; do
+    flag=${BASH_REMATCH[3]:-body:}
+    s=${s#*"${BASH_REMATCH[0]}"}
+    read_word "$s"
+    file=
+    value=$s
+    case $flag in
+      --body-file | --input) file=$word ;;
+      --body | -b | body:) ;;
+      *)
+        if [[ $word != *=* ]]; then
+          # `gh pr comment -F FILE`; for gh api, -F always has name=value.
+          [[ $flag == -F ]] || continue
+          file=$word
+        elif [[ ${word%%=*} != body ]]; then
+          continue
+        elif [[ ${word#*=} == @* && ($flag == -F || $flag == --field) ]]; then
+          file=${word#*=@}
+        else
+          value=${s#*=}
+        fi
+        ;;
+    esac
+    if [[ -z $file ]]; then
+      if heading "$(lead "$value")"; then inline=true; fi
+      continue
+    fi
+    if [[ $file == - ]]; then
+      # The body comes from stdin: only a heredoc in the command can be read.
+      if [[ $cmd == *'<<'*"$nl"* ]]; then
+        value=${cmd#*<<}
+        if heading "$(lead "${value#*"$nl"}")"; then inline=true; fi
+      fi
+      continue
+    fi
+    path=$file
+    case $path in \~/*) path=$HOME/${path#\~/} ;; esac
+    if [[ -r $path ]]; then
+      if [[ $flag == --input && $(first_char "$path") == '{' ]]; then
+        b=$(jq -r '.body // empty' "$path" 2>/dev/null || true)
+        if heading "${b#"${b%%[![:space:]]*}"}"; then json=true; fi
+        continue
+      fi
+      file_heading "$path" || continue
+    else
+      # Not written yet: look for a heading line in the command itself.
+      [[ $nl$cmd =~ $line_re ]] || continue
+    fi
+    [[ $checked == *"$nl$file$nl"* ]] || unchecked+=("$file")
   done
-  return 1
 }
 
 inline=false
+json=false
 unchecked=()
-s=$cmd
-re='(^|[[:space:]{,(])((--body-file|--input|--body|-b|-F|-f|--field|--raw-field)([[:space:]]*=|[[:space:]]+|$)|body:)'
-while [[ $s =~ $re ]]; do
-  flag=${BASH_REMATCH[3]:-body:}
-  s=${s#*"${BASH_REMATCH[0]}"}
-  token=${s%%[[:space:]]*}
-  file=
-  value=$s
-  case $flag in
-    --body-file | --input) file=$token ;;
-    --body | -b | body:) ;;
-    *)
-      if [[ $token != *=* ]]; then
-        # `gh pr comment -F FILE`; for gh api, -F always has name=value.
-        [[ $flag == -F ]] || continue
-        file=$token
-      elif [[ $token == *=@* && ($flag == -F || $flag == --field) ]]; then
-        file=${token#*=@}
-      else
-        value=${s#*=}
-      fi
-      ;;
-  esac
-  if [[ -z $file ]]; then
-    if heading "$(lead "$value")"; then inline=true; fi
-    continue
-  fi
-  file=${file#[\"\']}
-  file=${file%[\"\']}
-  if [[ $file == - ]]; then
-    # The body comes from stdin: only a heredoc in the command can be read.
-    if [[ $cmd == *'<<'*"$nl"* ]]; then
-      value=${cmd#*<<}
-      if heading "$(lead "${value#*"$nl"}")"; then inline=true; fi
+checked=$nl
+rest=$cmd
+while :; do
+  seg=${rest%%&&*}
+  # After ; || or a new line, the post no longer depends on an earlier check.
+  if [[ $seg =~ $sep_re ]]; then checked=$nl; fi
+  scan "$seg"
+  if [[ $seg =~ repo-context-review[[:space:]]+check-draft[[:space:]] ]]; then
+    tail=${seg#*check-draft}
+    if ! [[ $tail =~ $sep_re ]]; then
+      last_word "$tail"
+      checked+=$last$nl
     fi
-    continue
   fi
-  path=$file
-  case $path in \~/*) path=$HOME/${path#\~/} ;; esac
-  if [[ -r $path ]]; then
-    file_heading "$path" || continue
-  else
-    # Not written yet: look for a heading line in the command itself.
-    [[ $nl$cmd =~ $line_re ]] || continue
-  fi
-  checked "$file" || unchecked+=("$file")
+  [[ $rest == *'&&'* ]] || break
+  rest=${rest#*&&}
 done
 
+fix="repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE"
 if $inline; then
   echo "A PR summary or code review sent inline cannot be checked. Save it to a file and send it with:" >&2
-  echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+  echo "$fix" >&2
+  exit 2
+fi
+if $json; then
+  echo "A PR summary or code review inside a JSON request cannot be checked. Send it from a Markdown file:" >&2
+  echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh api ... -F body=@FILE" >&2
   exit 2
 fi
 if ((${#unchecked[@]})); then
-  echo "${unchecked[0]} is a PR summary or code review. Check it first, in the same command:" >&2
-  echo "repo-context-review check-draft --kind summary|review --head <SHA> FILE && gh ... FILE" >&2
+  echo "${unchecked[0]} is a PR summary or code review. Check it first, then && send it:" >&2
+  echo "$fix" >&2
   exit 2
 fi
 ```
