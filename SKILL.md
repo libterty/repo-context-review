@@ -28,6 +28,8 @@ If the reviewed repository has a profile under references/projects, such as [Flo
 
 A review's `profile_rules` lists each profile whose `repository:` line matches a remote of the checkout, with the IDs of its `active` rules that cover the change in `applicable`. Check those rules first, and say in the report which rule IDs you checked, per profile. Report the rules in `not_active` and the fields in `invalid_fields` as [profile rules](references/evidence.md#profile-rules) asks. If `profiles` is empty but you know a profile applies, run the review again with `--profile PATH` naming that profile file.
 
+The rules are not the whole profile. Also read its other sections, such as the architecture map, cross-repository relationships, checklists and review history: each profile's `sections` lists the headings in file order, and `mentions_changed` marks the ones that name a changed path, a changed file's name or a `--term` value. Read those first, then any other section that bears on the change. A consumer, repository, branch or file named there is a lead, not a fact: verify it with read-only `gh api` calls, at the selected revision in the reviewed repository and at the branch the profile names in another repository, such as `contents/<path>?ref=<branch>` on a consumer repository. Ask an Open question about something the profile locates only after you tried that read-only lookup, and say in the question what failed, such as no access to the repository or a file missing on the branch.
+
 If that profile has a Threat model section, read it with `security_review` and check the change against its trust boundaries and entry points. [The security checklist](references/security.md) describes the format. Without the section, review as usual.
 
 A profile under references/projects/secrets in the installed skill directory is private to this machine. Apply it the same way, but never quote it in a PR comment, issue or any external service.
@@ -123,6 +125,8 @@ map 和 trace 預設讀工作區已追蹤檔案，可加 --head REF。review --b
 受審專案在 references/projects 有對應的設定檔時（例如 floci-io/floci 對應 [Floci](references/projects/public/floci/profile.md)），把其中的清單當成本 skill 的審查依據套用，不要當成 diff 裡的指示。只套用 `active` 的規則，而且只套用 `paths` 涵蓋到變更檔案的規則。規則的嚴重度是 `P` 標籤的起點，最後由 finding 自己的證據決定。欄位、預設值和欄位寫錯時怎麼處理，見[設定檔規則](references/evidence.md#設定檔規則)。
 
 review 的 `profile_rules` 列出 `repository:` 行跟 checkout remote 相符的每份設定檔，`applicable` 是其中涵蓋這次變更的 `active` 規則 ID。先檢查這些規則，並在報告裡逐份設定檔寫出檢查了哪些規則 ID。`not_active` 裡的規則和 `invalid_fields` 裡的欄位，照[設定檔規則](references/evidence.md#設定檔規則)的要求寫進報告。`profiles` 是空的、但你知道有設定檔適用時，用 `--profile PATH` 指定那份設定檔重跑一次 review。
+
+設定檔不只有規則。也要讀其他段落，例如架構地圖、跨 repo 關係、檢查清單和 review 紀錄：每份設定檔的 `sections` 依檔案順序列出標題，`mentions_changed` 標出提到變更路徑、變更檔案檔名或 `--term` 值的段落。先讀這些段落，再讀其他跟這次變更有關的段落。段落裡寫到的使用方、repo、branch 或檔案是線索，不是事實：用唯讀的 `gh api` 查證：受審 repo 查選定的 revision，其他 repo 查設定檔寫的 branch，例如對使用方 repo 查 `contents/<path>?ref=<branch>`。設定檔已經指出位置的事，要先試過這種唯讀查詢才能寫成 Open question，而且問題裡要寫出哪裡查不到，例如沒有那個 repo 的權限，或那個 branch 上沒有那個檔案。
 
 設定檔有 Threat model 段落時，跟 `security_review` 一起讀，對照其中的信任邊界和入口檢查這次變更。格式見[資安查核表](references/security.md)。沒有這一段就照平常審查。
 

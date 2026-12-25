@@ -198,6 +198,8 @@ fn add_listings(
             read.git,
             inspect.profile.as_deref(),
             changed,
+            &read.select(changed),
+            &inspect.terms,
         )?);
     }
     if !changed.is_empty() {
