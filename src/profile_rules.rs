@@ -180,20 +180,22 @@ fn mention_needles(read: &[&RepoPath], changed: &[RepoPath], terms: &[String]) -
 }
 
 /// The first `MENTION_PATHS` UTF-8 paths of `read`, the files the review reads, then the first
-/// `MENTION_PATHS` UTF-8 paths of `changed` that are skipped. A skipped file's content is never
-/// read; only its path and name are compared.
+/// `MENTION_PATHS` UTF-8 paths of `changed` that are skipped, in path order whatever order Git
+/// listed them in. A skipped file's content is never read; only its path and name are compared.
 fn mention_paths<'p>(read: &[&'p RepoPath], changed: &'p [RepoPath]) -> Vec<&'p str> {
     let utf8 = |path: &'p RepoPath| std::str::from_utf8(path.as_bytes()).ok();
-    let read = read
-        .iter()
-        .filter_map(|path| utf8(path))
-        .take(MENTION_PATHS);
-    let skipped = changed
+    let mut skipped: Vec<&str> = changed
         .iter()
         .filter(|path| crate::rules::is_skipped(path.as_bytes()))
         .filter_map(utf8)
-        .take(MENTION_PATHS);
-    read.chain(skipped).collect()
+        .collect();
+    skipped.sort_unstable();
+    skipped.truncate(MENTION_PATHS);
+    read.iter()
+        .filter_map(|path| utf8(path))
+        .take(MENTION_PATHS)
+        .chain(skipped)
+        .collect()
 }
 
 /// The headings of `profile`, read from `text`, each marked when one of its lines holds a match
@@ -412,6 +414,22 @@ mod tests {
             .collect();
         // Within the bound: the first path and the first term. Past it: the last path and term.
         assert_eq!(marks, [true, false, true, false]);
+    }
+
+    #[test]
+    fn skipped_paths_are_taken_in_path_order() {
+        // Git's output order can differ from path order, as under `diff.orderFile`.
+        let names: Vec<String> = (0..MENTION_PATHS + 10)
+            .rev()
+            .map(|i| format!("vendor/v{i:03}.js"))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let changed = paths(&names);
+        let got = mention_paths(&[], &changed);
+        let expected: Vec<String> = (0..MENTION_PATHS)
+            .map(|i| format!("vendor/v{i:03}.js"))
+            .collect();
+        assert_eq!(got, expected);
     }
 
     #[test]
