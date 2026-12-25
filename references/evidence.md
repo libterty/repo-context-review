@@ -24,6 +24,12 @@ For a renamed event field, verify that the new producer and the old consumer can
 
 Tests, fixtures, comments and docs that the change adds or modifies show what the author intended. They do not show that the behavior is correct, so they cannot rule out a regression. To drop a claim, cite evidence from outside the change: pre-existing tests, specs or ADRs, the linked issue's acceptance criteria, or how a consumer actually behaves. Without it, keep the claim as unconfirmed and name the missing evidence.
 
+## Fixes of existing findings
+
+When a later commit in the reviewed range fixed an existing finding, from a person or a bot, a resolved thread does not show that the fix is correct. Read that commit's diff. Try the input that triggered the original finding again, then the cases next to it: a value contained in another, values that overlap, a value at the boundary and an empty input. A problem the fix brings in is a finding of this change: link the original thread and name the fixing commit.
+
+For example, a fix that resumes the search one character after each match covers overlapping names such as `Ann Marie` and `Marie Claire`. When `Jane Doe` and `Doe` both match `Jane Doe`, the same fix can report `Doe` twice.
+
 ## Project rules
 
 Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `CODEOWNERS` are read at the merge base, so the change under review cannot rewrite the rules it is checked against.
@@ -149,6 +155,12 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 ## 變更本身帶來的證據
 
 這次變更新增或修改的測試、fixture、註解和文件，只能說明作者想要什麼行為，不能證明行為正確，所以不能拿來推翻疑點。要撤回疑點，需要變更以外的依據：既有測試、規格或 ADR、所屬 issue 的驗收條件，或使用端的實際行為。找不到就列為待確認，寫出缺哪份證據。
+
+## 修正既有 finding 的 commit
+
+既有的 finding（人留的或 bot 留的）如果是審查範圍內後來的 commit 修好的，討論串 resolve 了，不代表修法正確。要讀那個 commit 的 diff，先用原本觸發問題的輸入再試一次，再試旁邊的情況：一個值包含在另一個值裡、兩個值重疊、邊界值、空值。修正帶出來的問題算這次變更引入的 finding，要附上原本討論串的連結，並寫出是哪個 commit 造成的。
+
+例如，修法改成每次比對後從下一個字元繼續搜尋，`Ann Marie` 和 `Marie Claire` 這類重疊的名字就能完整處理。但 `Jane Doe` 和 `Doe` 都比對到 `Jane Doe` 時，同一個修法可能把 `Doe` 列兩次。
 
 ## 專案規則
 
