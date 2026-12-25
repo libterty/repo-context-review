@@ -87,6 +87,14 @@ fn the_documented_example_passes() {
 }
 
 #[test]
+fn a_hidden_marker_may_end_either_body() {
+    // The documented examples end with the marker that finds the entry on the PR again.
+    let marker = |kind: &str| format!("\n\n<!-- repo-context-review {kind} sha={HEAD} -->\n");
+    assert!(summary().ends_with(&marker("summary")));
+    assert!(review().ends_with(&marker("review")));
+}
+
+#[test]
 fn a_review_with_no_findings_passes() {
     assert_eq!(
         problems(&review_without_findings(), DraftKind::Review),

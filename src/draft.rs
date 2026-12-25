@@ -641,7 +641,11 @@ fn check_review(draft: &Draft, head: &str, problems: &mut Vec<String>) {
     }
     check_score(draft, problems);
     check_diagram(draft, problems);
-    let last = draft.content().last();
+    // A hidden `<!-- … -->` marker may follow the footer: GitHub does not render it.
+    let last = draft
+        .content()
+        .filter(|(_, t)| !t.starts_with("<!--"))
+        .last();
     let prose = last.is_some_and(|(i, _)| draft.lines.get(i).is_some_and(|l| l.prose));
     if !prose || !commit_matches(&REVIEWED, last.map_or("", |(_, t)| t), head) {
         problems.push(format!(

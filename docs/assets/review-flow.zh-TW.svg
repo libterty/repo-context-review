@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1194" width="760" height="1194" role="img" aria-labelledby="title" xml:lang="zh-TW">
-  <title id="title">兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景（Git 歷史、測試、merge base 上的規則檔、Repo 設定檔的規則與威脅模型、資安檢查清單、ticket、既有討論串與自動 reviewer 的 finding），核對受影響的路徑、比較修改前後的行為，並試著推翻每個問題。交付（審查 PR 時）：附證據列出問題，撰寫 PR summary 與 code review 草稿，用 check-draft 檢查格式，請沒有審查脈絡的 subagent 審圖，接著在同一次執行裡發出 PR summary、送出 code review（網路錯誤會重試，已經發過的不再發），把兩份讀回來確認並用一行狀態附上兩個連結，最後到 PR 頁面檢查畫出來的圖。抓取本機沒有的 PR head 和要不要發，都由你決定。</title>
+  <title id="title">兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景（Git 歷史、測試、merge base 上的規則檔、Repo 設定檔的規則與威脅模型、資安檢查清單、ticket、既有討論串與自動 reviewer 的 finding），核對受影響的路徑、比較修改前後的行為，並試著推翻每個問題。交付（審查 PR 時）：附證據列出問題，撰寫 PR summary 與 code review 草稿，用 check-draft 檢查格式，請沒有審查脈絡的 subagent 審圖，接著在同一次執行裡發出 PR summary、送出 code review（網路錯誤會重試，已經發過的不再發），把兩份讀回來確認並用一行狀態附上兩個連結，最後到 PR 頁面檢查畫出來的圖。抓取本機沒有的 PR head 和要不要發，都由你決定；說不要發，流程就在發出前停下。</title>
   <rect width="760" height="1194" rx="16" fill="#f6f8fb"/>
   <g font-family="Arial, Helvetica, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif" fill="#142e49">
     <rect x="12" y="12" width="736" height="712" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#d3dde8"/>
@@ -91,10 +91,11 @@
     <path d="M240 945h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="953" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
     <text id="label-36" x="245" y="980" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">沒有審查脈絡的 subagent 審圖</text>
-    <path d="M450 974H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <path d="M245 1000H462V974H466" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <path d="M466 969v10l8-5Z" fill="#597189"/>
     <rect x="474" y="949" width="262" height="50" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
     <text id="label-37" x="605" y="970" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">你說不要發？</text>
-    <text id="label-38" x="605" y="990" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">草稿只留在回覆裡</text>
+    <text id="label-38" x="605" y="990" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">停下，草稿只留在回覆裡</text>
     <path d="M245 995V1005" stroke="#597189" stroke-width="2" fill="none"/>
     <path d="M240 1002h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="1010" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>

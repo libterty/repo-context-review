@@ -245,6 +245,8 @@ Other ways to get the amount in units:
 </details>
 
 </details>
+
+<!-- repo-context-review summary sha=3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 -->
 ````
 
 ````markdown
@@ -307,6 +309,8 @@ flowchart LR
 Changed lines link to head `3f1c9a7`; files outside the diff link to base `9e8d7c6`.
 
 <sub>Reviewed commit [3f1c9a7](https://github.com/example-org/shop/commit/3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3) Return payable amounts in units · 1 file, 1 inline comment</sub>
+
+<!-- repo-context-review review sha=3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 -->
 ````
 
 A map diagram:
