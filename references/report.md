@@ -69,6 +69,7 @@ A PR review adds an `Existing findings` section after the findings. It covers wh
   - `Partly agree`: the issue is real, but its cause, severity, scope or fix differs. Say which part, and label the part you agree with.
   - `Disagree`: cite evidence from outside the change, as for any issue you dismiss. Without it, call the finding unconfirmed and name the missing evidence instead of giving a verdict.
 - Judge each finding at the reviewed head. When the review's `commit_id` is older and a later commit fixed the issue, add `fixed at <short sha>`.
+- For a finding from another PR with the same head, name that PR after the URL, as in `(on <owner>/<repo>#<n>)`. For a summary written for an earlier head, add `written for <short sha>` and say which part no longer applies.
 - Then one bullet per open thread from a person that you listed under `Already raised`, and one per settled thread you raised again, with what got worse.
 - An existing finding you agree or partly agree with counts toward the Confidence Score and the impact line like your own findings.
 - When the PR has no review threads or comments, write `Existing findings: none.`
@@ -398,6 +399,7 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
   - 部分同意：問題存在，但原因、嚴重度、範圍或修法不一樣。寫出哪個部分不一樣，等級依你同意的部分標。
   - 不同意：要有變更以外的證據，跟排除任何疑點一樣。沒有的話不下判斷，改寫這個 finding 待確認，並寫出缺哪份證據。
 - 每個 finding 都以這次審查的 head 判斷。那則 review 的 `commit_id` 比較舊，而且問題已經被後來的 commit 修好時，加註 `fixed at <短 sha>`。
+- 來自 head 相同的其他 PR 的 finding，在網址後面寫出是哪個 PR，例如 `（在 <owner>/<repo>#<n>）`。針對較早 head 寫的 summary，加註 `written for <短 sha>`，並寫出哪個部分已經不適用。
 - 接著列出放在 `Already raised` 底下、人留的未解決討論串，以及重提的已處理討論串，每個一點，重提的要寫出哪裡變糟。
 - 同意或部分同意的既有 finding，跟你自己的 finding 一樣計入 Confidence Score 和影響分級。
 - PR 上沒有任何 review 討論串或留言時，寫 `Existing findings：無。`
