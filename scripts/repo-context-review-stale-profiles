@@ -156,7 +156,7 @@ compare() {
   case "$status" in
     identical) echo "  up to date with $branch; nothing to refresh"; return ;;
     ahead) echo "  behind: $ahead commits on $branch" ;;
-    diverged) echo "  behind: $ahead commits on $branch (the researched commit is not on it any more)" ;;
+    diverged) echo "  rewritten: $branch has $ahead commits since it split from the researched commit, which is not on it any more" ;;
     behind) echo "  rewound: $branch is $behind commits behind the researched commit, which is not on it any more" ;;
     *)
       echo "  unknown: unexpected compare result; refresh recommended"
@@ -166,21 +166,23 @@ compare() {
   changes "$status" "$result" "$listed" "$repo" "$date" "$url"
 }
 
-# The rule sources among the changed files, the merged PR count and the next step. A `behind`
-# compare lists no files: what changed is on the researched side, which the branch dropped.
+# The rule sources among the changed files, the merged PR count and the next step. Only an
+# `ahead` compare lists every change. A `behind` compare lists no files, and a `diverged` one only
+# the files changed on the branch since it split: what the branch dropped from the researched
+# side is never listed, so both need the whole profile refreshed.
 changes() {
   local status=$1 result=$2 listed=$3 repo=$4 date=$5 url=$6 changed=() file
   while IFS= read -r file; do
     if [ -n "$file" ] && is_rule_source "$file"; then changed+=("$file"); fi
   done < <(tail -n +2 <<<"$result")
-  if [ "$status" = behind ]; then
-    echo "  rule sources changed: cannot be listed for a rewound branch; refresh the whole profile"
+  if [ "$status" != ahead ]; then
+    echo "  rule sources changed: cannot be listed for a rewound or rewritten branch; refresh the whole profile"
   elif [ ${#changed[@]} -gt 0 ]; then
     echo "  rule sources changed: $(printf '%s, ' "${changed[@]}" | sed 's/, $//')"
   else
     echo "  rule sources changed: none"
   fi
-  if [ "$listed" -ge 300 ]; then echo "  note: GitHub lists at most 300 changed files; the list may be partial"; fi
+  if [ "$status" = ahead ] && [ "$listed" -ge 300 ]; then echo "  note: GitHub lists at most 300 changed files; the list may be partial"; fi
   local merged
   if merged=$(gh api -X GET search/issues -f q="repo:$repo is:pr is:merged merged:>=$date" \
       --jq .total_count 2>/dev/null); then

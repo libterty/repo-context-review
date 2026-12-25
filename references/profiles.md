@@ -258,7 +258,7 @@ gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr is:merged merged:>=<
 
 - A repository GitHub does not find (HTTP 404, or GraphQL `Could not resolve to a Repository`): `gh` cannot read it, or the user has no access. Report it as unreadable and do not refresh it.
 - A researched commit that compare cannot find (HTTP 404), for example after a force push: treat the profile as "unknown, refresh recommended", as in step 1.
-- Compare `status` is `behind`: the default branch was reset to before the researched commit, and the script reports it as rewound. GitHub lists no files for such a compare, so the script does not list rule sources for it and says to refresh the whole profile. Treat the profile as "unknown, refresh recommended".
+- Compare `status` is `behind` or `diverged`: the researched commit is not on the default branch any more. `behind` means the branch was reset to before it, and the script reports it as rewound; `diverged` means the branch was rewritten, for example by a force push, and the script reports it as rewritten with the commits the branch has since the two split. GitHub lists no files for a `behind` compare, and for a `diverged` one only the files changed on the branch since the split, never the rule sources the rewrite dropped. So the script does not list rule sources for either and says to refresh the whole profile. Treat the profile as "unknown, refresh recommended": the refresh is a full research into a draft, as in [step 1](#1-find-the-profiles-and-their-researched-commit) (steps 2 to 5 of [Research a repository](#research-a-repository)), compared with the existing file in step 5 below. Step 4 does not apply to it.
 - Any other failure, such as a network error, a 5xx answer or a rate limit, says nothing about the profile. Report "could not check" with the reason, do not mark the profile unreadable or skip it for good, and run the check again later.
 
 ### 3. Skip what is not behind
@@ -267,7 +267,7 @@ A profile whose researched commit is the head of the default branch (compare `st
 
 ### 4. Re-research into a draft
 
-For each stale profile, copy the existing file into a temporary folder outside any Git repository (`mktemp -d`) and change only the copy:
+For each stale profile whose compare `status` is `ahead`, copy the existing file into a temporary folder outside any Git repository (`mktemp -d`) and change only the copy:
 
 1. Pin the new head as in [step 2](#2-read-the-projects-rules-at-a-pinned-commit) of research. Read again the rule-source files the compare lists as changed, at the new head, and every file a `source: doc` rule links. Draft new `source: doc` rules, new wording for rules whose source changed, and `status: retired` for a rule whose source is gone. Never renumber or reuse an ID.
 2. Mine only the PRs merged since the research date. Follow [step 2](#2-read-the-review-history) and [step 3](#3-find-the-recurring-asks) of suggest-rules with the same limits, but select the PRs with a search instead of the newest merged PRs. Save this query as `merged-since.graphql` and pass `-F q='repo:<owner>/<repo> is:pr is:merged merged:>=<researched-date>'`:
@@ -350,7 +350,7 @@ Load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.repo
 0 9 * * 1 mkdir -p "$HOME/.cache" && PATH=/usr/local/bin:/usr/bin:/bin "$HOME/.claude/skills/repo-context-review/bin/repo-context-review-stale-profiles" > "$HOME/.cache/repo-context-review-stale-profiles.log" 2>&1
 ```
 
-Then run `/repo-context-review refresh <repo-url>` for each profile the log lists as behind, rewound or unknown. A profile listed as "could not check" was not checked: run the check again later. When the log starts with a note that the list is incomplete, some profiles were not checked at all.
+Then run `/repo-context-review refresh <repo-url>` for each profile the log lists as behind, rewound, rewritten or unknown. A profile listed as "could not check" was not checked: run the check again later. When the log starts with a note that the list is incomplete, some profiles were not checked at all.
 
 # 維護專案設定檔
 
@@ -612,7 +612,7 @@ gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr is:merged merged:>=<
 
 - GitHub 找不到的 repo（HTTP 404，或 GraphQL 回 `Could not resolve to a Repository`）：`gh` 讀不到，或使用者沒有權限。回報為無法讀取，不要更新。
 - compare 找不到研究時的 commit（HTTP 404），例如被 force push 蓋掉：照第 1 步當成「不知道，建議更新」處理。
-- compare 的 `status` 是 `behind`：預設分支被 reset 到研究時的 commit 之前，腳本會回報為 rewound。這種 compare GitHub 不會列出任何檔案，所以腳本不列規則來源，直接說要整份重新更新。當成「不知道，建議更新」處理。
+- compare 的 `status` 是 `behind` 或 `diverged`：研究時的 commit 已經不在預設分支上。`behind` 是分支被 reset 到那個 commit 之前，腳本會回報為 rewound；`diverged` 是分支被改寫過，例如 force push，腳本會回報為 rewritten，並列出分岔之後分支上的 commit 數。`behind` 的 compare GitHub 不會列出任何檔案，`diverged` 的只會列分岔之後分支上改過的檔案，被改寫丟掉的規則來源永遠不會列出來。所以這兩種腳本都不列規則來源，直接說要整份重新更新。當成「不知道，建議更新」處理：更新就是照[第 1 步](#1-找到設定檔和研究時的-commit)完整重做一次研究，寫成草稿（[研究一個 repo](#研究一個-repo)的第 2 到第 5 步），再在下面第 5 步跟既有的檔案比對。第 4 步不適用。
 - 其他失敗，例如網路錯誤、5xx 或 rate limit，跟設定檔本身無關。回報「could not check」和原因，不要標成無法讀取，也不要就此略過，之後再檢查一次。
 
 ### 3. 沒落後就略過
@@ -621,7 +621,7 @@ gh api -X GET search/issues -f q='repo:<owner>/<repo> is:pr is:merged merged:>=<
 
 ### 4. 重新研究，寫成草稿
 
-每份落後的設定檔，先把既有的檔案複製到任何 Git repo 以外的暫存資料夾（`mktemp -d`），只改那份複本：
+compare 的 `status` 是 `ahead` 的每份落後設定檔，先把既有的檔案複製到任何 Git repo 以外的暫存資料夾（`mktemp -d`），只改那份複本：
 
 1. 照研究的[第 2 步](#2-在固定的-commit-讀專案規則)固定新的最新 commit。在新 commit 重讀 compare 列出有改動的規則來源檔，以及 `source: doc` 規則連到的每個檔案。草擬新的 `source: doc` 規則；來源改了的規則改寫文字；來源已經不在的規則改成 `status: retired`。ID 不重新編號，也不重複使用。
 2. 只整理研究日期之後 merge 的 PR。照 suggest-rules 的[第 2 步](#2-讀-review-紀錄)和[第 3 步](#3-找出一再出現的要求)做，限制也一樣，只是改用搜尋挑 PR，不讀最新 merge 的那些。把這個 query 存成 `merged-since.graphql`，並帶上 `-F q='repo:<owner>/<repo> is:pr is:merged merged:>=<researched-date>'`：
@@ -704,4 +704,4 @@ macOS 上，把下面的內容存成 `~/Library/LaunchAgents/local.repo-context-
 0 9 * * 1 mkdir -p "$HOME/.cache" && PATH=/usr/local/bin:/usr/bin:/bin "$HOME/.claude/skills/repo-context-review/bin/repo-context-review-stale-profiles" > "$HOME/.cache/repo-context-review-stale-profiles.log" 2>&1
 ```
 
-接著對 log 裡列為落後（behind）、被 reset（rewound）或不知道（unknown）的每份設定檔，執行 `/repo-context-review refresh <repo-url>`。列為「could not check」的設定檔這次沒檢查到，之後再執行一次。log 開頭提醒清單不完整時，表示有些設定檔完全沒檢查。
+接著對 log 裡列為落後（behind）、被 reset（rewound）、被改寫（rewritten）或不知道（unknown）的每份設定檔，執行 `/repo-context-review refresh <repo-url>`。列為「could not check」的設定檔這次沒檢查到，之後再執行一次。log 開頭提醒清單不完整時，表示有些設定檔完全沒檢查。

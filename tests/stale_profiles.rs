@@ -21,7 +21,9 @@ const TIP: &str = "2222222222222222222222222222222222222222";
 /// JSON body run through the script's own `--jq` filter. Failures print to stderr the way `gh`
 /// does: `gone` is not found, `flaky` and `offline` fail for a while, `forced` lost its
 /// researched commit and `limited` hits the rate limit on compare. Like GitHub, a `behind`
-/// compare lists no files: they are on the researched side, not on the default branch.
+/// compare lists no files: they are on the researched side, not on the default branch. A
+/// `diverged` compare (`rewritten`, after a force push) lists only the files changed on the
+/// default branch since the two split, never those the rewrite dropped.
 const FAKE_GH: &str = r#"#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
 filter="" prev=""
@@ -45,6 +47,7 @@ case "$*" in
   *"repos/example-org/forced/compare/"*) fail "gh: No commit found for SHA: 1111111111111111111111111111111111111111 (HTTP 404)" ;;
   *"repos/example-org/limited/compare/"*) fail "gh: API rate limit exceeded for user ID 1. (HTTP 403)" ;;
   *"repos/example-org/rewound/compare/"*) compare behind 0 2 '[]' ;;
+  *"repos/example-org/rewritten/compare/"*) compare diverged 4 3 '[{"filename":"src/main.rs"},{"filename":"AGENTS.md"}]' ;;
   *"compare/"*) compare ahead 3 0 '[{"filename":"AGENTS.md"},{"filename":"src/lib.rs"},
       {"filename":"docs/agent-rules.md","previous_filename":"CLAUDE.md"},
       {"filename":".github/workflows/ci.yml"},{"filename":".pr_agent.toml"},
@@ -55,7 +58,7 @@ case "$*" in
 esac
 "#;
 
-const EXPECTED: &str = "repo-context-review profiles: 10 found (given)
+const EXPECTED: &str = "repo-context-review profiles: 11 found (given)
 
 references/projects/public/fresh/profile.md
   repository: https://github.com/example-org/fresh
@@ -71,9 +74,17 @@ references/projects/public/rewound/profile.md
   repository: https://github.com/example-org/rewound
   researched: 111111111111 on 2026-12-01
   rewound: main is 2 commits behind the researched commit, which is not on it any more
-  rule sources changed: cannot be listed for a rewound branch; refresh the whole profile
+  rule sources changed: cannot be listed for a rewound or rewritten branch; refresh the whole profile
   merged PRs since 2026-12-01: 5
   next: /repo-context-review refresh https://github.com/example-org/rewound
+
+references/projects/public/rewritten/profile.md
+  repository: https://github.com/example-org/rewritten
+  researched: 111111111111 on 2026-12-01
+  rewritten: main has 4 commits since it split from the researched commit, which is not on it any more
+  rule sources changed: cannot be listed for a rewound or rewritten branch; refresh the whole profile
+  merged PRs since 2026-12-01: 5
+  next: /repo-context-review refresh https://github.com/example-org/rewritten
 
 references/projects/public/stale/profile.md
   repository: https://github.com/example-org/stale
@@ -143,7 +154,7 @@ fn has(program: &str) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
-/// A checkout with ten profiles: stale, fresh, rewound, unreadable, unmarked, not on GitHub, and
+/// A checkout with eleven profiles: stale, fresh, rewound, rewritten, unreadable, unmarked, not on GitHub, and
 /// four whose check fails in a different way.
 fn checkout(dir: &Path) -> PathBuf {
     let root = dir.join("checkout");
@@ -155,6 +166,7 @@ fn checkout(dir: &Path) -> PathBuf {
     profile(&root, "public", "stale", &marker("stale", OLD));
     profile(&root, "public", "fresh", &marker("fresh", TIP));
     profile(&root, "public", "rewound", &marker("rewound", OLD));
+    profile(&root, "public", "rewritten", &marker("rewritten", OLD));
     profile(&root, "public", "limited", &marker("limited", OLD));
     profile(&root, "secrets", "gone", &marker("gone", OLD));
     profile(&root, "secrets", "flaky", &marker("flaky", OLD));
