@@ -240,7 +240,8 @@ fn profile_rules(value: &Value) {
                 "rules",
                 "applicable",
                 "not_active",
-                "invalid_fields"
+                "invalid_fields",
+                "sections"
             ])
         );
         assert!(profile["profile"].is_string() && is_int(&profile["rules"]));
@@ -261,6 +262,11 @@ fn profile_rules(value: &Value) {
             assert!(field["key"].is_string() || field["key"].is_null());
             let reasons = ["malformed", "unknown_key", "repeated", "invalid_value"];
             assert!(one_of(&field["reason"], &reasons), "{field:?}");
+        }
+        for section in array(&profile["sections"], "sections") {
+            let section = section.as_object().expect("sections item");
+            assert_eq!(keys_of(section), set(&["heading", "mentions_changed"]));
+            assert!(section["heading"].is_string() && section["mentions_changed"].is_boolean());
         }
     }
 }
@@ -864,6 +870,7 @@ fn the_documented_limits_match_the_code() {
     use repo_context_review::profile_rules::discover;
     assert_eq!(discover::MAX_PROFILES, 100);
     assert_eq!(discover::MAX_BYTES, 512 * 1024);
+    assert_eq!(repo_context_review::profile_rules::MENTION_PATHS, 60);
     use repo_context_review::diagram as d;
     assert_eq!(d::MAX_INPUT, 64 * 1024);
     assert_eq!(

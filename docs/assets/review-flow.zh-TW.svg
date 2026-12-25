@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1194" width="760" height="1194" role="img" aria-labelledby="title" xml:lang="zh-TW">
-  <title id="title">兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景（Git 歷史、測試、merge base 上的規則檔、Repo 設定檔的規則與威脅模型、資安檢查清單、ticket、既有討論串與自動 reviewer 的 finding），核對受影響的路徑、比較修改前後的行為，並試著推翻每個問題。交付（審查 PR 時）：附證據列出問題，撰寫 PR summary 與 code review 草稿，用 check-draft 檢查格式，請沒有審查脈絡的 subagent 審圖，建立 pending review，你說送出才送出，最後到 PR 頁面檢查畫出來的圖。抓取本機沒有的 PR head 和送出 review 都由你決定。</title>
+  <title id="title">兩階段審查流程。分析：從固定 SHA 的 Git diff 追查依賴關係、查證專案背景（Git 歷史、測試、merge base 上的規則檔、Repo 設定檔的規則與威脅模型、資安檢查清單、ticket、既有討論串與自動 reviewer 的 finding），核對受影響的路徑、比較修改前後的行為，並試著推翻每個問題。交付（審查 PR 時）：附證據列出問題，撰寫 PR summary 與 code review 草稿，用 check-draft 檢查格式，請沒有審查脈絡的 subagent 審圖，接著在同一次執行裡發出 PR summary、送出 code review（網路錯誤會重試，已經發過的不再發），把兩份讀回來確認並用一行狀態附上兩個連結，最後到 PR 頁面檢查畫出來的圖。抓取本機沒有的 PR head 和要不要發，都由你決定；說不要發，流程就在發出前停下。</title>
   <rect width="760" height="1194" rx="16" fill="#f6f8fb"/>
   <g font-family="Arial, Helvetica, 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif" fill="#142e49">
     <rect x="12" y="12" width="736" height="712" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#d3dde8"/>
@@ -91,25 +91,30 @@
     <path d="M240 945h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="953" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
     <text id="label-36" x="245" y="980" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">沒有審查脈絡的 subagent 審圖</text>
+    <path d="M245 1000H462V974H466" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+    <path d="M466 969v10l8-5Z" fill="#597189"/>
+    <rect x="474" y="949" width="262" height="50" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
+    <text id="label-37" x="605" y="970" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">你說不要發？</text>
+    <text id="label-38" x="605" y="990" text-anchor="middle" font-weight="600" font-size="16" fill="#7a4500">停下，草稿只留在回覆裡</text>
     <path d="M245 995V1005" stroke="#597189" stroke-width="2" fill="none"/>
     <path d="M240 1002h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="1010" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
-    <text id="label-37" x="245" y="1037" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">在 PR 上建立 pending review</text>
+    <text id="label-39" x="245" y="1037" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">發出 PR summary、送出 review</text>
     <path d="M450 1031H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
     <rect x="474" y="1006" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
-    <text id="label-38" x="605" y="1027" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">送出前</text>
-    <text id="label-39" x="605" y="1047" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">只有你看得到</text>
+    <text id="label-40" x="605" y="1027" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">網路錯誤會重試，</text>
+    <text id="label-41" x="605" y="1047" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">已經發過的不再發</text>
     <path d="M245 1052V1062" stroke="#597189" stroke-width="2" fill="none"/>
     <path d="M240 1059h10l-5 8Z" fill="#597189"/>
-    <rect x="40" y="1067" width="410" height="42" rx="10" fill="#fff4e0" stroke="#a65f00" stroke-width="2" stroke-dasharray="7 4"/>
-    <text id="label-40" x="245" y="1094" text-anchor="middle" font-weight="700" font-size="18" fill="#7a4500">你說送出</text>
+    <rect x="40" y="1067" width="410" height="42" rx="10" fill="#fff" stroke="#b7cadb"/>
+    <text id="label-42" x="245" y="1094" text-anchor="middle" font-weight="600" font-size="18" fill="#142e49">把兩份讀回來確認</text>
     <path d="M450 1088H474" stroke="#597189" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
     <rect x="474" y="1063" width="262" height="50" rx="10" fill="#f6f8fb" stroke="#c3d1de"/>
-    <text id="label-41" x="605" y="1084" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">先發 PR summary，</text>
-    <text id="label-42" x="605" y="1104" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">再送出 review</text>
+    <text id="label-43" x="605" y="1084" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">用一行狀態</text>
+    <text id="label-44" x="605" y="1104" text-anchor="middle" font-weight="600" font-size="16" fill="#3d5670">附上兩個連結</text>
     <path d="M245 1109V1119" stroke="#597189" stroke-width="2" fill="none"/>
     <path d="M240 1116h10l-5 8Z" fill="#597189"/>
     <rect x="40" y="1124" width="410" height="42" rx="10" fill="#193653" stroke="#193653"/>
-    <text id="label-43" x="245" y="1151" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">到 PR 頁面檢查畫出來的圖</text>
+    <text id="label-45" x="245" y="1151" text-anchor="middle" font-weight="600" font-size="18" fill="#fff">到 PR 頁面檢查畫出來的圖</text>
   </g>
 </svg>

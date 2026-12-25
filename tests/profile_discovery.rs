@@ -153,11 +153,121 @@ fn profile_names_one_file_and_skips_discovery() {
                 "invalid_fields": [
                     {"id": "X1", "key": "status", "reason": "invalid_value"},
                     {"id": "X1", "key": "severity", "reason": "invalid_value"}
-                ]
+                ],
+                "sections": []
             }],
             "unread": 0
         })
     );
+}
+
+#[test]
+fn sections_list_headings_in_order_and_which_mention_the_change() {
+    let fx = changed_repo(&[]);
+    let path = fx.tempdir().join("prose.md");
+    let profile = format!(
+        "{SHOP}\n## Architecture\nTests live under `src/test/A.java`.\n\n\
+## Cross-repository consumers\nexample-org/infra adds the healthCheck in `locals.tf`.\n\n\
+```markdown\n## Not a section\n```\n\n\
+## Review history\nPRIVATE-BODY-TEXT stays out.\n\n\
+# 商店設定檔\n\n## 架構\n`A.java` 的測試。\n"
+    );
+    std::fs::write(&path, profile).expect("write profile");
+    let given = path.to_str().expect("utf8 path");
+    let call = |terms: &[&str]| {
+        let mut args = vec!["review", "--staged", "--profile", given];
+        for term in terms {
+            args.extend(["--term", term]);
+        }
+        let out = fx.run(&args);
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(!stdout.contains("PRIVATE-BODY-TEXT"), "{stdout}");
+        let report: Value = serde_json::from_str(&stdout).expect("JSON");
+        rules(&report)["profiles"][0]["sections"].clone()
+    };
+    let sections = |marks: [bool; 4]| {
+        let headings = [
+            "Architecture",
+            "Cross-repository consumers",
+            "Review history",
+            "架構",
+        ];
+        Value::Array(
+            headings
+                .iter()
+                .zip(marks)
+                .map(|(heading, mark)| json!({"heading": heading, "mentions_changed": mark}))
+                .collect(),
+        )
+    };
+    // The changed path marks the first section, its file name the Chinese one.
+    assert_eq!(call(&[]), sections([true, false, false, true]));
+    assert_eq!(call(&["healthCheck"]), sections([true, true, false, true]));
+    assert_eq!(call(&["missing"]), sections([true, false, false, true]));
+}
+
+#[test]
+fn sections_are_marked_by_the_files_the_review_reads() {
+    let fx = Fixture::minimal();
+    // The lockfile sorts first but is skipped; the focused file sorts after 60 others.
+    fx.write("a/Cargo.lock", "# lock\n");
+    for i in 0..60 {
+        fx.write(&format!("gen/f{i:02}.txt"), "x\n");
+    }
+    fx.write("zz/focus.rs", "fn f() {}\n");
+    fx.git(&["add", "-A"]);
+    let path = fx.tempdir().join("prose.md");
+    let profile = format!(
+        "{SHOP}\n## Locks\nSee `a/Cargo.lock`.\n\n## Last generated\nSee `gen/f59.txt`.\n\n\
+## Focus\nSee `zz/focus.rs`.\n"
+    );
+    std::fs::write(&path, profile).expect("write profile");
+    let given = path.to_str().expect("utf8 path");
+    let marks = |extra: &[&str]| -> Vec<bool> {
+        let mut args = vec!["review", "--staged", "--profile", given];
+        args.extend(extra);
+        let report = fx.call(&args);
+        rules(&report)["profiles"][0]["sections"]
+            .as_array()
+            .expect("sections")
+            .iter()
+            .map(|s| s["mentions_changed"].as_bool().expect("bool"))
+            .collect()
+    };
+    // The skipped lockfile takes no slot, so all 60 generated files are read; its path still
+    // marks its section.
+    assert_eq!(marks(&[]), [true, true, false]);
+    // The focused file comes first and pushes out the last generated file.
+    assert_eq!(marks(&["--focus", "zz"]), [true, false, true]);
+}
+
+#[test]
+fn a_skipped_file_still_marks_the_section_that_names_it() {
+    let fx = Fixture::minimal();
+    fx.write("config/secrets.yaml", "token: synthetic\n");
+    fx.git(&["add", "-A"]);
+    let path = fx.tempdir().join("prose.md");
+    let profile = format!(
+        "{SHOP}\n## Secrets\nRotate `config/secrets.yaml` after a change.\n\n\
+## Names\nThe file `secrets.yaml` is generated.\n\n## Other\nNothing.\n"
+    );
+    std::fs::write(&path, profile).expect("write profile");
+    let report = fx.call(&[
+        "review",
+        "--staged",
+        "--profile",
+        path.to_str().expect("utf8"),
+    ]);
+    let stdout = report.to_string();
+    assert!(!stdout.contains("synthetic"), "{stdout}");
+    let marks: Vec<bool> = rules(&report)["profiles"][0]["sections"]
+        .as_array()
+        .expect("sections")
+        .iter()
+        .map(|s| s["mentions_changed"].as_bool().expect("bool"))
+        .collect();
+    // The skipped file is not read, but its path and its name still mark sections.
+    assert_eq!(marks, [true, true, false]);
 }
 
 #[test]

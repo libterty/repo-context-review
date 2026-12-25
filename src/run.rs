@@ -60,12 +60,15 @@ where
             Ok(text) => write_stdout(&format!("{text}\n"), 0),
             Err(message) => fail(&message),
         },
-        Command::CheckDraft { path, kind, head } => {
-            match draft::run(path.as_deref(), kind, &head) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(message) => fail(&message),
-            }
-        }
+        Command::CheckDraft {
+            path,
+            kind,
+            head,
+            base,
+        } => match draft::run(path.as_deref(), kind, &head, base.as_deref()) {
+            Ok(checked) => report_draft(&checked),
+            Err(message) => fail(&message),
+        },
         Command::Inspect(inspect) => match inspect_repository(&inspect) {
             Ok(json) => write_stdout(&format!("{json}\n"), 0),
             Err(Failure::Usage(message)) => {
@@ -98,6 +101,18 @@ fn print_json<T: serde::Serialize>(result: Result<T, String>) -> ExitCode {
     }) {
         Ok(json) => write_stdout(&format!("{json}\n"), 0),
         Err(message) => fail(&message),
+    }
+}
+
+/// Prints the problems, then the warnings, one per line on stderr. Only problems fail.
+fn report_draft(checked: &draft::Checked) -> ExitCode {
+    for line in checked.problems.iter().chain(&checked.warnings) {
+        eprintln!("{line}");
+    }
+    if checked.problems.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
     }
 }
 
