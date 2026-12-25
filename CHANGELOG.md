@@ -10,7 +10,7 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ### Changed
 
-- PR comments name files, types, functions and domain concepts the way the repository names them at the reviewed commit, not with a shorter word the reviewer made up ([#207](https://github.com/libterty/repo-context-review/issues/207)).
+- PR comments name files, types, functions and domain concepts the way the repository names them at the reviewed commit, or at the base for a name the change removes or renames, not with a shorter word the reviewer made up ([#207](https://github.com/libterty/repo-context-review/issues/207)).
 
 ## [1.6.1] - 2026-12-25
 
