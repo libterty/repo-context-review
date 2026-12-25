@@ -215,7 +215,7 @@ repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9
 repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
 ```
 
-Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。它看 `gh` 指令送出的本文開頭來決定，不管是哪個指令送的（`gh pr comment`、`gh issue comment`、`gh pr review`，或帶 `-F body=@FILE`、`--input FILE`、GraphQL `body:` 的 `gh api`）。本文第一個非空白行以 `### PR summary` 或 `### Code review` 開頭時，除非同一串 `&&` 指令裡，前面的步驟已經對同一個檔案跑過 `repo-context-review check-draft`，否則會被擋下。`&&` 後面換行，或行尾用反斜線接到下一行，都還算同一串；`summary.md` 和 `./summary.md` 算同一個檔案。hook 只讀 `gh` 指令本身的參數，同一個 pipeline 裡的 `grep -F`、`awk -F` 不算；`gh` 不是第一個字時，例如 `id=$(gh api …)`、`timeout 60 gh …` 或 `if gh …; then`，會讀整個指令。`repo-context-review check-draft` 要單獨作為 `&&` 前面的那一步才算檢查過；如果後面接了 pipe，檢查失敗也擋不住發出。接在 `;`、`||`、`&` 或換行後面的發出，不算前面檢查過；但發出後面接的備援指令沒關係，例如 `check-draft … FILE && gh … FILE || echo failed`。用 `"$(cat FILE)"`、`"$(cat < FILE)"` 或 `"$(< FILE)"` 讀進來的本文，算是從 FILE 送出。相對路徑會從開頭的 `cd DIR &&` 切換後的目錄讀。hook 讀不到的本文檔案，例如放在變數裡的路徑、同一個指令才寫出來的檔案，或 hook 追不到的 `cd` 之後的相對路徑，除非同一串指令檢查過，否則也會被擋下；請在 repo 根目錄執行 `gh`，並用 hook 讀得到的路徑。這種本文如果直接寫在指令裡（`--body`、`-b`、`-f body=…` 或 heredoc），或放在 JSON `--input` 檔案的 `body` 裡，會被擋下並提示改用 Markdown 檔案、以 `-F body=@FILE` 送出，因為 `check-draft` 只讀 Markdown。要帶 inline comment 的 review，提示會說明怎麼用 `-f 'comments[][path]=…'` 欄位送出，或用 `jq --rawfile` 從檢查過的檔案組出 JSON。其他欄位（例如 GraphQL 的 `query`）不算本文。沒有 heredoc、從 stdin 傳給 `--body-file -` 的本文（例如 `printf … | gh pr comment 1 --body-file -`）hook 讀不到，會直接放行。其他本文都會放行：回覆、issue comment、inline review comment，以及只帶 `event` 的送出。需要 bash 和 `jq`；沒有 `jq` 時一律放行。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
+Skill 規定 Agent 只能發通過檢查的本文，而且檢查和發出要寫在同一個指令。想讓 Claude Code 在你的電腦上強制做到，可以另外裝下面這個 `PreToolUse` hook（可選）。它看 `gh` 指令送出的本文開頭來決定，不管是哪個指令送的（`gh pr comment`、`gh issue comment`、`gh pr review`，或帶 `-F body=@FILE`、`--input FILE`、GraphQL `body:` 的 `gh api`）。本文第一個非空白行以 `### PR summary` 或 `### Code review` 開頭時，除非同一串 `&&` 指令裡，前面的步驟已經對同一個檔案跑過 `repo-context-review check-draft`，否則會被擋下。`&&` 後面換行，或行尾用反斜線接到下一行，都還算同一串；`summary.md` 和 `./summary.md` 算同一個檔案。hook 只讀 `gh` 指令本身的參數，同一個 pipeline 裡的 `grep -F`、`awk -F` 不算；`gh` 不是第一個字時，例如 `id=$(gh api …)`、`timeout 60 gh …` 或 `if gh …; then`，會讀整個指令。只出現在引號裡的 `gh`，例如 commit message 或 `grep` 的搜尋字串，算一般文字，不會讀；但在 `$( )`、反引號裡，或 `bash -c`、`eval` 要執行的字串裡，還是會讀。`repo-context-review check-draft` 要單獨作為 `&&` 前面的那一步才算檢查過；如果後面接了 pipe，檢查失敗也擋不住發出。接在 `;`、`||`、`&` 或換行後面的發出，不算前面檢查過；但發出後面接的備援指令沒關係，例如 `check-draft … FILE && gh … FILE || echo failed`。用 `"$(cat FILE)"`、`"$(cat < FILE)"` 或 `"$(< FILE)"` 讀進來的本文，算是從 FILE 送出。相對路徑會從開頭的 `cd DIR &&` 切換後的目錄讀。hook 讀不到的本文檔案，例如放在變數裡的路徑、同一個指令才寫出來的檔案，或 hook 追不到的 `cd` 之後的相對路徑，除非同一串指令檢查過，否則也會被擋下；請在 repo 根目錄執行 `gh`，並用 hook 讀得到的路徑。這種本文如果直接寫在指令裡（`--body`、`-b`、`-f body=…` 或 heredoc），或放在 JSON `--input` 檔案的 `body` 裡，會被擋下並提示改用 Markdown 檔案、以 `-F body=@FILE` 送出，因為 `check-draft` 只讀 Markdown。要帶 inline comment 的 review，提示會說明怎麼用 `-f 'comments[][path]=…'` 欄位送出，或用 `jq --rawfile` 從檢查過的檔案組出 JSON。其他欄位（例如 GraphQL 的 `query`）不算本文。沒有 heredoc、從 stdin 傳給 `--body-file -` 的本文（例如 `printf … | gh pr comment 1 --body-file -`）hook 讀不到，會直接放行。其他本文都會放行：回覆、issue comment、inline review comment，以及只帶 `event` 的送出。需要 bash 和 `jq`；沒有 `jq` 時一律放行。存成 `~/.claude/hooks/rcr-check-draft.sh` 並加上執行權限：
 
 ```bash
 #!/usr/bin/env bash
@@ -310,8 +310,8 @@ heading() { [[ $1 == '### PR summary'* || $1 == '### Code review'* ]]; }
 # Only a first line that starts with a heading stays, for the inline check. A << inside quotes
 # is text, except inside "$( )". A heredoc whose closing line never comes hides nothing.
 code_of() {
-  local t=$cmd tok d
-  local re="^([^\"'\\\\<)$nl]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\"|<<-?[[:blank:]]*[^[:space:];&|<>()]*)"
+  local t=$cmd tok d p
+  local re="^([^\"'\\\\<)$nl]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\"|<<-?[[:blank:]]*('[^']*'|\"[^\"]*\"|[^[:space:];&|<>()\"'])*)"
   local -a delims=()
   code=$cmd
   [[ $cmd == *'<<'* ]] || return 0
@@ -324,9 +324,12 @@ code_of() {
     t=${t:${#tok}}
     code+=$tok
     if [[ $tok == '<<'* ]]; then
-      # <<-WORD is kept as -WORD; quotes in WORD only stop expansion.
+      # <<-WORD is kept as -WORD; quotes in WORD only stop expansion and may hold spaces.
       d=${tok#<<}
-      d=${d//[[:blank:]\"\'\\]/}
+      d=${d//[\"\'\\]/}
+      p=
+      if [[ $d == -* ]]; then p=- d=${d#-}; fi
+      d=$p${d#"${d%%[![:blank:]]*}"}
       [[ -z ${d#-} ]] || delims+=("$d")
     elif [[ $tok == "$nl" ]]; then
       if ((${#delims[@]})); then
@@ -338,6 +341,27 @@ code_of() {
         return 0
       fi
     fi
+  done
+}
+
+# $1 with quoted text left out as _, so a gh in a message or a grep pattern is not read as a
+# command. A string that can run, one with $( ) or ` or one after -c or eval, stays. Sets $bare.
+unquoted() {
+  local t=$1 tok prev=
+  local re="^([^\"'\\\\[:space:]]+|[[:space:]]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\")"
+  bare=
+  while [[ -n $t ]]; do
+    if [[ $t =~ $re ]]; then tok=${BASH_REMATCH[0]}; else tok=${t:0:1}; fi
+    t=${t:${#tok}}
+    case $tok in
+      [[:space:]]*) ;;
+      \'?* | \"?*)
+        [[ $prev == -*c || $prev == eval || $tok == \"*\$\(* || $tok == \"*\`* ]] || tok=_
+        prev=$tok
+        ;;
+      *) prev=$tok ;;
+    esac
+    bare+=$tok
   done
 }
 
@@ -587,14 +611,15 @@ while :; do
     if starts_anew "$i"; then checked=$nl; fi
     el=${pieces[i]}
     # Only gh's own words are read, not those of a grep or awk in the same pipeline. A part
-    # with gh further in, as in $(gh ...), timeout 60 gh or if gh, is read whole.
+    # with gh further in, as in $(gh ...), timeout 60 gh or if gh, is read whole, unless that
+    # gh is only text inside quotes.
     if gh_args "$el"; then
       issue=false
       if [[ $args =~ ^[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
       scan "$args" "$issue"
-    elif [[ $el =~ $gh_re ]]; then
+    elif [[ $el =~ $gh_re ]] && unquoted "$el" && [[ $bare =~ $gh_re ]]; then
       issue=false
-      if [[ $el =~ ${gh_re}[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
+      if [[ $bare =~ ${gh_re}[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
       scan "$el" "$issue"
     fi
   done

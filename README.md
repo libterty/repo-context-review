@@ -215,7 +215,7 @@ repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9
 repo-context-review check-draft --kind review --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 review.md
 ```
 
-The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It looks at the body a `gh` command sends, whichever command sends it (`gh pr comment`, `gh issue comment`, `gh pr review`, `gh api` with `-F body=@FILE`, `--input FILE` or a GraphQL `body:`), and decides by what the body starts with. A body whose first non-blank line starts with `### PR summary` or `### Code review` is blocked unless an earlier step of the same `&&` chain runs `repo-context-review check-draft` on that same file. A new line after `&&`, or a backslash at the end of a line, keeps the chain going, and `summary.md` and `./summary.md` count as the same file. The hook reads only the words of the `gh` command, not those of a `grep -F` or `awk -F` in the same pipeline; when `gh` is not the first word, as in `id=$(gh api …)`, `timeout 60 gh …` or `if gh …; then`, it reads that whole command. The check counts only when `repo-context-review check-draft` is the whole step before `&&`: piped into another command, its failure would not stop the post. A post after `;`, `||`, `&` or a new line does not count an earlier check, but a fallback after the post, as in `check-draft … FILE && gh … FILE || echo failed`, is fine. A body read with `"$(cat FILE)"`, `"$(cat < FILE)"` or `"$(< FILE)"` counts as sent from FILE. Relative paths are read from where a leading `cd DIR &&` leaves the command. A body file the hook cannot read, such as a path in a variable, a file the same command writes first, or a relative path after a `cd` it cannot follow, is blocked too unless the chain checks it; run `gh` from the repository root with a path the hook can read. Such a body sent inline (`--body`, `-b`, `-f body=…` or a heredoc), or as the `body` of a JSON `--input` file, is blocked with a message to send it from a Markdown file with `-F body=@FILE`, because `check-draft` reads only Markdown. For a review with inline comments, the message shows how to send them as `-f 'comments[][path]=…'` fields, or how to build the JSON from the checked file with `jq --rawfile`. Other fields, such as a GraphQL `query`, are not bodies. A body piped to `--body-file -` without a heredoc, as in `printf … | gh pr comment 1 --body-file -`, cannot be read and goes through. Every other body goes through: replies, issue comments, inline review comments, and a submit that sends only `event`. It needs bash and `jq`; without `jq` it lets every command through. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
+The skill tells the agent to post only a body that passed, in the same command as the check. To have Claude Code enforce that on your machine, you can add this optional `PreToolUse` hook. It looks at the body a `gh` command sends, whichever command sends it (`gh pr comment`, `gh issue comment`, `gh pr review`, `gh api` with `-F body=@FILE`, `--input FILE` or a GraphQL `body:`), and decides by what the body starts with. A body whose first non-blank line starts with `### PR summary` or `### Code review` is blocked unless an earlier step of the same `&&` chain runs `repo-context-review check-draft` on that same file. A new line after `&&`, or a backslash at the end of a line, keeps the chain going, and `summary.md` and `./summary.md` count as the same file. The hook reads only the words of the `gh` command, not those of a `grep -F` or `awk -F` in the same pipeline; when `gh` is not the first word, as in `id=$(gh api …)`, `timeout 60 gh …` or `if gh …; then`, it reads that whole command. A `gh` that appears only inside quotes, as in a commit message or a `grep` pattern, is text and is not read, but one inside `$( )`, backticks, or the string that `bash -c` or `eval` runs is. The check counts only when `repo-context-review check-draft` is the whole step before `&&`: piped into another command, its failure would not stop the post. A post after `;`, `||`, `&` or a new line does not count an earlier check, but a fallback after the post, as in `check-draft … FILE && gh … FILE || echo failed`, is fine. A body read with `"$(cat FILE)"`, `"$(cat < FILE)"` or `"$(< FILE)"` counts as sent from FILE. Relative paths are read from where a leading `cd DIR &&` leaves the command. A body file the hook cannot read, such as a path in a variable, a file the same command writes first, or a relative path after a `cd` it cannot follow, is blocked too unless the chain checks it; run `gh` from the repository root with a path the hook can read. Such a body sent inline (`--body`, `-b`, `-f body=…` or a heredoc), or as the `body` of a JSON `--input` file, is blocked with a message to send it from a Markdown file with `-F body=@FILE`, because `check-draft` reads only Markdown. For a review with inline comments, the message shows how to send them as `-f 'comments[][path]=…'` fields, or how to build the JSON from the checked file with `jq --rawfile`. Other fields, such as a GraphQL `query`, are not bodies. A body piped to `--body-file -` without a heredoc, as in `printf … | gh pr comment 1 --body-file -`, cannot be read and goes through. Every other body goes through: replies, issue comments, inline review comments, and a submit that sends only `event`. It needs bash and `jq`; without `jq` it lets every command through. Save it as `~/.claude/hooks/rcr-check-draft.sh` and make it executable:
 
 ```bash
 #!/usr/bin/env bash
@@ -310,8 +310,8 @@ heading() { [[ $1 == '### PR summary'* || $1 == '### Code review'* ]]; }
 # Only a first line that starts with a heading stays, for the inline check. A << inside quotes
 # is text, except inside "$( )". A heredoc whose closing line never comes hides nothing.
 code_of() {
-  local t=$cmd tok d
-  local re="^([^\"'\\\\<)$nl]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\"|<<-?[[:blank:]]*[^[:space:];&|<>()]*)"
+  local t=$cmd tok d p
+  local re="^([^\"'\\\\<)$nl]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\"|<<-?[[:blank:]]*('[^']*'|\"[^\"]*\"|[^[:space:];&|<>()\"'])*)"
   local -a delims=()
   code=$cmd
   [[ $cmd == *'<<'* ]] || return 0
@@ -324,9 +324,12 @@ code_of() {
     t=${t:${#tok}}
     code+=$tok
     if [[ $tok == '<<'* ]]; then
-      # <<-WORD is kept as -WORD; quotes in WORD only stop expansion.
+      # <<-WORD is kept as -WORD; quotes in WORD only stop expansion and may hold spaces.
       d=${tok#<<}
-      d=${d//[[:blank:]\"\'\\]/}
+      d=${d//[\"\'\\]/}
+      p=
+      if [[ $d == -* ]]; then p=- d=${d#-}; fi
+      d=$p${d#"${d%%[![:blank:]]*}"}
       [[ -z ${d#-} ]] || delims+=("$d")
     elif [[ $tok == "$nl" ]]; then
       if ((${#delims[@]})); then
@@ -338,6 +341,27 @@ code_of() {
         return 0
       fi
     fi
+  done
+}
+
+# $1 with quoted text left out as _, so a gh in a message or a grep pattern is not read as a
+# command. A string that can run, one with $( ) or ` or one after -c or eval, stays. Sets $bare.
+unquoted() {
+  local t=$1 tok prev=
+  local re="^([^\"'\\\\[:space:]]+|[[:space:]]+|\\\\.|'[^']*'|\"([^\"\\\\]|\\\\.)*\")"
+  bare=
+  while [[ -n $t ]]; do
+    if [[ $t =~ $re ]]; then tok=${BASH_REMATCH[0]}; else tok=${t:0:1}; fi
+    t=${t:${#tok}}
+    case $tok in
+      [[:space:]]*) ;;
+      \'?* | \"?*)
+        [[ $prev == -*c || $prev == eval || $tok == \"*\$\(* || $tok == \"*\`* ]] || tok=_
+        prev=$tok
+        ;;
+      *) prev=$tok ;;
+    esac
+    bare+=$tok
   done
 }
 
@@ -587,14 +611,15 @@ while :; do
     if starts_anew "$i"; then checked=$nl; fi
     el=${pieces[i]}
     # Only gh's own words are read, not those of a grep or awk in the same pipeline. A part
-    # with gh further in, as in $(gh ...), timeout 60 gh or if gh, is read whole.
+    # with gh further in, as in $(gh ...), timeout 60 gh or if gh, is read whole, unless that
+    # gh is only text inside quotes.
     if gh_args "$el"; then
       issue=false
       if [[ $args =~ ^[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
       scan "$args" "$issue"
-    elif [[ $el =~ $gh_re ]]; then
+    elif [[ $el =~ $gh_re ]] && unquoted "$el" && [[ $bare =~ $gh_re ]]; then
       issue=false
-      if [[ $el =~ ${gh_re}[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
+      if [[ $bare =~ ${gh_re}[[:space:]]*(pr|issue)[[:space:]] ]]; then issue=true; fi
       scan "$el" "$issue"
     fi
   done

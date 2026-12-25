@@ -336,6 +336,31 @@ mod run {
             0,
             "gh pr comment 1 --body \"$(cat <<'EOF'\nRun gh pr comment 1 -F x; it's fine\nEOF\n)\"",
         ),
+        // A quoted delimiter may hold a space.
+        (
+            0,
+            "cat > n.md <<'END DRAFT'\nRun gh pr comment 1 -F x; it's fine\nEND DRAFT",
+        ),
+        (
+            2,
+            "cat > n.md <<\"END DRAFT\"\nx\nEND DRAFT\ngh issue comment 1 --body-file summary.md",
+        ),
+        // Words inside quotes are text, except in $( ), backticks and what bash -c or eval runs.
+        (
+            0,
+            "git commit -m \"docs: run gh pr comment 1 --body-file FILE\"",
+        ),
+        (
+            0,
+            "grep -n \"gh pr comment 1 --body-file summary.md\" README.md",
+        ),
+        (2, "bash -c \"gh pr comment 1 --body-file summary.md\""),
+        (2, "bash -c 'gh pr comment 1 --body-file summary.md'"),
+        (2, "eval \"gh pr comment 1 --body-file summary.md\""),
+        (
+            2,
+            "echo \"id: $(gh pr comment 1 --body-file summary.md)\"",
+        ),
         // A post after & runs whether or not the check passed; one before || still needs it.
         (
             2,
