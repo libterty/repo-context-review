@@ -29,6 +29,7 @@ The review report and the PR comment have different readers. The report goes to 
 
 - Write the reproduction as a command or input block with names from the project domain, such as `/srv/app/conf` and `conf.new`. Never use placeholders like `a`, `x` or `foo`. The reader should recognize the scenario from the names alone.
 - When you refer to the PR description, a spec or a doc, quote the exact wording and say where it appears. Do not paraphrase it into a term the author never wrote.
+- Name things the way the repository names them: a file by its path, a type or function by its identifier, a domain concept by the wording the spec uses. Do not coin a shorter word of your own, even when it reads better. Before you show the draft, check that each name appears in the repository at the reviewed commit, or at the base for a name the change removes or renames; a gloss that appears only in the PR description does not count.
 - State the result, not how you checked it. Write "writes to `conf/app.yaml` produce no event". Do not write "I verified this with a real kernel". If something is unverified, say what.
 - When you cite an external document, quote the deciding sentence next to the link. Do not attach a screenshot: it cannot be searched or copied, and it stops matching the page once the docs change.
 
@@ -278,6 +279,7 @@ What the drafts do with them:
 7. Does every file:line the author should open link to a pinned commit, does each link show the intended lines at that SHA, and are the requester-only lines gone?
 8. On the rendered page, does every `<details>` section open with its lists, tables and diagram rendered, not shown as raw Markdown?
 9. Does any inline comment or finding repeat an open thread, or raise a settled one again without saying what got worse?
+10. Does every file, type, function and domain concept go by the name the repository uses at the reviewed commit, or at the base for a name the change removes or renames, not a word you made up?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
@@ -312,6 +314,7 @@ What the drafts do with them:
 
 - 重現步驟寫成指令或輸入區塊，名稱用專案實際會出現的，例如 `/srv/app/conf`、`conf.new`。不要用 `a`、`x`、`foo` 這種代號，讀者光看名稱就要能認出是哪種情境。
 - 引用 PR 描述、規格或文件時，照原文引用並說明出處，不要自己換成作者沒寫過的詞。
+- 指稱 repo 裡已經有名字的東西時，用它原本的名字：檔案用路徑，型別和函式用識別字，領域概念用規格裡的寫法。不要自己造簡稱或換個說法，就算比較短、比較好讀也不要。給草稿前，確認每個名字在審查的 commit 上的 repo 裡找得到，PR 刪掉或改名的名字則在 base 上找得到；只出現在 PR 描述裡的隨手說法不算。
 - 寫結果，不寫自己怎麼驗證：寫「改 `conf/app.yaml` 不會產生事件」，不要寫「我用真的 kernel 測過」。沒驗證到的部分直接說哪裡沒驗證。
 - 引用外部文件時，在連結旁邊貼上關鍵的那一句原文，不要放截圖：截圖不能搜尋、不能複製，文件改版後也對不上。
 
@@ -561,6 +564,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 7. 作者要點開看的 file:line 都連到固定的 commit 了嗎？每個連結在那個 SHA 都指到要指的行嗎？只有要求審查的人需要的內容都拿掉了嗎？
 8. 在 PR 頁面上，每個 `<details>` 區塊打開後，條列、表格和圖都有正常顯示，而不是原始的 Markdown 嗎？
 9. 有沒有 inline comment 或 finding 重複了還沒解決的討論串，或重提已經處理的問題卻沒寫出哪裡變糟？
+10. 每個檔案、型別、函式和領域概念，用的都是審查的 commit 上 repo 裡的名字（PR 刪掉或改名的名字看 base 上的），不是自己造的詞嗎？
 
 ## 範例
 
