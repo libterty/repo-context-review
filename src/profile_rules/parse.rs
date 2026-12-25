@@ -88,8 +88,8 @@ pub fn parse(text: &str) -> Profile {
             continue;
         }
         let next = |offset: usize| lines.get(index + offset).copied().unwrap_or_default();
-        if let Some(level) = heading_level(line) {
-            section_boundary(&mut profile.sections, line, level, index..lines.len());
+        if let Some(heading) = atx_heading(line) {
+            section_boundary(&mut profile.sections, heading, index..lines.len());
         }
         if line.starts_with("# ") {
             let header = if next(1).trim().is_empty() {
@@ -140,33 +140,46 @@ fn closes(line: &str, open: (char, usize)) -> bool {
     })
 }
 
-/// The level of an ATX heading line: one to six `#` at the start, then a space or nothing.
-fn heading_level(line: &str) -> Option<usize> {
-    let rest = line.trim_start_matches('#');
-    let level = line.len() - rest.len();
-    ((1..=6).contains(&level) && (rest.is_empty() || rest.starts_with(' '))).then_some(level)
-}
+const BLANK: [char; 2] = [' ', '\t'];
 
-/// Ends the open section at the heading that starts at `lines.start`, and opens a new one if
-/// the heading is of level 2 or deeper. The heading text drops an optional closing run of `#`.
-fn section_boundary(sections: &mut Vec<Section>, line: &str, level: usize, lines: Range<usize>) {
-    if let Some(open) = sections.last_mut() {
-        open.lines.end = open.lines.end.min(lines.start);
+/// An ATX heading as CommonMark defines it: at most three spaces, one to six `#`, then a space,
+/// a tab or the end of the line. Returns the level and the text, without the optional closing
+/// run of `#` that follows a space or tab.
+fn atx_heading(line: &str) -> Option<(usize, &str)> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    if indent > 3 {
+        return None;
     }
-    if level < 2 {
-        return;
+    let body = line.get(indent..)?;
+    let rest = body.trim_start_matches('#');
+    let level = body.len() - rest.len();
+    let separated = rest.is_empty() || rest.starts_with(BLANK);
+    if !(1..=6).contains(&level) || !separated {
+        return None;
     }
-    let text = line.get(level..).unwrap_or_default().trim();
+    let text = rest.trim_matches(BLANK);
     let unclosed = text.trim_end_matches('#');
-    let heading = if unclosed.is_empty() || unclosed.ends_with(' ') {
-        unclosed.trim_end()
+    let heading = if unclosed.is_empty() || unclosed.ends_with(BLANK) {
+        unclosed.trim_end_matches(BLANK)
     } else {
         text
     };
-    sections.push(Section {
-        heading: heading.to_owned(),
-        lines,
-    });
+    Some((level, heading))
+}
+
+/// Ends the open section at the heading that starts at `lines.start`, and opens a new one if
+/// the heading is of level 2 or deeper.
+fn section_boundary(sections: &mut Vec<Section>, heading: (usize, &str), lines: Range<usize>) {
+    if let Some(open) = sections.last_mut() {
+        open.lines.end = open.lines.end.min(lines.start);
+    }
+    let (level, text) = heading;
+    if level >= 2 {
+        sections.push(Section {
+            heading: text.to_owned(),
+            lines,
+        });
+    }
 }
 
 /// The ID of a rule line `- **ID** text`: upper-case ASCII letters, then digits.
@@ -435,6 +448,38 @@ mod tests {
                 ("", 16..17)
             ]
         );
+    }
+
+    #[test]
+    fn atx_headings_follow_commonmark() {
+        assert_eq!(atx_heading("## Consumers"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("   ## Consumers"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("##\tConsumers"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("## Consumers\t###"), Some((2, "Consumers")));
+        assert_eq!(atx_heading("## Consumers ##  "), Some((2, "Consumers")));
+        assert_eq!(
+            atx_heading("## C#"),
+            Some((2, "C#")),
+            "no blank before the #"
+        );
+        assert_eq!(atx_heading("### ###"), Some((3, "")));
+        assert_eq!(atx_heading("#"), Some((1, "")));
+        assert_eq!(atx_heading("    ## Code"), None, "four spaces is code");
+        assert_eq!(atx_heading("\t## Code"), None, "a tab is four spaces");
+        assert_eq!(atx_heading("##Consumers"), None);
+        assert_eq!(atx_heading("####### seven"), None);
+    }
+
+    #[test]
+    fn indented_and_tab_headings_end_the_previous_section() {
+        let text = "## A\none\n   ## B\ntwo\n##\tC ##\nthree\n # Title\nfour\n    ## code\n";
+        let profile = parse(text);
+        let sections: Vec<(&str, Range<usize>)> = profile
+            .sections
+            .iter()
+            .map(|s| (s.heading.as_str(), s.lines.clone()))
+            .collect();
+        assert_eq!(sections, [("A", 0..2), ("B", 2..4), ("C", 4..6)]);
     }
 
     #[test]

@@ -15,7 +15,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::git::Git;
-use crate::paths::{self, RepoPath};
+use crate::paths::RepoPath;
 use crate::terms::TermMatcher;
 use parse::{InvalidField, Profile, Rule, Status};
 
@@ -143,21 +143,35 @@ fn matched(profile: &Profile, remotes: &[String]) -> Option<String> {
         .cloned()
 }
 
-/// What a section is checked for: every `--term` value, and each UTF-8 changed path and its
-/// file name, without repeats. Matching is case-sensitive and follows the term search's word
-/// boundaries, so `mod.rs` does not match inside `my_mod.rs`.
+/// At most this many changed paths, with their file names, mark sections: as many as a review
+/// reads for hunks. The `--term` values are capped at `terms::MAX_TERMS`, as in the search.
+pub const MENTION_PATHS: usize = 60;
+
+/// What a section is checked for: the first `MAX_TERMS` distinct `--term` values, and the first
+/// `MENTION_PATHS` UTF-8 changed paths and their file names, without repeats. Matching is
+/// case-sensitive and follows the term search's word boundaries, so `mod.rs` does not match
+/// inside `my_mod.rs`.
 fn mention_needles(changed: &[RepoPath], terms: &[String]) -> Vec<String> {
-    let paths = changed
+    let mut seen = HashSet::new();
+    let terms: Vec<&str> = terms
         .iter()
-        .filter_map(|path| std::str::from_utf8(path.as_bytes()).ok());
-    let names = changed
+        .map(String::as_str)
+        .filter(|term| !term.is_empty() && seen.insert(*term))
+        .take(crate::terms::MAX_TERMS)
+        .collect();
+    let paths: Vec<&str> = changed
         .iter()
-        .filter_map(|path| std::str::from_utf8(paths::name(path.as_bytes())).ok());
+        .filter_map(|path| std::str::from_utf8(path.as_bytes()).ok())
+        .take(MENTION_PATHS)
+        .collect();
+    let names = paths
+        .iter()
+        .map(|path| path.rsplit('/').next().unwrap_or(path));
     let mut seen = HashSet::new();
     terms
         .iter()
-        .map(String::as_str)
-        .chain(paths)
+        .chain(&paths)
+        .copied()
         .chain(names)
         .filter(|needle| !needle.is_empty() && seen.insert(*needle))
         .map(str::to_owned)
@@ -338,6 +352,34 @@ mod tests {
         assert_eq!(marks(&["sidecar", ""]), [false, true, false, false]);
         // Case-sensitive, and a term inside a longer word does not count.
         assert_eq!(marks(&["HEALTHCHECK", "health"]), [false; 4]);
+    }
+
+    #[test]
+    fn mentions_are_bounded_to_the_first_terms_and_changed_paths() {
+        let many_terms: Vec<String> = (0..500).map(|i| format!("unused{i}")).collect();
+        let late = |extra: &str| {
+            let mut terms = many_terms.clone();
+            terms.insert(0, "healthCheck".to_owned());
+            terms.push(extra.to_owned());
+            terms
+        };
+        let mut changed: Vec<String> = (0..5000).map(|i| format!("gen/f{i}.txt")).collect();
+        changed.insert(0, "src/api/server.py".to_owned());
+        changed.push("modules/app/locals.tf".to_owned());
+        let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
+        let needles = mention_needles(&paths(&changed), &late("sidecar"));
+        assert_eq!(
+            needles.len(),
+            crate::terms::MAX_TERMS + 2 * MENTION_PATHS,
+            "terms, paths and file names are capped"
+        );
+        let matcher = TermMatcher::new(&needles).expect("matcher");
+        let marks: Vec<bool> = sections(&parse::parse(PROSE), PROSE, &matcher)
+            .into_iter()
+            .map(|s| s.mentions_changed)
+            .collect();
+        // Within the bound: the first path and the first term. Past it: the last path and term.
+        assert_eq!(marks, [true, false, true, false]);
     }
 
     #[test]

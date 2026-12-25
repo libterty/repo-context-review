@@ -870,6 +870,7 @@ fn the_documented_limits_match_the_code() {
     use repo_context_review::profile_rules::discover;
     assert_eq!(discover::MAX_PROFILES, 100);
     assert_eq!(discover::MAX_BYTES, 512 * 1024);
+    assert_eq!(repo_context_review::profile_rules::MENTION_PATHS, 60);
     use repo_context_review::diagram as d;
     assert_eq!(d::MAX_INPUT, 64 * 1024);
     assert_eq!(
