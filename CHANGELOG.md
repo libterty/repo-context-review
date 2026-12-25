@@ -8,6 +8,10 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Added
+
+- `check-draft` warns on stderr about each backticked name or path, outside code blocks and Fix prompts, that the commit `--head` of the repository in the current directory does not contain. It looks up at most 50 names, skips the lookup outside a repository or when `--head` is not a commit there, and never changes the exit code ([#209](https://github.com/libterty/repo-context-review/issues/209)).
+
 ## [1.6.1] - 2026-12-25
 
 ### Changed

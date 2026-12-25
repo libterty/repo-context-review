@@ -204,7 +204,7 @@ Raising a `diagram` limit is a minor change; lowering one is a major change.
 
 ### `check-draft`
 
-Since 1.6.0. `check-draft --kind summary|review --head SHA [FILE]` reads FILE, or standard input when FILE is omitted or `-`, and checks that it is a PR summary or a code review body in the posted shape of [the writing guide](../../references/writing.md#posted-review). It prints no JSON and is outside the JSON contract; its flags, limits and exit codes are part of the CLI contract. It reads only the input: no files are written, and there is no network access. It checks shape, not whether the content is right.
+Since 1.6.0. `check-draft --kind summary|review --head SHA [FILE]` reads FILE, or standard input when FILE is omitted or `-`, and checks that it is a PR summary or a code review body in the posted shape of [the writing guide](../../references/writing.md#posted-review). It prints no JSON and is outside the JSON contract; its flags, limits and exit codes are part of the CLI contract. It reads the input and, since 1.7.0, the repository in the current directory at `--head`: no files are written, and there is no network access. It checks shape, not whether the content is right.
 
 - Both kinds: `<details>` and `</details>` balance, and every code fence is closed (a fence indented four spaces or more is indented code, not a fence); each `</summary>` is followed by a blank line and each `</details>` follows one; sections are collapsed, except the code review's `Diagram`; only the tags `details`, `summary`, `code`, `b`, `sub`, `br`, `pre`, `a`, `dl`, `dd` outside code; every `github.com/…/blob/` link is pinned to a full SHA; no em dash in prose or Mermaid; no requester-only text in prose outside inline code and link targets (`P0`, `P1`, `P2`, a line starting `Coverage:`, the report keys such as `call_candidates_hop_1` as whole words).
 - `summary`: starts with `### PR summary`, then a purpose line; one to three change-type labels and one review-time label before the first section; top-level sections `Description` (with at least one bullet), `Merge Risk`, optional `High-Level Assessment`, `Files changed (N) <code>+A / -D</code>` (not empty), in that order; `Merge Risk` has a level and the sections `Blast radius`, `Behavioral complexity` and `Potential damage`, each with a level, its `💥`, `🧩` or `🩹` tag and evidence bullets, and ends with an `Assessed commit` link to `https://github.com/<owner>/<repo>/commit/<--head>`.
@@ -212,9 +212,12 @@ Since 1.6.0. `check-draft --kind summary|review --head SHA [FILE]` reads FILE, o
 
 On a pass it prints nothing and exits 0. When the body has a problem it prints one line per problem on stderr, nothing on stdout, and exits 1; an unreadable file, input that is not UTF-8 and empty input also exit 1. `--kind` is required, and `--head` must be a full commit SHA (40 or 64 hexadecimal digits); otherwise it exits 2.
 
+Since 1.7.0, after those checks it looks up the backticked names of the body in the commit `--head` of the repository in the current directory. A name is the text of an inline code span, without a trailing `()`, `:LINE`, `:LINE-LINE` or `#Lx-Ly`, that has only ASCII letters, digits and `_ . / : @ $ -`, has a `/`, `.`, `_` or `::` or is camelCase, and is not a URL, a flag such as `--head`, a number or version, or a commit SHA. Spans in fenced code blocks and in a `Fix prompt` section are skipped, because a fix often names code that does not exist yet. A name is found when a file path at that commit contains it, or `git grep -F` finds it in a file there (for `a::b`, the last segment `b`). For each name found nowhere it prints `` Warning: not found at <short SHA>: `NAME` `` on stderr, after any problems. Warnings never change the exit code. It skips the lookup, with no warning, outside a Git repository or when `--head` is not a commit there, and a failed search counts as found. It reads only the repository's objects: nothing is fetched, even in a partial clone.
+
 | Limit | Value |
 |---|---|
 | Body size | 65,536 characters, GitHub's limit for a comment or review body |
+| Names looked up | 50, the first distinct ones in the body; since 1.7.0 |
 
 ## Version policy
 

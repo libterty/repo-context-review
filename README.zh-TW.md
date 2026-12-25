@@ -208,7 +208,7 @@ printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
 
 ### 發出前檢查草稿
 
-`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。它只檢查格式，不檢查內容對不對，而且只讀這個檔案。
+`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。它只檢查格式，不檢查內容對不對。另外，Fix prompt 以外用 backtick 包起來的名稱或路徑，如果在你執行它的 repository 裡審查的 commit 找不到，它會印出 warning，但不會因此不通過。
 
 ```bash
 repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 summary.md

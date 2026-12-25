@@ -204,7 +204,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### `check-draft`
 
-1.6.0 起。`check-draft --kind summary|review --head SHA [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它只讀輸入，不寫任何檔案，也不連網。它只檢查格式，不檢查內容對不對。
+1.6.0 起。`check-draft --kind summary|review --head SHA [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它讀輸入，1.7.0 起也讀目前目錄所在 repository 裡 `--head` 那個 commit；不寫任何檔案，也不連網。它只檢查格式，不檢查內容對不對。
 
 - 兩種都檢查：`<details>` 和 `</details>` 成對，每個程式碼區塊都有結束（縮排四個空白以上的是縮排程式碼，不算區塊開頭）；每個 `</summary>` 後面、每個 `</details>` 前面都有空行；除了 code review 的 `Diagram`，區塊都要收合；程式碼以外只用 `details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd` 這些標籤；每個 `github.com/…/blob/` 連結都固定在完整 SHA；內文和 Mermaid 裡沒有 em dash；內文（不含行內程式碼和連結網址）沒有只給審查要求者看的內容（`P0`、`P1`、`P2`、`Coverage:` 開頭的行、以完整單字出現的 `call_candidates_hop_1` 這類報告 key）。
 - `summary`：以 `### PR summary` 開頭，接著一行說明 PR 目的；第一個區塊之前有一到三個變更類型標籤和一個 review 時間標籤；最上層區塊依序是 `Description`（至少一個項目）、`Merge Risk`、可省略的 `High-Level Assessment`、`Files changed (N) <code>+A / -D</code>`（不能是空的）；`Merge Risk` 有整體等級，底下依序有 `Blast radius`、`Behavioral complexity`、`Potential damage`，各有等級、`💥`、`🧩` 或 `🩹` 標籤和證據項目，最後一行是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Assessed commit`。
@@ -212,9 +212,12 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 通過時不輸出任何內容，以 exit 0 結束。本文有問題時，每個問題一行輸出到 stderr，stdout 沒有內容，以 exit 1 結束；檔案無法讀取、輸入不是 UTF-8、輸入是空的也是 exit 1。一定要帶 `--kind`，`--head` 必須是完整的 commit SHA（40 或 64 個十六進位字元），否則以 exit 2 結束。
 
+1.7.0 起，上面的檢查做完後，它會到目前目錄所在 repository 的 `--head` commit 裡找本文中用 backtick 包起來的名稱。名稱是行內程式碼的內容，去掉結尾的 `()`、`:行號`、`:行號-行號` 或 `#Lx-Ly`；只能有 ASCII 英文字母、數字和 `_ . / : @ $ -`，要含 `/`、`.`、`_`、`::`，或是 camelCase；URL、`--head` 這類 flag、數字或版本號、commit SHA 都不算。程式碼區塊和 `Fix prompt` 區塊裡的內容不找，因為修正建議常會提到還不存在的程式碼。那個 commit 有檔案路徑包含這個名稱，或 `git grep -F` 在某個檔案裡找到它（`a::b` 只找最後一段 `b`），就算找到。每個哪裡都找不到的名稱，會在 stderr 印一行 `` Warning: not found at <short SHA>: `名稱` ``，排在所有問題之後。Warning 不影響 exit code。不在 Git repository 裡，或 `--head` 不是那裡的 commit 時，不找也不警告；搜尋失敗當作找到。它只讀 repository 裡已有的物件，即使是 partial clone 也不會下載。
+
 | 上限 | 值 |
 |---|---|
 | 本文長度 | 65,536 字元，GitHub 對 comment 和 review 本文的上限 |
+| 查找的名稱數 | 50 個，取本文中最先出現的不重複名稱；1.7.0 起 |
 
 ## 版本政策
 

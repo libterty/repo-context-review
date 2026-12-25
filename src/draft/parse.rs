@@ -8,7 +8,7 @@ use super::{group, rx};
 
 static DETAILS: LazyLock<Regex> =
     LazyLock::new(|| rx(r"<details(\s+open)?\s*>|</details>|<summary>.*?</summary>|<summary>"));
-static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| rx(r"`+[^`]*?`+"));
+pub(super) static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| rx(r"`+[^`]*?`+"));
 
 /// One line of the body, and whether it is Markdown prose or part of a fenced block.
 pub(super) struct Line {
