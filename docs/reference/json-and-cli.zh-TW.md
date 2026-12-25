@@ -66,7 +66,9 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | profile | string | 相對於 skill 資料夾的路徑，例如 `references/projects/public/floci/profile.md`，或 `--profile` 給的路徑 |
 | repository | string 或 null | 跟 remote 相符的那個宣告 repo，寫成小寫的標準網址，例如 `https://github.com/floci-io/floci`。只有帶 `--profile` 且沒有 remote 相符時才是 null |
 | rules | integer | 設定檔裡不重複的規則 ID 數 |
-| applicable | 字串清單 | 至少涵蓋一個變更路徑的 `active` 規則 ID，依設定檔順序。沒有合法 `paths` 的規則涵蓋每次變更。改名的檔案，舊路徑和新路徑都算 |
+| applicable | 字串清單 | 至少涵蓋一個變更路徑的 `active` 規則 ID，依設定檔順序。沒有合法 `paths` 的規則涵蓋每次變更。改名的檔案，舊路徑和新路徑都算。`applicable_by_path` 和 `applicable_by_default` 合起來就是這份清單 |
+| applicable_by_path | 字串清單 | 自 1.7.0 起。`applicable` 裡合法 `paths` 對到變更路徑的規則，依設定檔順序 |
+| applicable_by_default | 字串清單 | 自 1.7.0 起。`applicable` 裡沒有合法 `paths`、只是預設涵蓋這次變更的規則，依設定檔順序 |
 | not_active | `{id, status}` 清單 | 因為狀態而不套用的規則：`pending`、`retired`，或 `status` 寫錯、重複時的 `invalid` |
 | invalid_fields | `{id, key, reason}` 清單 | 被忽略的標籤。`id` 是規則 ID；標頭的 `repository:` 標籤值不是標準網址時，`id` 是空字串，`key` 是 `repository`，`reason` 是 `invalid_value`；1.7.0 起，標頭的 `researched:` 標籤值不是完整 SHA 加日期時也一樣，`key` 是 `researched`。`key` 是欄位名稱；key 不認得或標籤不是 `key: value` 時是 null。`reason` 是 `invalid_value`、`repeated`、`unknown_key` 或 `malformed` |
 | sections | `{heading, mentions_changed}` 清單 | 自 1.7.0 起。設定檔的說明段落，依檔案順序列出，讓 agent 知道該讀哪幾段。段落是 fenced code block 以外、第 2 到第 6 層的 ATX 標題（`##` 到 `######`），依 CommonMark 的定義：開頭最多三個空白，接著一串 `#`，再接空白、tab 或行尾；範圍到下一個任何層級的標題（包括 `#`）或檔案結尾。帶 `repository:` 標籤的 `# 標題` 那行不算段落。規則主題也是 `##` 標題，所以也會列出；雙語設定檔後半的標題也會列出。`heading` 是去掉開頭 `#`，以及結尾前面接空白或 tab、可有可無的一串 `#` 之後的標題文字。段落裡（含標題）有任何一行出現變更的路徑、變更檔案的檔名或 `--term` 的值時，`mentions_changed` 是 true；比對分大小寫，字詞邊界和詞彙搜尋相同（`mod.rs` 不會比對到 `my_mod.rs`；非 UTF-8 的路徑不比對）。只比對前 32 個不重複的 `--term` 值，以及這次審查會讀的變更檔案的 UTF-8 路徑及其檔名：和 `hunks_old_new` 一樣，是沒被略過的前 60 個變更檔案，`--focus` 底下的排在前面。被略過的變更檔案（lockfile、`.env`、secrets 等）不佔這 60 個名額，但仍會比對路徑和檔名，依路徑順序最多再 60 個；不會讀它們的內容。超過這些數量的路徑或詞彙，即使段落有提到也不會讓它變成 true。設定檔沒有這種標題時是空清單 |

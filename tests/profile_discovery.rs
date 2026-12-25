@@ -146,6 +146,8 @@ fn profile_names_one_file_and_skips_discovery() {
                 "repository": null,
                 "rules": 5,
                 "applicable": ["T1", "C1"],
+                "applicable_by_path": ["T1"],
+                "applicable_by_default": ["C1"],
                 "not_active": [
                     {"id": "P1", "status": "pending"},
                     {"id": "X1", "status": "invalid"}

@@ -120,7 +120,7 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 
 - Apply only `active` rules. Never report a breach of a `pending` or `retired` rule, and never cite one as evidence.
 - Check a rule only when it covers a changed path. A rule without `paths` covers every change.
-- With the binary, `profile_rules.profiles[].applicable` lists exactly these rules, by ID. Check those first, and name them in the report. `not_active` and `invalid_fields` list what the previous section asks you to report. Without the binary, match the paths by hand.
+- With the binary, `profile_rules.profiles[].applicable` lists exactly these rules, by ID, and splits them in two: `applicable_by_path`, the rules whose `paths` match a changed file, and `applicable_by_default`, the rules without `paths`. Check every rule in `applicable_by_path`, one by one, and name the IDs you checked. For `applicable_by_default`, read the titles, check only the rules relevant to the change, and name the ones you checked. `not_active` and `invalid_fields` list what the previous section asks you to report. Without the binary, match the paths by hand.
 - When a finding cites a rule, start from the rule's severity: `High` is `P0`, `Medium` is `P1`, `Low` is `P2`. That is a starting point, not the verdict. The finding's own evidence decides the label: a breach that does no harm on a reachable path in this change can be lower, one with worse impact than the rule expects can be higher. When the label differs from the rule's severity, say why.
 - Examples show what the rule means. They do not widen or narrow it; the rule text decides.
 
@@ -246,7 +246,7 @@ C5 沒有欄位行，所以是 `Medium`、適用整個 repo、`active`，來源�
 
 - 只套用 `active` 的規則。違反 `pending` 或 `retired` 的規則不列為 finding，也不拿來當證據。
 - 規則涵蓋到變更的路徑才檢查。沒有 `paths` 的規則每次變更都要檢查。
-- 有 binary 時，`profile_rules.profiles[].applicable` 就是這些規則的 ID。先檢查這些規則，並在報告裡寫出檢查了哪幾條。`not_active` 和 `invalid_fields` 列出上一段要求在報告裡交代的規則和欄位。沒有 binary 時自己比對路徑。
+- 有 binary 時，`profile_rules.profiles[].applicable` 就是這些規則的 ID，再分成兩份：`applicable_by_path` 是 `paths` 對到變更檔案的規則，`applicable_by_default` 是沒寫 `paths` 的規則。`applicable_by_path` 要逐條檢查，並在報告裡寫出檢查了哪幾條。`applicable_by_default` 先看標題，只檢查跟這次變更有關的，並寫出檢查了哪幾條。`not_active` 和 `invalid_fields` 列出上一段要求在報告裡交代的規則和欄位。沒有 binary 時自己比對路徑。
 - finding 引用規則時，先用規則的嚴重度當起點：`High` 是 `P0`，`Medium` 是 `P1`，`Low` 是 `P2`。這只是起點，不是結論，標籤由這個 finding 自己的證據決定：在這次變更的可到達路徑上沒造成傷害，可以降級；影響比規則預期更嚴重，可以升級。標籤跟規則的嚴重度不同時，寫出原因。
 - 範例用來說明規則的意思，不會放寬或縮小規則的範圍，以規則內容為準。
 
