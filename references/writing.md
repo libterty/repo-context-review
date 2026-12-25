@@ -22,7 +22,7 @@ The review report and the PR comment have different readers. The report goes to 
 - When the cause is a removal, anchor on the deleted line in the old revision, not on whatever replaced it, and name both the deleted line and the line to change. A comment about something that was taken out reads as unrelated when it sits on a new line that does not show the removal.
 - Give every comment one explicit ask. A finding with nothing to change on any line belongs in the code review body, not inline; an inline comment that only describes a risk leaves the author guessing what you want.
 - Keep it short: one or two sentences on what goes wrong, one sentence on the cause, one sentence on the fix. Then add a code block if it helps. Leave analysis, alternatives you ruled out and your verification steps in the report.
-- Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name.
+- Lead with what a user or operator would observe, such as a missing log line, a wrong amount or a stuck task. Do not open with the function name, and do not open with your characterization of the problem: its blast radius, its severity, its category, or a line like "the behavior here is inconsistent". The first sentence needs a concrete outcome: which file stops being written, which number comes out wrong, which request fails. The characterization belongs in the finding title and the severity label.
 - Mark minor items with the team's prefix, such as `NIT:`. Use a `suggestion` block when the fix fits on the commented lines.
 
 ## Make it readable without the reviewer
@@ -270,7 +270,7 @@ What the drafts do with them:
 
 ## Check before showing the draft
 
-1. Can the author tell what breaks from the first sentence?
+1. Can the author tell what breaks from the first sentence, as a concrete outcome rather than a characterization such as the blast radius or the severity?
 2. Does every number, setting and name have a visible source?
 3. Could someone run the reproduction as written?
 4. Is anything left that only explains how the reviewer worked?
@@ -307,7 +307,7 @@ What the drafts do with them:
 - 問題出在被刪掉的程式碼時，comment 標在舊版的刪除那一行，不要標在取代它的新行，並在內文同時點出被刪的那行和要改的那行。把「某段被拿掉了」標在一行看不出刪除的新程式碼上，讀的人看不出關聯。
 - 每則 comment 都要有一個明確的請求。某個問題在任何一行上都沒有東西要改，就寫進 code review 本文，不要做成 inline comment；只描述風險、沒說要幹嘛的 inline comment，作者只能用猜的。
 - 寫短：問題一到兩句、原因一句、建議一句，需要的話再接程式碼。分析過程、排除過的可能和驗證步驟留在報告裡。
-- 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住，不要用函式名稱開頭。
+- 第一句講使用者或維運會看到什麼，例如少一筆 log、金額錯、工作卡住。不要用函式名稱開頭，也不要用自己對問題的分類開頭，例如影響範圍、嚴重度、問題類型，或「這裡的行為不一致」這種話。第一句要有一個具體結果：哪個檔案沒更新、哪個數字會錯、哪個請求會失敗。分類留給 finding 的標題和嚴重度標籤。
 - 小問題用團隊習慣的前綴，例如 `NIT：`。修法剛好落在被留言的那幾行，就用 `suggestion` 區塊。
 
 ## 不靠審查者解釋也看得懂
@@ -555,7 +555,7 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F n=<n> -f query='
 
 ## 給草稿前自己檢查
 
-1. 作者看第一句就知道哪裡會壞嗎？
+1. 作者看第一句就知道哪裡會壞嗎？講的是具體結果，不是影響範圍、嚴重度這類分類嗎？
 2. 每個數字、設定和名稱都看得到來源嗎？
 3. 重現步驟照著打就能跑嗎？
 4. 還有沒有只是在交代審查者怎麼做事的句子？
