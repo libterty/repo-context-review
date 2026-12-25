@@ -252,4 +252,4 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - **Minor。** 新增 key、計數器、flag、`--plan` 等級或語言；提高上限。
 - **Patch。** 不改變以上任何一項的修正。
 
-不屬於契約的有：空白與縮排、key 的順序、非 ASCII 字元的跳脫方式，以及資訊性的 `areas` 和 `base_tip`。清單內各項的排列順序也不屬於契約，除非該 key 在上表寫明順序；每個 hit 和 edge 內的欄位順序則一律屬於契約。請以 JSON 解析輸出，依名稱讀取 key。
+不屬於契約的有：空白與縮排、key 的順序、非 ASCII 字元的跳脫方式，以及資訊性的 `areas` 和 `base_tip`。`check-draft` 檢查的本文格式規則也不屬於契約：它們跟著[寫作指引](../../references/writing.md)走，minor 版本可能變得更嚴格。它的 exit code 意義不變：0 是通過，1 是有問題，2 是用法錯誤。清單內各項的排列順序也不屬於契約，除非該 key 在上表寫明順序；每個 hit 和 edge 內的欄位順序則一律屬於契約。請以 JSON 解析輸出，依名稱讀取 key。
