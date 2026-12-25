@@ -86,12 +86,91 @@ fn the_documented_example_passes() {
     assert_eq!(problems(&review(), DraftKind::Review), Vec::<String>::new());
 }
 
+// The hidden marker that finds the posted entry on the PR again ends every body.
+
+fn marker(kind: &str, sha: &str) -> String {
+    format!("<!-- repo-context-review {kind} sha={sha} -->")
+}
+
+/// The one problem a body without the right marker gets.
+fn marker_problem(kind: &str) -> Vec<String> {
+    vec![format!(
+        "End the body with the marker line `{}`, so the next run finds this entry.",
+        marker(kind, HEAD)
+    )]
+}
+
+fn both_kinds() -> [(DraftKind, &'static str, String); 2] {
+    [
+        (DraftKind::Summary, "summary", summary()),
+        (DraftKind::Review, "review", review()),
+    ]
+}
+
 #[test]
-fn a_hidden_marker_may_end_either_body() {
-    // The documented examples end with the marker that finds the entry on the PR again.
-    let marker = |kind: &str| format!("\n\n<!-- repo-context-review {kind} sha={HEAD} -->\n");
-    assert!(summary().ends_with(&marker("summary")));
-    assert!(review().ends_with(&marker("review")));
+fn the_documented_examples_end_with_their_marker() {
+    for (kind, name, text) in both_kinds() {
+        assert!(text.ends_with(&format!("\n\n{}\n", marker(name, HEAD))));
+        assert_eq!(problems(&text, kind), Vec::<String>::new());
+        let spaced = format!("{text}\n  \n");
+        assert_eq!(problems(&spaced, kind), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn a_body_without_its_marker_fails() {
+    for (kind, name, text) in both_kinds() {
+        let text = replace_once(&text, &format!("\n\n{}\n", marker(name, HEAD)), "\n");
+        assert_eq!(problems(&text, kind), marker_problem(name), "{name}");
+    }
+}
+
+#[test]
+fn a_marker_for_another_commit_fails() {
+    for (kind, name, text) in both_kinds() {
+        let text = replace_once(&text, &marker(name, HEAD), &marker(name, OTHER));
+        assert_eq!(problems(&text, kind), marker_problem(name), "{name}");
+        let short = replace_once(&text, &marker(name, OTHER), &marker(name, &HEAD[..7]));
+        assert_eq!(problems(&short, kind), marker_problem(name), "{name}");
+    }
+}
+
+#[test]
+fn a_marker_for_the_other_kind_fails() {
+    for (kind, name, text) in both_kinds() {
+        let other = if name == "summary" {
+            "review"
+        } else {
+            "summary"
+        };
+        let text = replace_once(&text, &marker(name, HEAD), &marker(other, HEAD));
+        assert_eq!(problems(&text, kind), marker_problem(name), "{name}");
+    }
+}
+
+#[test]
+fn the_marker_must_be_the_last_line() {
+    for (kind, name, text) in both_kinds() {
+        let after = format!("{text}\nOne more line.\n");
+        assert!(
+            problems(&after, kind).contains(&marker_problem(name)[0]),
+            "{name}"
+        );
+        let fenced = format!("{text}\n```text\n");
+        assert!(
+            problems(&fenced, kind).contains(&marker_problem(name)[0]),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn cli_fails_a_body_without_its_marker() {
+    let text = replace_once(&summary(), &marker("summary", HEAD), "");
+    // `cli` names the temp file after the arguments, so these differ from other tests'.
+    let (code, stdout, stderr) = cli(&["--head", HEAD, "--kind", "summary"], &text);
+    assert_eq!((code, stdout.as_str()), (Some(1), ""));
+    assert_eq!(stderr.trim_end(), marker_problem("summary")[0]);
 }
 
 #[test]

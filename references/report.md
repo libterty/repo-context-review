@@ -149,7 +149,7 @@ sequenceDiagram
 Coverage: all changed files read; `shallow` false; `analytics/` not traced.
 ````
 
-The same review as posted on the PR (see [Posted review](writing.md#posted-review)): the PR summary comment, then the code review body. The report keeps plain file:line; the bodies link each one to a pinned commit. `example-org/shop`, PR 42 and both SHAs are fictional, so the links are placeholders that do not open. The diff anchor is the SHA-256 of `billing.py`. The inline comment on `billing.py:7` is not shown.
+The same review as posted on the PR (see [Posted review](writing.md#posted-review)): the PR summary comment, then the code review body. The report keeps plain file:line; the bodies link each one to a pinned commit. `example-org/shop`, PR 42 and both SHAs are fictional, so the links are placeholders that do not open. The diff anchor is the SHA-256 of `billing.py`. The inline comment on `billing.py:7` is not shown. Each body ends with its hidden marker, which `check-draft` requires as the last line.
 
 ````markdown
 ### PR summary
@@ -442,7 +442,7 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 
 ## 範例
 
-格式同上面英文段落的範例，案例是[金流案例](../docs/guides/review-workflow.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查[發到 PR 上的版本](writing.md#發到-pr-上的內容)：先是 PR summary comment，再來是 code review 本文。報告維持純文字 file:line，這兩份把每個 file:line 連到固定的 commit。`example-org/shop`、PR 42 和兩個 SHA 都是虛構的，所以這些連結只是示意，點了打不開。
+格式同上面英文段落的範例，案例是[金流案例](../docs/guides/review-workflow.zh-TW.md#實測一行改動如何影響金流)。報告內文用使用者的語言，識別字和 `P1`、`High impact` 這類標籤保持原文。英文段落也有同一份審查[發到 PR 上的版本](writing.md#發到-pr-上的內容)：先是 PR summary comment，再來是 code review 本文。兩份的最後一行都是隱藏記號，`check-draft` 要求一定要有。報告維持純文字 file:line，這兩份把每個 file:line 連到固定的 commit。`example-org/shop`、PR 42 和兩個 SHA 都是虛構的，所以這些連結只是示意，點了打不開。
 
 ## Sources / 參考依據
 

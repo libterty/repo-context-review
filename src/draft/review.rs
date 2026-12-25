@@ -43,11 +43,12 @@ pub(super) fn check_review(draft: &Draft, head: &str, problems: &mut Vec<String>
     }
     check_score(draft, problems);
     check_diagram(draft, problems);
-    // A hidden `<!-- … -->` marker may follow the footer: GitHub does not render it.
-    let last = draft
-        .content()
-        .filter(|(_, t)| !t.starts_with("<!--"))
-        .last();
+    // The footer is the last line before the hidden marker, which `check_marker` checks.
+    let mut lines: Vec<(usize, &str)> = draft.content().collect();
+    if lines.last().is_some_and(|(_, t)| t.starts_with("<!--")) {
+        lines.pop();
+    }
+    let last = lines.last().copied();
     let prose = last.is_some_and(|(i, _)| draft.lines.get(i).is_some_and(|l| l.prose));
     if !prose || !commit_matches(&REVIEWED, last.map_or("", |(_, t)| t), head) {
         problems.push(format!(

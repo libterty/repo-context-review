@@ -73,7 +73,7 @@ Both bodies use `<details>` sections so a reader can open only what they need. G
 3. `Merge Risk`, with the overall level in the summary line.
 4. `High-Level Assessment`, when it applies.
 5. `Files changed (N) +A / -D`.
-6. A last line with a hidden marker for the reviewed head, after a blank line: `<!-- repo-context-review summary sha=<full sha> -->`. GitHub does not show it; a later run finds the comment by it ([Publish the summary and the review](#publish-the-summary-and-the-review)).
+6. After a blank line, the required last line: the hidden marker for the reviewed head, `<!-- repo-context-review summary sha=<full sha> -->`. GitHub does not show it; a later run finds the comment by it ([Publish the summary and the review](#publish-the-summary-and-the-review)). `check-draft` fails a body whose last non-blank line is not this marker with the full head SHA.
 
 Each of items 2 to 5 is a collapsed `<details>` section.
 
@@ -147,7 +147,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<sha256 of the path>
 5. A `Diagram` section with the Mermaid diagram, open by default (`<details open>`) so the diagram shows without a click. The reader can still collapse it.
 6. One sentence that says which commit each kind of link points at (see [Links to evidence](#links-to-evidence)).
 7. A last line in small text that names the reviewed commit, linked, with its subject and the counts: `<sub>Reviewed commit [3f1c9a7](…/commit/<full sha>) Return payable amounts in units · 1 file, 1 inline comment</sub>`.
-8. After a blank line, the hidden marker for the reviewed head: `<!-- repo-context-review review sha=<full sha> -->`.
+8. After a blank line, the required last line: the hidden marker for the reviewed head, `<!-- repo-context-review review sha=<full sha> -->`. `check-draft` fails a body whose last non-blank line is not this marker with the full head SHA.
 
 The severities map to the report's labels in [Finding severity](report.md#finding-severity): `P0` is High (must fix before merge), `P1` is Medium (should fix), `P2` is Low (consider). Open questions and decision questions stay unlabeled.
 
@@ -195,7 +195,7 @@ After a review of a GitHub PR, publish both bodies in the same run, without wait
 
 - Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
-- Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the reviewed head SHA. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again.
+- Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the reviewed head SHA. It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again.
 - Before you post, read what is already on the PR, so a rerun or a retry never posts an entry twice. Your login is `gh api user --jq .login`. List with `--paginate`, so an entry past the first page still counts: `gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` and `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`. Count only entries whose `user.login` is yours.
   - A PR summary is already posted when one of your comments has the marker `<!-- repo-context-review summary sha=<full head sha> -->`.
   - A review is already posted when one of your reviews has the marker `<!-- repo-context-review review sha=<full head sha> -->` and a `state` other than `PENDING`. A review you wrote by hand has no marker and does not count.
@@ -358,7 +358,7 @@ What the drafts do with them:
 3. `Merge Risk`，摘要那一行放整體等級。
 4. `High-Level Assessment`，適用時才放。
 5. `Files changed (N) +A / -D`。
-6. 最後空一行，寫一行標記審查 head 的隱藏記號：`<!-- repo-context-review summary sha=<完整 sha> -->`。GitHub 不會顯示它，之後的執行靠它找到這則 comment（見[發出 summary 和 review](#發出-summary-和-review)）。
+6. 最後空一行，最後一行一定要是標記審查 head 的隱藏記號：`<!-- repo-context-review summary sha=<完整 sha> -->`。GitHub 不會顯示它，之後的執行靠它找到這則 comment（見[發出 summary 和 review](#發出-summary-和-review)）。最後一個非空白行不是這個記號、或 SHA 不是完整的 head SHA 時，`check-draft` 不會通過。
 
 第 2 到第 5 項都是收合的 `<details>` 區塊。
 
@@ -432,7 +432,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 5. `Diagram` 區塊，裡面放 Mermaid 圖，預設展開（`<details open>`），不用點就看得到圖，讀者還是可以收起來。
 6. 一句話說明每種連結指向哪個 commit（見[證據連結](#證據連結)）。
 7. 最後一行用小字寫審查的 commit，附連結、commit 標題和數量：`<sub>Reviewed commit [3f1c9a7](…/commit/<完整 sha>) 付款金額改用元計算 · 1 個檔案，1 則 inline comment</sub>`。
-8. 最後空一行，寫審查 head 的隱藏記號：`<!-- repo-context-review review sha=<完整 sha> -->`。
+8. 最後空一行，最後一行一定要是審查 head 的隱藏記號：`<!-- repo-context-review review sha=<完整 sha> -->`。最後一個非空白行不是這個記號、或 SHA 不是完整的 head SHA 時，`check-draft` 不會通過。
 
 嚴重度對應到報告[Finding 嚴重度](report.md#finding-嚴重度)的標籤：`P0` 是 High（合併前必修），`P1` 是 Medium（應該修），`P2` 是 Low（可以考慮）。待確認事項和決策提問不標嚴重度。
 
@@ -480,7 +480,7 @@ review 發出後，檢查畫出來的圖。
 
 - 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
-- 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head SHA。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。
+- 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head SHA。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。
 - 發出前，先讀 PR 上已經有什麼，重跑或重試時才不會重複發。自己的帳號用 `gh api user --jq .login` 查。列表要加 `--paginate`，第一頁以後的內容才不會漏掉：`gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` 和 `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`。只算 `user.login` 是自己的那些。
   - 自己的 comment 裡，有一則帶著記號 `<!-- repo-context-review summary sha=<完整 head SHA> -->`，就代表 PR summary 已經發過。
   - 自己的 review 裡，有一份帶著記號 `<!-- repo-context-review review sha=<完整 head SHA> -->`、`state` 不是 `PENDING`，就代表 review 已經發過。自己手寫的 review 沒有這個記號，不算。
