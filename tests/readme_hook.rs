@@ -240,6 +240,50 @@ mod run {
             0,
             "repo-context-review check-draft --kind review --head abc review.md && jq -n --rawfile body review.md '{body: $body, event: \"COMMENT\"}' | gh api repos/o/r/pulls/1/reviews --input -",
         ),
+        // Only the gh command's own words are read: a grep or awk next to it is not a body.
+        (0, "gh pr diff 1 | grep -F missing"),
+        (0, "gh pr view 1 --json body | awk -F ' ' '{print $1}'"),
+        (0, "gh api repos/o/r/pulls/1 | grep -F -e x"),
+        (2, "echo hi | gh issue comment 1 --body-file summary.md"),
+        (2, "GH_TOKEN=x gh issue comment 1 --body-file summary.md"),
+        (2, "gh pr review 1 --comment -F review.md"),
+        // Only check-draft's own file counts, and only when nothing masks its exit status.
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc summary.md | cat summary.md && gh issue comment 1 --body-file summary.md",
+        ),
+        (
+            2,
+            "true || repo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file summary.md",
+        ),
+        (
+            2,
+            "echo repo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file summary.md",
+        ),
+        // A ; inside quotes does not end the chain.
+        (
+            0,
+            "repo-context-review check-draft --kind review --head abc 'a;b.md' && gh pr review 1 --comment --body-file 'a;b.md'",
+        ),
+        // A cd with an option cannot be followed, so a relative path after it is not read.
+        (2, "cd -P sub && gh issue comment 1 --body-file reply.md"),
+        // Quotes and && in a heredoc's text are not shell, so they cannot hide the gh after it.
+        (
+            2,
+            "cat > n.md <<'EOF'\nit's a 'draft' && more\nEOF\ngh issue comment 1 --body-file summary.md --title 'x'",
+        ),
+        (
+            0,
+            "cat > n.md <<'EOF'\nit's a 'draft' && more\nEOF\nrepo-context-review check-draft --kind summary --head abc summary.md && gh issue comment 1 --body-file summary.md",
+        ),
+        // $(cat FILE ) and $(cat -- FILE) are that file too.
+        (2, "gh pr comment 1 --body \"$(cat summary.md )\""),
+        (2, "gh pr comment 1 --body \"$(cat -- summary.md)\""),
+        (2, "gh pr comment 1 --body \"$(< summary.md )\""),
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc summary.md && gh pr comment 1 --body \"$(cat -- summary.md )\"",
+        ),
     ];
 
     fn has_jq() -> bool {
@@ -284,6 +328,8 @@ mod run {
         let script = dir.path().join("rcr-check-draft.sh");
         std::fs::write(&script, hook_script("README.md")).expect("script");
         std::fs::create_dir(dir.path().join("sub")).expect("sub dir");
+        // A directory named like cd's -P option, holding a reply: `cd -P sub` must not read it.
+        std::fs::create_dir(dir.path().join("-P")).expect("-P dir");
         for (name, body) in [
             // Same name as a reply in the parent directory, but a summary.
             ("sub/reply.md", SUMMARY),
@@ -293,6 +339,8 @@ mod run {
             ("reply.md", REPLY),
             ("note.md", REPLY),
             ("review draft.md", REVIEW),
+            ("a;b.md", REVIEW),
+            ("-P/reply.md", REPLY),
             ("payload.json", REVIEW_JSON),
             ("event.json", EVENT_JSON),
             ("q.graphql", QUERY),
