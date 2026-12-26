@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 1. Install a release. See [Install](#install).
 2. In a clone of the project, ask Claude Code for `/repo-context-review review <PR URL>`, or Codex for `$repo-context-review review <PR URL>`.
-3. Read the report and the two drafts. In the same run, once `check-draft` passes on both, the agent posts the PR summary and submits the code review as a comment, then ends with a status line and both links. Add "don't post" to the request to keep both in the reply. See [Try it](#try-it-in-an-existing-project).
+3. Read the report and the two drafts. In the same run, once `check-draft` passes on both, the agent posts the PR summary and submits the code review as a comment, then ends with a status line and both links. If CI still running on the reviewed commit is the only thing keeping the score below 5, it first asks whether to wait for CI or to post now and update the score once CI finishes. Add "don't post" to the request to keep both in the reply. See [Try it](#try-it-in-an-existing-project).
 
 ## Why this repo
 

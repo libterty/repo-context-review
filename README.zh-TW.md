@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 1. 安裝 release，見[安裝](#安裝)。
 2. 在專案的 clone 裡，對 Claude Code 輸入 `/repo-context-review review <PR 網址>`，Codex 則用 `$repo-context-review review <PR 網址>`。
-3. 看報告和兩份草稿。兩份都通過 `check-draft` 後，Agent 會在同一次執行裡發出 PR summary，並把 code review 送出成 comment，最後用一行狀態附上兩個連結。要求時加上「不要發」，兩份都只留在回覆裡。見[在既有專案裡使用](#在既有專案裡使用)。
+3. 看報告和兩份草稿。兩份都通過 `check-draft` 後，Agent 會在同一次執行裡發出 PR summary，並把 code review 送出成 comment，最後用一行狀態附上兩個連結。如果分數只差審查的 commit 上 CI 還在跑，它會先問你要等 CI 跑完再發，還是先發、等 CI 跑完再更新分數。要求時加上「不要發」，兩份都只留在回覆裡。見[在既有專案裡使用](#在既有專案裡使用)。
 
 ## 為什麼用這個 repo
 

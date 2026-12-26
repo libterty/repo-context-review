@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 
 use super::parse::{Draft, Section};
 use super::{check_heading, commit_matches, group, rx, short};
@@ -19,7 +19,10 @@ static CATEGORY: LazyLock<Regex> = LazyLock::new(|| {
         r"|Maintainability|Requirements)</code>"
     ))
 });
-static SCORE: LazyLock<Regex> = LazyLock::new(|| rx(r"^\*\*Confidence Score: [1-5]/5\*\*"));
+/// The score, `(5/5 once CI passes)` when CI still running is the only cap, and the reason.
+static SCORE: LazyLock<Regex> =
+    LazyLock::new(|| rx(r"^\*\*Confidence Score: ([1-5])/5( \(5/5 once CI passes\))?\*\*(.*)$"));
+const CI_PENDING: &str = "(5/5 once CI passes)";
 static REVIEWED: LazyLock<Regex> = LazyLock::new(|| {
     rx(concat!(
         r"^<sub>Reviewed commit \[([0-9a-f]{7})\]",
@@ -41,7 +44,7 @@ pub(super) fn check_review(draft: &Draft, head: &str, problems: &mut Vec<String>
                 .to_owned(),
         ),
     }
-    check_score(draft, problems);
+    check_score(draft, badges == Some([0; 3]), problems);
     check_diagram(draft, problems);
     // The footer is the last line before the hidden marker, which `check_marker` checks.
     let mut lines: Vec<(usize, &str)> = draft.content().collect();
@@ -172,9 +175,37 @@ fn check_finding(draft: &Draft, index: usize, finding: &Section, problems: &mut 
     }
 }
 
-fn check_score(draft: &Draft, problems: &mut Vec<String>) {
-    if draft.content().filter(|(_, t)| SCORE.is_match(t)).count() != 1 {
+/// One score line. A review with no findings that scores below 5 says on that line what capped
+/// it, and only a 4/5 with no findings may add `(5/5 once CI passes)`.
+fn check_score(draft: &Draft, no_findings: bool, problems: &mut Vec<String>) {
+    let scores: Vec<Captures<'_>> = draft
+        .content()
+        .filter_map(|(_, t)| SCORE.captures(t))
+        .collect();
+    let [score] = scores.as_slice() else {
         problems.push("Give one `**Confidence Score: N/5**` line, N from 1 to 5.".to_owned());
+        return;
+    };
+    let value = group(score, 1);
+    let ci_pending = score.get(2).is_some();
+    let reason = group(score, 3);
+    if ci_pending && !(no_findings && value == "4") {
+        problems.push(format!(
+            "`{CI_PENDING}` goes only on a 4/5 review with no findings."
+        ));
+    }
+    if no_findings
+        && value != "5"
+        && reason
+            .trim()
+            .trim_start_matches([':', '：'])
+            .trim()
+            .is_empty()
+    {
+        problems.push(format!(
+            "A review with no findings that scores {value}/5 names the gap or merge check that \
+             capped it on the score line: `**Confidence Score: {value}/5**: <reason>`."
+        ));
     }
 }
 
