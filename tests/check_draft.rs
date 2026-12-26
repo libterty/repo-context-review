@@ -329,6 +329,12 @@ fn no_findings_below_five_names_what_capped_it() {
     assert_one(&text, DraftKind::Review, "names the gap or merge check");
     let text = no_findings_scored("**Confidence Score: 4/5**:   ");
     assert_one(&text, DraftKind::Review, "names the gap or merge check");
+    let text = no_findings_scored("**Confidence Score: 4/5**：");
+    assert_one(&text, DraftKind::Review, "names the gap or merge check");
+    let text = no_findings_scored(
+        "**Confidence Score: 4/5**：共同祖先之後，base branch 也改了同一批檔案。",
+    );
+    assert_eq!(problems(&text, DraftKind::Review), Vec::<String>::new());
     for score in [
         "**Confidence Score: 4/5**: the base branch changed the same files since the merge base.",
         "**Confidence Score: 5/5**",

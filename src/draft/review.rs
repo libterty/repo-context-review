@@ -194,7 +194,14 @@ fn check_score(draft: &Draft, no_findings: bool, problems: &mut Vec<String>) {
             "`{CI_PENDING}` goes only on a 4/5 review with no findings."
         ));
     }
-    if no_findings && value != "5" && reason.trim().trim_start_matches(':').trim().is_empty() {
+    if no_findings
+        && value != "5"
+        && reason
+            .trim()
+            .trim_start_matches([':', '：'])
+            .trim()
+            .is_empty()
+    {
         problems.push(format!(
             "A review with no findings that scores {value}/5 names the gap or merge check that \
              capped it on the score line: `**Confidence Score: {value}/5**: <reason>`."

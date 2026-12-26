@@ -197,7 +197,7 @@ After a review of a GitHub PR, publish both bodies in the same run, without wait
 - Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
 - Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the full reviewed head SHA and `--base` set to the full SHA of the merge base the review links old content to (`old` in the review JSON). It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again. It also prints `Warning: not found at …` for each backticked name that neither commit contains. Warnings do not block posting, but check each warned name: fix a misspelled or invented name, and keep it only when you have confirmed where it comes from.
-- When the score line ends in `(5/5 once CI passes)`, read the check runs on the reviewed commit once more after both bodies pass `check-draft`, as in the [CI passed](report.md#confidence-score) merge check:
+- When the score line has `(5/5 once CI passes)`, read the check runs on the reviewed commit once more after both bodies pass `check-draft`, as in the [CI passed](report.md#confidence-score) merge check:
   - Every check finished and passed: raise the score to 5, drop `(5/5 once CI passes)`, rewrite the reason, and run `check-draft` again.
   - A check failed: drop `(5/5 once CI passes)`, name the failed check in the reason, run `check-draft` again, and tell the user, because a failing build or test may point at a problem the review missed.
   - Checks still running: ask the user whether to post after CI finishes, or to post now and update the score once CI finishes. To wait, watch the checks, for example with `gh pr checks <number> --watch`, then apply the two cases above before posting. When no one can answer, such as in a scheduled run, post now.
@@ -500,7 +500,7 @@ review 發出後，檢查畫出來的圖。
 - 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
 - 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head 完整 SHA，`--base` 都帶審查時舊內容連結用的 merge base 完整 SHA（review JSON 的 `old`）。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。兩個 commit 都找不到的 backtick 名稱，它會各印一行 `Warning: not found at …`。Warning 不會擋住發文，但每個被警告的名稱都要查過：拼錯或不存在的名稱要改掉，確認過出處的才保留。
-- 分數那一行以 `(5/5 once CI passes)` 結尾時，兩份本文都通過 `check-draft` 之後，照[CI 通過](report.md#confidence-score-1)那項合併前檢查，再讀一次審查的 commit 上的 check run：
+- 分數那一行有 `(5/5 once CI passes)` 時，兩份本文都通過 `check-draft` 之後，照[CI 通過](report.md#confidence-score-1)那項合併前檢查，再讀一次審查的 commit 上的 check run：
   - 全部跑完而且都通過：分數改成 5，拿掉 `(5/5 once CI passes)`，改寫理由，再跑一次 `check-draft`。
   - 有檢查失敗：拿掉 `(5/5 once CI passes)`，在理由裡寫出失敗的是哪一項，再跑一次 `check-draft`，並告訴使用者，因為建置或測試失敗可能代表審查漏掉了問題。
   - 還在跑：問使用者要等 CI 跑完再發，還是先發、等 CI 跑完再更新分數。要等的話，就盯著檢查跑完，例如用 `gh pr checks <number> --watch`，再照上面兩種情況處理後發出。沒有人可以回答時（例如排程執行），就先發。
