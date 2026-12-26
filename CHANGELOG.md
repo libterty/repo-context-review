@@ -8,6 +8,8 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-26
+
 ### Added
 
 - When CI still running on the reviewed commit is the only cap on a code review's score, the score line says so, `**Confidence Score: 4/5 (5/5 once CI passes)**`. After both drafts pass `check-draft`, the agent reads CI once more: it raises the score to 5 when every check passed, names a failed check, or, while CI is still running, asks whether to wait or to post now. A review posted early is updated with `PUT` once CI finishes, with one line saying what changed and which CI run it rests on ([#227](https://github.com/libterty/repo-context-review/issues/227)).
@@ -181,7 +183,8 @@ First release. The skill runs a Rust binary, and the JSON output and CLI are a s
 - Frozen JSON and CLI contract with a version policy ([#52](https://github.com/libterty/repo-context-review/pull/52)).
 - Release archives for four platforms with `SHA256SUMS` and build provenance attestations ([#46](https://github.com/libterty/repo-context-review/pull/46)).
 
-[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/libterty/repo-context-review/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/libterty/repo-context-review/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/libterty/repo-context-review/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/libterty/repo-context-review/compare/v1.5.0...v1.6.0
