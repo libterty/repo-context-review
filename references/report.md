@@ -112,6 +112,8 @@ A 5 also needs the merge checks below to pass. They can only lower the score: a 
 
 The reason names the main driver, for example `3/5: one P1 at the payment boundary; reports/ not traced`. When a merge check capped the score, name that check, for example `4/5: no confirmed finding; CI on the reviewed commit has not passed`.
 
+When CI still running on the reviewed commit is the only thing between the score and 5 (no confirmed finding, none of the gaps above, every other merge check passed, and no check failed), write the score as `4/5 (5/5 once CI passes)`, so a reader of that line alone knows why it is not 5. `check-draft` accepts the suffix only on a 4/5 with no findings, and fails a review with no findings that scores below 5 without a reason on its score line. Before posting, the agent reads CI once more and, if it is still running, asks whether to wait or to post now and update the score once CI finishes ([Publish the summary and the review](writing.md#publish-the-summary-and-the-review)).
+
 ## Example
 
 A review of the [payment example](../docs/guides/review-workflow.md#the-payment-example). Paths are illustrative.
@@ -441,6 +443,8 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 - **治理檔案每行都讀過。** 變更碰到[治理檔案](../SKILL.md#建議更深入的審查)，例如 CI workflow、`CODEOWNERS`、agent 規則檔或 prompt 時，裡面每一行變更都要讀過。檔案被略過，或 GitHub 沒給 patch，就算沒通過。
 
 理由寫主要原因，例如 `3/5：金流邊界有一個 P1；reports/ 沒追`。分數是被合併前檢查壓到 4 的，要寫出是哪一項，例如 `4/5：沒有確認的 finding；審查的 commit 上 CI 還沒通過`。
+
+只差審查的 commit 上 CI 還在跑（沒有確認的 finding、沒有上面列的缺口、其他合併前檢查都通過，也沒有檢查失敗）時，分數寫成 `4/5 (5/5 once CI passes)`，讓只看分數那一行的人也知道為什麼不是 5。`check-draft` 只接受沒有 finding 的 4/5 加這段字；沒有 finding、分數低於 5 的 review，分數那一行沒寫原因也不會通過。發出前，agent 會再讀一次 CI，還在跑就問使用者要等 CI 跑完再發，還是先發、等 CI 跑完再更新分數（見[發出 summary 和 review](writing.md#發出-summary-和-review)）。
 
 ## 範例
 

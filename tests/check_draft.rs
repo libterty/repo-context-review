@@ -312,6 +312,56 @@ fn review_needs_a_score_and_a_diagram() {
     assert_one(&text, DraftKind::Review, "<details open>");
 }
 
+/// The review without findings, with `score` as its whole score line.
+fn no_findings_scored(score: &str) -> String {
+    let text = review_without_findings();
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("**Confidence Score"))
+        .expect("score line")
+        .to_owned();
+    replace_once(&text, &line, score)
+}
+
+#[test]
+fn no_findings_below_five_names_what_capped_it() {
+    let text = no_findings_scored("**Confidence Score: 4/5**");
+    assert_one(&text, DraftKind::Review, "names the gap or merge check");
+    let text = no_findings_scored("**Confidence Score: 4/5**:   ");
+    assert_one(&text, DraftKind::Review, "names the gap or merge check");
+    for score in [
+        "**Confidence Score: 4/5**: the base branch changed the same files since the merge base.",
+        "**Confidence Score: 5/5**",
+        "**Confidence Score: 5/5**: no findings.",
+    ] {
+        assert_eq!(
+            problems(&no_findings_scored(score), DraftKind::Review),
+            Vec::<String>::new(),
+            "{score}"
+        );
+    }
+}
+
+#[test]
+fn pending_ci_shows_in_the_score_line() {
+    let text = no_findings_scored(
+        "**Confidence Score: 4/5 (5/5 once CI passes)**: CI on the reviewed commit is still running.",
+    );
+    assert_eq!(problems(&text, DraftKind::Review), Vec::<String>::new());
+    let text = no_findings_scored("**Confidence Score: 4/5 (5/5 once CI passes)**");
+    assert_one(&text, DraftKind::Review, "names the gap or merge check");
+    let text = no_findings_scored(
+        "**Confidence Score: 3/5 (5/5 once CI passes)**: CI on the reviewed commit is still running.",
+    );
+    assert_one(&text, DraftKind::Review, "(5/5 once CI passes)");
+    let text = replace_once(
+        &review(),
+        "**Confidence Score: 2/5**",
+        "**Confidence Score: 4/5 (5/5 once CI passes)**",
+    );
+    assert_one(&text, DraftKind::Review, "(5/5 once CI passes)");
+}
+
 #[test]
 fn a_review_may_say_why_it_has_no_diagram() {
     let text = review();

@@ -8,6 +8,14 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Added
+
+- When CI still running on the reviewed commit is the only cap on a code review's score, the score line says so, `**Confidence Score: 4/5 (5/5 once CI passes)**`. After both drafts pass `check-draft`, the agent reads CI once more: it raises the score to 5 when every check passed, names a failed check, or, while CI is still running, asks whether to wait or to post now. A review posted early is updated with `PUT` once CI finishes, with one line saying what changed and which CI run it rests on ([#227](https://github.com/libterty/repo-context-review/issues/227)).
+
+### Changed
+
+- `check-draft` fails a code review with all three counts at 0 that scores below 5 when its score line does not name what capped it, and accepts `(5/5 once CI passes)` only on a 4/5 with no findings ([#227](https://github.com/libterty/repo-context-review/issues/227)).
+
 ## [1.7.0] - 2026-12-25
 
 ### Added

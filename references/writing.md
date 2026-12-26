@@ -44,7 +44,7 @@ Rules for both bodies:
 
 - Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, JSON key names and notes about the tooling. Write `checkout.py:41 calls it`, not `call_candidates_hop_1 has one edge`.
 - Keep what is still unverified, but write it as an open question that names the missing evidence, not as a note on what you did not check.
-- Fixed labels stay in English in every language: section names (`Description`, `Merge Risk`, `Blast radius`, `Behavioral complexity`, `Potential damage`, `High-Level Assessment`, `Files changed`, `Open questions`, `Decision questions`, `Already raised`, `Diagram`, `Fix prompt`), level and severity names, change types, review times, finding categories, `Confidence Score`, `Assessed commit` and `Reviewed commit`. Everything else is in the team's review language.
+- Fixed labels stay in English in every language: section names (`Description`, `Merge Risk`, `Blast radius`, `Behavioral complexity`, `Potential damage`, `High-Level Assessment`, `Files changed`, `Open questions`, `Decision questions`, `Already raised`, `Diagram`, `Fix prompt`), level and severity names, change types, review times, finding categories, `Confidence Score`, `(5/5 once CI passes)`, `Assessed commit` and `Reviewed commit`. Everything else is in the team's review language.
 - Every file:line the author should open is a permalink ([Links to evidence](#links-to-evidence)).
 
 ### Collapsible sections
@@ -142,7 +142,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<sha256 of the path>
 
 1. A `### Code review` heading, then the counts by severity as badges: `🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`, zeros included.
 2. The findings, grouped under `#### 🔴 High`, `#### 🟡 Medium` and `#### 🟢 Low`, highest first. Leave out a group with no findings. Number the findings across groups. An issue an open thread already raises is not a finding here: list it after the groups under `**Already raised**`, one bullet with a link to the thread ([Existing review threads](#existing-review-threads)). Leave that list out when there are none.
-3. `**Confidence Score: N/5**` and one sentence on the main reason, using severity names, not `P` labels. When a [merge check](report.md#confidence-score) capped the score, the sentence names that check in plain words, such as `CI on the reviewed commit has not passed` or `the base branch changed the same files since the merge base`, without JSON keys or commands.
+3. `**Confidence Score: N/5**` and one sentence on the main reason, using severity names, not `P` labels. When a [merge check](report.md#confidence-score) capped the score, the sentence names that check in plain words, such as `CI on the reviewed commit has not passed` or `the base branch changed the same files since the merge base`, without JSON keys or commands. When CI still running on the reviewed commit is the only cap, the line reads `**Confidence Score: 4/5 (5/5 once CI passes)**` ([Confidence Score](report.md#confidence-score)). A review with no findings that scores below 5 says on the score line what capped it; `check-draft` fails it otherwise, and accepts `(5/5 once CI passes)` only on a 4/5 with no findings.
 4. `**Open questions**`: bullets for what belongs to no single line, such as scope or rollout, or what could not be verified, naming the missing evidence. If the profile or the repository tells you where the evidence lives, such as a consumer repository, branch or file, and it is readable, read it instead of asking. Leave it out when there are none.
    Then `**Decision questions**`: up to three questions about choices the author made without a stated reason, written as in [Decision questions](report.md#decision-questions), with the file:line as a permalink. Leave it out when there are none.
 5. A `Diagram` section with the Mermaid diagram, open by default (`<details open>`) so the diagram shows without a click. The reader can still collapse it.
@@ -197,6 +197,11 @@ After a review of a GitHub PR, publish both bodies in the same run, without wait
 - Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
 - Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the full reviewed head SHA and `--base` set to the full SHA of the merge base the review links old content to (`old` in the review JSON). It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again. It also prints `Warning: not found at …` for each backticked name that neither commit contains. Warnings do not block posting, but check each warned name: fix a misspelled or invented name, and keep it only when you have confirmed where it comes from.
+- When the score line ends in `(5/5 once CI passes)`, read the check runs on the reviewed commit once more after both bodies pass `check-draft`, as in the [CI passed](report.md#confidence-score) merge check:
+  - Every check finished and passed: raise the score to 5, drop `(5/5 once CI passes)`, rewrite the reason, and run `check-draft` again.
+  - A check failed: drop `(5/5 once CI passes)`, name the failed check in the reason, run `check-draft` again, and tell the user, because a failing build or test may point at a problem the review missed.
+  - Checks still running: ask the user whether to post after CI finishes, or to post now and update the score once CI finishes. To wait, watch the checks, for example with `gh pr checks <number> --watch`, then apply the two cases above before posting. When no one can answer, such as in a scheduled run, post now.
+  This is the one question before posting; in every other case the bodies go out without asking.
 - Before you post, read what is already on the PR, so a rerun or a retry never posts an entry twice. Your login is `gh api user --jq .login`. List with `--paginate`, so an entry past the first page still counts: `gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` and `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`. Count only entries whose `user.login` is yours.
   - A PR summary is already posted when one of your comments has the marker `<!-- repo-context-review summary sha=<full head sha> -->`.
   - A review is already posted when one of your reviews has the marker `<!-- repo-context-review review sha=<full head sha> -->` and a `state` other than `PENDING`. A review you wrote by hand has no marker and does not count.
@@ -210,6 +215,7 @@ After a review of a GitHub PR, publish both bodies in the same run, without wait
 - Read both back by id: `GET /repos/{owner}/{repo}/issues/comments/{comment_id}` and `GET /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`. The comment's `body` matches the summary file. The review's `body` matches the review file, its `commit_id` is the reviewed head, and its `state` is `COMMENTED` (`APPROVED` or `CHANGES_REQUESTED` when the user asked for that).
 - End your reply with one status line that names each step and its result, followed by both links (each entry's `html_url`), such as `Published: summary posted, review submitted (COMMENT), both read back. Summary: <link> · Review: <link>`. When a step failed, name the entry that is missing, the step that failed and the error `gh` returned, such as `Not published: summary posted; review not submitted (HTTP 502 after 3 retries). Summary: <link>`. Never call the review published while an entry is missing.
 - To change a body after it is posted, run `check-draft` on the new file and send it in the same command: `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}` for the summary, `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body` for the review. Inline comments are not changed that way. Never change or delete an entry you did not post.
+- When you posted a review with `(5/5 once CI passes)`, update it once CI on the reviewed commit finishes. Update only a review that has your marker for that commit. Change the score line as above, 5/5 when every check passed or 4/5 naming the failed check, and add one line under it that says what changed and which CI run it rests on, such as `<sub>Score updated after CI: every check passed on 3f1c9a7 (<run link>); it was 4/5 when posted.</sub>`. Run `check-draft` on the new body and send it with `PUT` as above in the same command, then read it back. If the session ends before CI finishes, say in the status line that the score is still 4/5 and which review to update.
 
 ### Links to evidence
 
@@ -341,7 +347,7 @@ What the drafts do with them:
 
 - 不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、JSON 欄位名稱、工具相關的說明。寫「`checkout.py:41` 會呼叫它」，不要寫「`call_candidates_hop_1` 有一條邊」。
 - 還沒驗證的地方要留著，但寫成待確認事項，講清楚缺哪份證據，不要寫成「哪些沒查」的工作紀錄。
-- 固定的標籤不管用哪種語言都維持英文：區塊名稱（`Description`、`Merge Risk`、`Blast radius`、`Behavioral complexity`、`Potential damage`、`High-Level Assessment`、`Files changed`、`Open questions`、`Decision questions`、`Already raised`、`Diagram`、`Fix prompt`）、等級和嚴重度名稱、變更種類、審查時間、finding 類別、`Confidence Score`、`Assessed commit` 和 `Reviewed commit`。其他內容用團隊平常 review 的語言寫。
+- 固定的標籤不管用哪種語言都維持英文：區塊名稱（`Description`、`Merge Risk`、`Blast radius`、`Behavioral complexity`、`Potential damage`、`High-Level Assessment`、`Files changed`、`Open questions`、`Decision questions`、`Already raised`、`Diagram`、`Fix prompt`）、等級和嚴重度名稱、變更種類、審查時間、finding 類別、`Confidence Score`、`(5/5 once CI passes)`、`Assessed commit` 和 `Reviewed commit`。其他內容用團隊平常 review 的語言寫。
 - 作者需要點開看的 file:line 都寫成 permalink（見[證據連結](#證據連結)）。
 
 ### 可收合區塊
@@ -439,7 +445,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 
 1. 標題 `### Code review`，接各嚴重度的數量標籤：`🔴 High (n)` `🟡 Medium (n)` `🟢 Low (n)`，0 也要寫。
 2. finding 依嚴重度分在 `#### 🔴 High`、`#### 🟡 Medium`、`#### 🟢 Low` 底下，由高到低。沒有 finding 的組不放。編號跨組連續。還沒解決的討論串已經提過的問題不算這裡的 finding：列在各組後面的 `**Already raised**` 底下，一個問題一點，附上討論串的連結（見[既有的 review 討論串](#既有的-review-討論串)）。沒有就不放。
-3. `**Confidence Score: N/5**`，再用一句話寫主要原因，用嚴重度名稱，不用 `P` 標籤。分數是被[合併前檢查](report.md#confidence-score-1)壓到 4 的，直接寫出是哪一項，例如 `審查的 commit 上 CI 還沒通過` 或 `共同祖先之後，base branch 也改了同一批檔案`，不寫 JSON 欄位或指令。
+3. `**Confidence Score: N/5**`，再用一句話寫主要原因，用嚴重度名稱，不用 `P` 標籤。分數是被[合併前檢查](report.md#confidence-score-1)壓到 4 的，直接寫出是哪一項，例如 `審查的 commit 上 CI 還沒通過` 或 `共同祖先之後，base branch 也改了同一批檔案`，不寫 JSON 欄位或指令。只差審查的 commit 上 CI 還在跑時，這一行寫成 `**Confidence Score: 4/5 (5/5 once CI passes)**`（見 [Confidence Score](report.md#confidence-score-1)）。沒有 finding、分數又低於 5 的 review，要在分數那一行寫出是什麼壓低了分數，否則 `check-draft` 不會通過；`(5/5 once CI passes)` 也只能加在沒有 finding 的 4/5 上。
 4. `**Open questions**`：條列不屬於任何一行的事項，例如範圍或上線安排，或沒辦法驗證的地方，寫出缺哪份證據。設定檔或 repo 已經指出證據在哪裡（例如使用方 repo、branch 或檔案），而且讀得到，就直接去讀，不要用問的。沒有就不放。
    接著是 `**Decision questions**`：作者沒交代原因的選擇，最多三則，寫法見[決策提問](report.md#決策提問)，file:line 寫成 permalink。沒有就不放。
 5. `Diagram` 區塊，裡面放 Mermaid 圖，預設展開（`<details open>`），不用點就看得到圖，讀者還是可以收起來。
@@ -494,6 +500,11 @@ review 發出後，檢查畫出來的圖。
 - 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
 - 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head 完整 SHA，`--base` 都帶審查時舊內容連結用的 merge base 完整 SHA（review JSON 的 `old`）。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。兩個 commit 都找不到的 backtick 名稱，它會各印一行 `Warning: not found at …`。Warning 不會擋住發文，但每個被警告的名稱都要查過：拼錯或不存在的名稱要改掉，確認過出處的才保留。
+- 分數那一行以 `(5/5 once CI passes)` 結尾時，兩份本文都通過 `check-draft` 之後，照[CI 通過](report.md#confidence-score-1)那項合併前檢查，再讀一次審查的 commit 上的 check run：
+  - 全部跑完而且都通過：分數改成 5，拿掉 `(5/5 once CI passes)`，改寫理由，再跑一次 `check-draft`。
+  - 有檢查失敗：拿掉 `(5/5 once CI passes)`，在理由裡寫出失敗的是哪一項，再跑一次 `check-draft`，並告訴使用者，因為建置或測試失敗可能代表審查漏掉了問題。
+  - 還在跑：問使用者要等 CI 跑完再發，還是先發、等 CI 跑完再更新分數。要等的話，就盯著檢查跑完，例如用 `gh pr checks <number> --watch`，再照上面兩種情況處理後發出。沒有人可以回答時（例如排程執行），就先發。
+  這是發出前唯一要問的問題，其他情況都直接發，不用問。
 - 發出前，先讀 PR 上已經有什麼，重跑或重試時才不會重複發。自己的帳號用 `gh api user --jq .login` 查。列表要加 `--paginate`，第一頁以後的內容才不會漏掉：`gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` 和 `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`。只算 `user.login` 是自己的那些。
   - 自己的 comment 裡，有一則帶著記號 `<!-- repo-context-review summary sha=<完整 head SHA> -->`，就代表 PR summary 已經發過。
   - 自己的 review 裡，有一份帶著記號 `<!-- repo-context-review review sha=<完整 head SHA> -->`、`state` 不是 `PENDING`，就代表 review 已經發過。自己手寫的 review 沒有這個記號，不算。
@@ -507,6 +518,7 @@ review 發出後，檢查畫出來的圖。
 - 用 id 把兩份都讀回來：`GET /repos/{owner}/{repo}/issues/comments/{comment_id}` 和 `GET /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`。comment 的 `body` 要和 summary 檔案一致。review 的 `body` 要和 review 檔案一致，`commit_id` 是審查的 head，`state` 是 `COMMENTED`（使用者要求核准或要求修改時是 `APPROVED` 或 `CHANGES_REQUESTED`）。
 - 回覆最後用一行狀態列出每一步和結果，後面附兩份的連結（各自的 `html_url`），例如 `已發出：summary 已發、review 已送出（COMMENT）、兩份都讀回確認。Summary：<連結> · Review：<連結>`。有一步失敗時，寫出缺哪一份、哪一步失敗、`gh` 回的錯誤，例如 `未完成：summary 已發；review 沒有送出（重試 3 次後仍是 HTTP 502）。Summary：<連結>`。還缺一份時，不能說已經發出。
 - 發出後要改本文，新的檔案先跑 `check-draft`，並在同一個指令裡送出：summary 用 `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}`，review 用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`。inline comment 不能用這個方式改。不是你發的內容，不要改也不要刪。
+- 帶著 `(5/5 once CI passes)` 發出的 review，等審查的 commit 上的 CI 跑完後要更新。只更新有自己那個 commit 記號的 review。分數那一行照上面改：全部通過就改成 5/5，有失敗就維持 4/5 並寫出失敗的檢查；再在下面加一行，寫出改了什麼、依據哪一次 CI，例如 `<sub>Score updated after CI: every check passed on 3f1c9a7 (<run link>); it was 4/5 when posted.</sub>`。新的本文先跑 `check-draft`，在同一個指令裡照上面用 `PUT` 送出，再讀回來確認。CI 還沒跑完這次執行就結束的話，在狀態那一行寫出分數還是 4/5，以及要更新哪一份 review。
 
 ### 證據連結
 
