@@ -7,8 +7,11 @@ name: Linked issue
 # An issue counts only when both hold:
 # - GitHub lists it in the PR's closingIssuesReferences. GitHub parses the Markdown itself, so a
 #   keyword inside code or a quote does not count, and only PRs into the default branch have any.
-# - The description names it after a closing keyword. Issues linked only under Development in the
-#   PR sidebar do not count: unlinking one sends no PR event, so the check could stay green.
+# - The description names it after a closing keyword outside code and quotes. Issues linked only
+#   under Development in the PR sidebar do not count: unlinking one sends no PR event, so the check
+#   could stay green. closingIssuesReferences also lists sidebar links, so the description scan
+#   skips fenced, indented and inline code, HTML comments and quoted lines; otherwise a sidebar link
+#   plus "Closes #N" inside a code block would pass.
 # Editing the description re-runs the check. The linked-issue job is a required status check; keep
 # its name stable.
 #
@@ -64,8 +67,16 @@ jobs:
             const name = '[A-Za-z0-9_.-]+';
             const keyword = String.raw`(?<![\w/#-])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?::[ \t]*|[ \t]+)`;
             const target = String.raw`(?:https?://github\.com/(${name})/(${name})/issues/|(?:(${name})/(${name}))?#)(\d+)(?![\w-])`;
+            // GitHub ignores closing keywords in code and quotes; so does this scan.
+            const prose = (pr.body || '')
+              .replace(/<!--[\s\S]*?-->/g, ' ')
+              .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, ' ')
+              .replace(/`+[^`]*`+/g, ' ')
+              .split('\n')
+              .filter((line) => !/^ {0,3}>/.test(line) && !/^( {4}|\t)/.test(line))
+              .join('\n');
             const named = new Set();
-            for (const m of (pr.body || '').matchAll(new RegExp(keyword + target, 'gi'))) {
+            for (const m of prose.matchAll(new RegExp(keyword + target, 'gi'))) {
               const refOwner = m[1] ?? m[3];
               const refRepo = m[2] ?? m[4];
               if (refOwner && `${refOwner}/${refRepo}`.toLowerCase() !== here) continue;
