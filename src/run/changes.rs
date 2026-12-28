@@ -155,7 +155,7 @@ fn seeds_of_side(
 
 /// The functions and classes of a file with a call graph that cover a changed line. A file that
 /// cannot be parsed counts as a parse error in `stats` and has none.
-fn tree_seeds(
+pub(super) fn tree_seeds(
     path: &RepoPath,
     text: &str,
     regions: &[Span],

@@ -130,9 +130,22 @@ pub fn revert_log_args(old: &str, paths: &[RepoPath]) -> Vec<OsString> {
 /// `git grep` for the fixed string `text` in the tree of `commit`: quiet, without text
 /// conversion or submodules. `-e` keeps a text like `--x` a pattern.
 pub fn grep_args(commit: &str, text: &str) -> Vec<OsString> {
+    grep_with("-q", commit, text)
+}
+
+/// Like [`grep_args`], but lists the matching files as `<commit>:<path>` entries ending in NUL.
+/// Only whole words match (`-w`: `charge` is not in `discharge_ledger`), and a file Git takes
+/// for binary (`-I`) is not searched.
+pub fn grep_files_args(commit: &str, text: &str) -> Vec<OsString> {
+    let mut args = grep_with("-l", commit, text);
+    args.splice(2..2, ["-z", "-w", "-I"].map(OsString::from));
+    args
+}
+
+fn grep_with(mode: &str, commit: &str, text: &str) -> Vec<OsString> {
     [
         "grep",
-        "-q",
+        mode,
         "-F",
         "--no-textconv",
         "--no-recurse-submodules",
@@ -170,9 +183,12 @@ pub fn command(dir: Option<&Path>, args: &[OsString]) -> Command {
 
 /// Runs git and returns stdout. A failure carries the first 400 characters of stderr.
 pub fn run(dir: Option<&Path>, args: &[OsString]) -> Result<Vec<u8>, String> {
-    let output = command(dir, args)
-        .output()
-        .map_err(|err| format!("Git failed: {err}"))?;
+    run_command(command(dir, args))
+}
+
+/// Runs a command made by [`command`] and returns stdout, as [`run`] does.
+pub(super) fn run_command(mut cmd: Command) -> Result<Vec<u8>, String> {
+    let output = cmd.output().map_err(|err| format!("Git failed: {err}"))?;
     if output.status.success() {
         return Ok(output.stdout);
     }
@@ -392,6 +408,28 @@ mod tests {
                 "--no-recurse-submodules",
                 "-e",
                 "--output=x",
+                "--end-of-options",
+                "0123abc",
+                "--",
+            ])
+        );
+    }
+
+    #[test]
+    fn grep_files_lists_nul_separated_names_for_a_fixed_string() {
+        assert_eq!(
+            grep_files_args("0123abc", "--x"),
+            os(&[
+                "grep",
+                "-l",
+                "-z",
+                "-w",
+                "-I",
+                "-F",
+                "--no-textconv",
+                "--no-recurse-submodules",
+                "-e",
+                "--x",
                 "--end-of-options",
                 "0123abc",
                 "--",

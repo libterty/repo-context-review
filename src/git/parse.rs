@@ -62,6 +62,71 @@ pub fn parse_remote_urls(out: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// One `remote.<name>.url` or `remote.<name>.pushurl` value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RemoteUrl {
+    pub name: String,
+    /// True for `pushurl`, false for `url`.
+    pub push: bool,
+    pub url: String,
+}
+
+/// Each `remote.<name>.url` and `remote.<name>.pushurl` in `git config -z --get-regexp`
+/// output. The name keeps its case, because Git lower-cases only the section and the
+/// variable. Any other key is skipped.
+pub fn parse_remote_entries(out: &[u8]) -> Vec<RemoteUrl> {
+    out.split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let newline = entry.iter().position(|byte| *byte == b'\n')?;
+            let key = entry.get(..newline)?;
+            let lower = key.to_ascii_lowercase();
+            let inner = lower.strip_prefix(b"remote.")?;
+            let (suffix, push) = if inner.ends_with(b".pushurl") {
+                (b".pushurl".len(), true)
+            } else if inner.ends_with(b".url") {
+                (b".url".len(), false)
+            } else {
+                return None;
+            };
+            let name = key.get(b"remote.".len()..key.len() - suffix)?;
+            if name.is_empty() {
+                return None;
+            }
+            let value = entry.get(newline + 1..)?;
+            Some(RemoteUrl {
+                name: String::from_utf8_lossy(name).into_owned(),
+                push,
+                url: String::from_utf8_lossy(value).into_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The `git config --get-regexp` pattern for every `remote.<name>.fetch`.
+pub const REMOTE_FETCH_KEYS: &str = r"^remote\..+\.fetch$";
+
+/// `(remote name, refspec)` for each `remote.<name>.fetch` in `git config -z --get-regexp`
+/// output. The name keeps its case.
+pub fn parse_fetch_refspecs(out: &[u8]) -> Vec<(String, String)> {
+    out.split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let newline = entry.iter().position(|byte| *byte == b'\n')?;
+            let key = entry.get(..newline)?;
+            let lower = key.to_ascii_lowercase();
+            let inner = lower.strip_prefix(b"remote.")?;
+            inner.strip_suffix(b".fetch")?;
+            let name = key.get(b"remote.".len()..key.len() - b".fetch".len())?;
+            if name.is_empty() {
+                return None;
+            }
+            Some((
+                String::from_utf8_lossy(name).into_owned(),
+                String::from_utf8_lossy(entry.get(newline + 1..)?).into_owned(),
+            ))
+        })
+        .collect()
+}
+
 /// One changed line range `(first, last)`, 1-based and inclusive.
 pub type Span = (u64, u64);
 
@@ -277,6 +342,48 @@ remote..url\nhttps://example.com/x/empty\0";
         );
         assert!(parse_remote_urls(b"").is_empty());
         assert_eq!(REMOTE_URL_KEYS, r"^remote\..+\.(url|pushurl)$");
+    }
+
+    #[test]
+    fn remote_entries_keep_the_remote_name_and_its_case() {
+        let out = b"remote.Origin.url\ngit@example.com:o/r.git\0\
+remote.up.pushurl\nhttps://example.com/o/s\0\
+remote.my.mirror.URL\nhttps://example.com/o/t\0\
+remote.origin.fetchurl\nhttps://example.com/x/fetch\0\
+remote..url\nhttps://example.com/x/empty\0";
+        let entry = |name: &str, push: bool, url: &str| RemoteUrl {
+            name: name.to_owned(),
+            push,
+            url: url.to_owned(),
+        };
+        assert_eq!(
+            parse_remote_entries(out),
+            [
+                entry("Origin", false, "git@example.com:o/r.git"),
+                entry("up", true, "https://example.com/o/s"),
+                entry("my.mirror", false, "https://example.com/o/t"),
+            ]
+        );
+        assert!(parse_remote_entries(b"").is_empty());
+    }
+
+    #[test]
+    fn fetch_refspecs_keep_the_remote_name_and_its_case() {
+        let out = b"remote.Origin.fetch\n+refs/heads/*:refs/remotes/Origin/*\0\
+remote.my.mirror.fetch\n^refs/heads/x\0\
+remote.x.url\nhttps://example.com/o/r\0\
+remote..fetch\nrefs/heads/*:refs/x/*\0";
+        assert_eq!(
+            parse_fetch_refspecs(out),
+            [
+                (
+                    "Origin".to_owned(),
+                    "+refs/heads/*:refs/remotes/Origin/*".to_owned()
+                ),
+                ("my.mirror".to_owned(), "^refs/heads/x".to_owned()),
+            ]
+        );
+        assert!(parse_fetch_refspecs(b"").is_empty());
     }
 
     #[test]
