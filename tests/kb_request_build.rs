@@ -44,6 +44,9 @@ fn pushed() -> Pushed {
     fx.commit("Add the service");
     fx.git(&["remote", "add", "origin", &remote]);
     fx.git(&["push", "-q", "origin", "main"]);
+    // The knowledge base revision comes from the remote's default branch, which Git records
+    // in this symbolic ref (a clone sets it; `git remote add` does not).
+    fx.git(&["remote", "set-head", "origin", "main"]);
     let main = fx.rev("main");
     fx.git(&["switch", "-qc", "topic"]);
     fx.write(
@@ -241,7 +244,7 @@ fn a_review_sends_the_merge_base_and_nothing_that_only_the_head_has() {
 }
 
 #[test]
-fn a_head_that_was_never_pushed_has_no_request_and_a_gap() {
+fn a_head_that_was_never_pushed_asks_about_its_merge_base_with_the_default_branch() {
     let p = pushed();
     configure(&p);
     for args in [
@@ -255,10 +258,52 @@ fn a_head_that_was_never_pushed_has_no_request_and_a_gap() {
             p.fx.git(&["add", "service.py"]);
         }
         let value = request(&p, args);
-        assert_eq!(value["enabled"], true, "{args:?}");
-        assert_eq!(value["requests"], json!([]), "{args:?}");
-        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
+        assert!(gap_codes(&value).is_empty(), "{args:?}: {value}");
+        assert_eq!(
+            body(&value, "internal")["revision"],
+            json!(p.main),
+            "{args:?}"
+        );
+        let text = value.to_string();
+        assert!(!text.contains(&p.head), "{args:?}");
+        assert!(!text.contains("head_only_helper"), "{args:?}");
+    }
+}
+
+#[test]
+fn a_feature_branch_pushed_upstream_still_sends_the_merge_base_not_the_head() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&["push", "-q", "origin", "topic"]);
+    // refs/remotes/origin/topic now has the head, but only the default branch counts.
+    for args in [
+        &["map", "--kb-request"][..],
+        &["trace", "old_func", "--kb-request"],
+    ] {
+        let value = request(&p, args);
+        assert!(gap_codes(&value).is_empty(), "{args:?}: {value}");
+        assert_eq!(
+            body(&value, "internal")["revision"],
+            json!(p.main),
+            "{args:?}"
+        );
         assert!(!value.to_string().contains(&p.head), "{args:?}");
+    }
+}
+
+#[test]
+fn a_missing_remote_head_symref_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&["remote", "set-head", "origin", "-d"]);
+    for args in [
+        &["map", "--kb-request"][..],
+        &["trace", "old_func", "--kb-request"],
+        &["review", "--base", "origin/main", "--kb-request"],
+    ] {
+        let value = request(&p, args);
+        assert_eq!(value["requests"], json!([]), "{args:?}: {value}");
+        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
     }
 }
 
@@ -512,17 +557,20 @@ fn a_remote_named_below_another_remote_does_not_make_its_branches_count_as_synch
     let p = pushed();
     configure(&p);
     // `origin/fork` keeps its refs under refs/remotes/origin/fork/, inside what a prefix
-    // match for `origin` covers.
+    // match for `origin` covers. Only the default branch counts, so the head is not sent.
     let fork = bare_repo(&p, "fork.git");
     p.fx.git(&["remote", "add", "origin/fork", &fork]);
     p.fx.git(&["push", "-q", "origin/fork", "topic"]);
     for args in [
-        &["trace", "head_only_helper", "--kb-request"][..],
+        &["trace", "old_func", "--kb-request"][..],
         &["map", "--kb-request"],
     ] {
         let value = request(&p, args);
-        assert_eq!(value["requests"], json!([]), "{args:?}: {value}");
-        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
+        assert_eq!(
+            body(&value, "internal")["revision"],
+            json!(p.main),
+            "{args:?}"
+        );
         assert!(!value.to_string().contains(&p.head), "{args:?}");
     }
 }
@@ -545,7 +593,7 @@ fn another_remote_that_tracks_into_the_same_refs_is_not_synchronized() {
 }
 
 #[test]
-fn a_remote_with_a_custom_fetch_destination_still_synchronizes() {
+fn a_remote_that_does_not_fetch_into_its_default_branch_ref_is_not_synchronized() {
     let p = pushed();
     configure(&p);
     p.fx.git(&[
@@ -559,7 +607,7 @@ fn a_remote_with_a_custom_fetch_destination_still_synchronizes() {
         &p,
         &["trace", "old_func", "--head", &p.main, "--kb-request"],
     );
-    assert!(gap_codes(&value).is_empty(), "{value}");
+    assert_eq!(gap_codes(&value), ["kb_not_synced"], "{value}");
 }
 
 #[test]
@@ -672,6 +720,168 @@ fn a_review_with_more_changed_files_than_one_request_holds_reports_the_cut() {
     let value = request(&p, &["review", "--base", "origin/main", "--kb-request"]);
     assert_eq!(gap_codes(&value), ["kb_objects_truncated"], "{value}");
     assert_eq!(objects(body(&value, "internal")).len(), 50);
+}
+
+// ---- review round 3: only the default branch counts ----
+
+fn not_synced(p: &Pushed) {
+    for args in [
+        &["map", "--kb-request"][..],
+        &["trace", "old_func", "--kb-request"],
+        &["review", "--base", "origin/main", "--kb-request"],
+    ] {
+        let value = request(p, args);
+        assert_eq!(value["requests"], json!([]), "{args:?}: {value}");
+        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
+        assert!(!value.to_string().contains(&p.head), "{args:?}");
+    }
+}
+
+#[test]
+fn another_remote_with_a_wildcard_in_the_middle_of_its_destination_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    p.fx.git(&["remote", "add", "other", &fork]);
+    p.fx.git(&[
+        "config",
+        "remote.other.fetch",
+        "+refs/heads/*:refs/remotes/*/main",
+    ]);
+    not_synced(&p);
+}
+
+#[test]
+fn another_remote_whose_destination_cannot_reach_the_default_ref_does_not_block() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    p.fx.git(&["remote", "add", "other", &fork]);
+    p.fx.git(&[
+        "config",
+        "remote.other.fetch",
+        "+refs/heads/*:refs/remotes/origin/fork-*",
+    ]);
+    p.fx.git(&["config", "--add", "remote.other.fetch", "^refs/heads/skip"]);
+    let value = request(&p, &["map", "--kb-request"]);
+    assert!(gap_codes(&value).is_empty(), "{value}");
+}
+
+#[test]
+fn a_remote_whose_name_differs_only_in_case_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    // On a case-insensitive file system `refs/remotes/Origin/main` is the same file as
+    // `refs/remotes/origin/main`.
+    p.fx.git(&["remote", "add", "Origin", &fork]);
+    p.fx.git(&[
+        "config",
+        "remote.Origin.fetch",
+        "+refs/heads/*:refs/remotes/Origin/*",
+    ]);
+    not_synced(&p);
+}
+
+#[test]
+fn a_legacy_remote_file_without_a_configured_url_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    let dir = p.fx.repo.join(".git").join("remotes");
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("legacy"),
+        "URL: https://example.invalid/x\nPull: refs/heads/*:refs/remotes/origin/*\n",
+    )
+    .expect("write");
+    not_synced(&p);
+}
+
+#[test]
+fn a_remote_with_only_a_fetch_refspec_and_no_url_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&[
+        "config",
+        "remote.ghost.fetch",
+        "+refs/heads/*:refs/remotes/ghost/*",
+    ]);
+    not_synced(&p);
+}
+
+#[test]
+fn a_replace_ref_does_not_make_an_unrelated_commit_synchronized() {
+    let p = pushed();
+    configure(&p);
+    // A commit with its own history, and a replacement that grafts it under origin/main.
+    p.fx.git(&["switch", "-q", "--orphan", "alien"]);
+    p.fx.write("alien.py", "def alien_func():\n    return 1\n");
+    p.fx.commit("Unrelated history");
+    let alien = p.fx.rev("HEAD");
+    p.fx.git(&["replace", "--graft", &p.main, &alien]);
+    for args in [
+        &["map", "--kb-request"][..],
+        &["trace", "alien_func", "--kb-request"],
+    ] {
+        let value = request(&p, args);
+        assert_eq!(value["requests"], json!([]), "{args:?}: {value}");
+        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
+        assert!(!value.to_string().contains(&alien), "{args:?}");
+    }
+}
+
+#[test]
+fn a_review_base_that_is_not_in_the_default_branch_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&["switch", "-q", "main"]);
+    p.fx.git(&["switch", "-qc", "base-branch"]);
+    p.fx.write("service.py", "def old_func(x):\n    return 0\n");
+    p.fx.commit("Base branch work");
+    p.fx.git(&["push", "-q", "origin", "base-branch"]);
+    p.fx.git(&["switch", "-qc", "feature"]);
+    p.fx.write("service.py", "def old_func(x):\n    return 9\n");
+    p.fx.commit("Feature");
+    let value = request(&p, &["review", "--base", "base-branch", "--kb-request"]);
+    assert_eq!(value["requests"], json!([]), "{value}");
+    assert_eq!(gap_codes(&value), ["kb_not_synced"], "{value}");
+}
+
+#[test]
+fn a_term_with_a_control_character_is_not_sent() {
+    let p = pushed();
+    configure(&p);
+    // `git grep -F` reads a newline as two patterns: `stable` is at the revision, the second
+    // line is not, and the whole term must not be sent or searched.
+    for bad in [
+        "stable\nsecret_name",
+        "stable\rx",
+        "stable\tx",
+        "stable\u{7f}",
+    ] {
+        let value = request(
+            &p,
+            &[
+                "trace",
+                "old_func",
+                "--term",
+                bad,
+                "--term",
+                "stable",
+                "--kb-request",
+            ],
+        );
+        assert!(gap_codes(&value).is_empty(), "{bad:?}: {value}");
+        assert_eq!(
+            objects(body(&value, "internal")),
+            [
+                ("symbol".to_owned(), "old_func".to_owned()),
+                ("symbol".to_owned(), "stable".to_owned())
+            ],
+            "{bad:?}"
+        );
+        assert!(!value.to_string().contains("secret_name"), "{bad:?}");
+    }
 }
 
 // ---- the contract ----

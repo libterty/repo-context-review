@@ -212,7 +212,7 @@ The user's file has these keys, and no others:
 
 - `endpoint`: the base URL of the service
 - `token_file`: the absolute path of the file that holds the token. Only its mode and place are checked
-- `repos`: an object from a remote URL exactly as `git config` has it, to `{org, provider_instance, repository}`
+- `repos`: an object from a remote URL, as Git's `insteadOf` rewriting leaves it (the output of `git remote get-url`), to `{org, provider_instance, repository}`
 - `recipients_model`: the `{provider, region}` of the model that receives the result. It is the only recipient sent
 - `audiences`: `{internal, outward}`. `internal` is the audience of the agent's own queries, usually `self`. `outward`, optional, is the audience of the query for text that goes into a pull request
 - `deadline_ms`: optional, 1 to 60000, default 5000
@@ -220,16 +220,24 @@ The user's file has these keys, and no others:
 
 **Output when the client is on.** `enabled` (true), `endpoint`, `token_file` (the path), `deadline_ms`, `requests` and `gaps`. Each item of `requests` is `{use, body}`: `use` is `internal`, and for `review` also `outward` when the config has an outward audience; `body` is a `query-request/v1` document. When the client is off, the output is `{"enabled": false}`, with `reason` and `detail` added when a config exists but is not used.
 
-**What a request holds.** Everything comes from the config and from Git, never from the agent's words: the repository (the config entry for a remote of this checkout), the revision, the audience, the recipient and the limits. `objects` are changed file paths and names that exist at that revision, at most 50. A name is sent only when a file that the review would read (not `.env*` or keys, not binary, not over 512 KiB) has it at that revision as a whole word: `charge` is not found in `discharge_ledger`. Never sent: the head commit's SHA of a `review`, a name that only the head has, and paths the review skips.
+**What a request holds.** Everything comes from the config and from Git, never from the agent's words: the repository (the config entry for a remote of this checkout), the revision, the audience, the recipient and the limits. `objects` are changed file paths and names that exist at that revision, at most 50. A name is sent only when a file that the review would read (not `.env*` or keys, not binary, not over 512 KiB) has it at that revision as a whole word: `charge` is not found in `discharge_ledger`. Never sent: the head commit's SHA, a name that only the head has, and paths the review skips.
 
-- `map`: `revision` is the head (`--head`, else `HEAD`). `objects`: each `--term` that a file the review does not skip has at that revision, as `symbol`; none without `--term`. The request has a fixed text about modules and ownership
-- `trace`: `revision` is the head (`--head`, else `HEAD`). `objects`: the name and each `--term` that `git grep` finds as a whole word in a file the review would read at that revision, as `symbol`
-- `review --base`: `revision` is the merge base. `objects`: changed files that exist at the merge base as `file`; the declarations on their changed lines there, and each `--term` found there, as `symbol`
-- `review --staged`, `--worktree`: `revision` is `HEAD`. `objects`: same as above, for the changes against `HEAD`
+- `map`: `objects`: each `--term` that a file the review does not skip has at the revision, as `symbol`; none without `--term`. The request has a fixed text about modules and ownership
+- `trace`: `objects`: the name and each `--term` that `git grep` finds as a whole word in a file the review would read at the revision, as `symbol`
+- `review --base`: `objects`: changed files that exist at the merge base as `file`; the declarations on their changed lines there, and each `--term` found there, as `symbol`
+- `review --staged`, `--worktree`: `objects`: same as above, for the changes against the revision
 
-A revision is sent only when it is contained in a remote-tracking ref of a remote that the config maps, as of the last fetch or push; this is checked from local refs only. A remote counts only when its fetch URL is in `repos` and every push URL it has is the same repository: a push to a fork updates the remote's tracking refs, so a remote that pushes elsewhere proves nothing. A remote with only a mapped `pushurl` is not mapped. The URLs compared are the ones Git uses (`git remote get-url`), with `insteadOf` and `pushInsteadOf` applied. The tracking refs of a remote are the destinations of its fetch refspecs. A remote counts for nothing when another remote is named below it (`origin/fork` below `origin`) or fetches into overlapping refs, because a ref there may come from the other remote. The tracking refs can still be stale or forced by a hostile local configuration, and a push or fetch that Git does outside these settings (for example `git push <url>`) is not seen; the binary cannot ask the service. Otherwise `requests` is empty and `gaps` says why. Each gap is `{code, message}`:
+**The revision.** For every command it is the merge base of the inspected revision (the head, `--head`, else `HEAD`) with the default branch of the mapped remote: the commit that `refs/remotes/<name>/<default>` had at the last fetch or push, where `<default>` is the target of the symbolic ref `refs/remotes/<name>/HEAD`. A head that is already in that branch is its own merge base. Nothing else is sent, not even a head that another remote-tracking branch has: a local ref cannot show what a server holds, so only the default branch counts. `review --base` uses the merge base it already computes, and that commit must be in the default branch. If `refs/remotes/<name>/HEAD` is missing, run `git remote set-head <name> --auto` (a clone sets it; `git remote add` does not). Git runs with replace objects off for this, so `refs/replace/` cannot change history.
 
-- `kb_not_synced`: the revision is not in a mapped remote's tracking refs. Push or fetch, then ask again
+Only the mapped remote counts: its fetch URL is in `repos` and every push URL it has is the same repository. A remote with only a mapped `pushurl` is not mapped. The URLs compared are the ones Git uses (`git remote get-url`), with `insteadOf` and `pushInsteadOf` applied. The revision is not synchronized when:
+
+- another remote has a fetch refspec whose destination could write the default-branch ref: each destination is matched against the ref with `*` standing for any text, ASCII case-insensitively (`Origin` and `origin` are one ref on a case-insensitive file system), and a destination that cannot be read counts as a match;
+- `git remote` lists a remote that has no `remote.<name>.url` in the Git config (for example only a `fetch` or a `pushurl`), or `.git/remotes` or `.git/branches` holds any file, because those legacy definitions can fetch from anywhere and `git remote` does not list them;
+- there is no `refs/remotes/<name>/HEAD`, or the ref it names does not exist.
+
+The default-branch ref can still be stale or forced by a hostile local configuration, and a push or fetch that Git does outside these settings (for example `git push <url>`) is not seen; the binary cannot ask the service. A `--term` that has a control character (a newline, a tab, NUL) is skipped. Otherwise `requests` is empty and `gaps` says why. Each gap is `{code, message}`:
+
+- `kb_not_synced`: there is no trusted default-branch ref for the revision, or the revision is not in it. Fetch, run `git remote set-head <name> --auto`, or push to the default branch, then ask again
 - `kb_repo_not_mapped`: no remote of the checkout is in `repos`
 - `kb_repo_ambiguous`: the mapped remotes stand for different repositories
 - `kb_nothing_to_query`: no file or name exists at that revision

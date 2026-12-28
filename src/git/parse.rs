@@ -105,29 +105,9 @@ pub fn parse_remote_entries(out: &[u8]) -> Vec<RemoteUrl> {
 /// The `git config --get-regexp` pattern for every `remote.<name>.fetch`.
 pub const REMOTE_FETCH_KEYS: &str = r"^remote\..+\.fetch$";
 
-/// The remote-tracking refs a fetch refspec writes to, as a ref prefix (`refs/remotes/o/` for
-/// `+refs/heads/*:refs/remotes/o/*`) or an exact ref. `None` for a refspec that writes
-/// elsewhere than `refs/remotes/`, has no destination, is a negative refspec, or uses a
-/// pattern anywhere but at the very end.
-pub fn tracking_destination(refspec: &str) -> Option<String> {
-    let (_, dst) = refspec.trim_start_matches('+').split_once(':')?;
-    let (stem, wildcard) = match dst.strip_suffix('*') {
-        Some(stem) if stem.ends_with('/') => (stem, true),
-        Some(_) => return None,
-        None => (dst, false),
-    };
-    let ok = stem.starts_with("refs/remotes/")
-        && stem.len() > "refs/remotes/".len()
-        && !stem.contains(['*', '?', '[', '\\']);
-    if !ok || (!wildcard && stem.ends_with('/')) {
-        return None;
-    }
-    Some(stem.to_owned())
-}
-
-/// `(remote name, destination)` for each fetch refspec in `git config -z --get-regexp` output
-/// whose destination [`tracking_destination`] accepts. The name keeps its case.
-pub fn parse_fetch_destinations(out: &[u8]) -> Vec<(String, String)> {
+/// `(remote name, refspec)` for each `remote.<name>.fetch` in `git config -z --get-regexp`
+/// output. The name keeps its case.
+pub fn parse_fetch_refspecs(out: &[u8]) -> Vec<(String, String)> {
     out.split(|byte| *byte == 0)
         .filter_map(|entry| {
             let newline = entry.iter().position(|byte| *byte == b'\n')?;
@@ -139,10 +119,9 @@ pub fn parse_fetch_destinations(out: &[u8]) -> Vec<(String, String)> {
             if name.is_empty() {
                 return None;
             }
-            let value = String::from_utf8_lossy(entry.get(newline + 1..)?).into_owned();
             Some((
                 String::from_utf8_lossy(name).into_owned(),
-                tracking_destination(&value)?,
+                String::from_utf8_lossy(entry.get(newline + 1..)?).into_owned(),
             ))
         })
         .collect()
@@ -389,39 +368,22 @@ remote..url\nhttps://example.com/x/empty\0";
     }
 
     #[test]
-    fn a_fetch_refspec_gives_the_tracking_refs_it_writes() {
-        let dest = tracking_destination;
-        assert_eq!(
-            dest("+refs/heads/*:refs/remotes/origin/*").as_deref(),
-            Some("refs/remotes/origin/")
-        );
-        assert_eq!(
-            dest("refs/heads/main:refs/remotes/o/main").as_deref(),
-            Some("refs/remotes/o/main")
-        );
-        for refused in [
-            "refs/heads/*:refs/heads/*",
-            "refs/heads/*:refs/remotes/*",
-            "refs/heads/*:refs/remotes/o*",
-            "refs/heads/*:refs/remotes/*/x/*",
-            "refs/heads/main:refs/remotes/o/",
-            "refs/heads/main",
-            "^refs/heads/x",
-            "refs/heads/*:refs/remotes/o/[a]*",
-        ] {
-            assert_eq!(dest(refused), None, "{refused}");
-        }
+    fn fetch_refspecs_keep_the_remote_name_and_its_case() {
         let out = b"remote.Origin.fetch\n+refs/heads/*:refs/remotes/Origin/*\0\
-remote.my.mirror.fetch\n+refs/heads/*:refs/remotes/my.mirror/*\0\
-remote.x.fetch\n+refs/heads/*:refs/heads/*\0\
-remote.x.url\nhttps://example.com/o/r\0";
+remote.my.mirror.fetch\n^refs/heads/x\0\
+remote.x.url\nhttps://example.com/o/r\0\
+remote..fetch\nrefs/heads/*:refs/x/*\0";
         assert_eq!(
-            parse_fetch_destinations(out),
+            parse_fetch_refspecs(out),
             [
-                ("Origin".to_owned(), "refs/remotes/Origin/".to_owned()),
-                ("my.mirror".to_owned(), "refs/remotes/my.mirror/".to_owned()),
+                (
+                    "Origin".to_owned(),
+                    "+refs/heads/*:refs/remotes/Origin/*".to_owned()
+                ),
+                ("my.mirror".to_owned(), "^refs/heads/x".to_owned()),
             ]
         );
+        assert!(parse_fetch_refspecs(b"").is_empty());
     }
 
     #[test]

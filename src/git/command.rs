@@ -183,9 +183,12 @@ pub fn command(dir: Option<&Path>, args: &[OsString]) -> Command {
 
 /// Runs git and returns stdout. A failure carries the first 400 characters of stderr.
 pub fn run(dir: Option<&Path>, args: &[OsString]) -> Result<Vec<u8>, String> {
-    let output = command(dir, args)
-        .output()
-        .map_err(|err| format!("Git failed: {err}"))?;
+    run_command(command(dir, args))
+}
+
+/// Runs a command made by [`command`] and returns stdout, as [`run`] does.
+pub(super) fn run_command(mut cmd: Command) -> Result<Vec<u8>, String> {
+    let output = cmd.output().map_err(|err| format!("Git failed: {err}"))?;
     if output.status.success() {
         return Ok(output.stdout);
     }

@@ -15,6 +15,7 @@ mod parse;
 use std::ffi::{OsStr, OsString};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::paths::{RepoPath, os_from_bytes};
 
@@ -22,26 +23,48 @@ pub use command::{
     ENV, PREFIX, REVERT_SCAN, changed_args, command, edits_args, full_args, grep_args,
     grep_files_args, literal_pathspec, log_args, rev_args, revert_log_args, run,
 };
-use command::{git_error, guard_command, os_args, output_of, spawn_piped};
+use command::{git_error, guard_command, os_args, output_of, run_command, spawn_piped};
 pub use objects::{Object, ObjectStream};
 pub use parse::{
     Edits, REMOTE_FETCH_KEYS, REMOTE_URL_KEYS, RemoteUrl, Revert, Span, UNMERGED,
-    parse_fetch_destinations, parse_hunks, parse_inventory, parse_remote_entries,
-    parse_remote_urls, parse_reverts, split_nul,
+    parse_fetch_refspecs, parse_hunks, parse_inventory, parse_remote_entries, parse_remote_urls,
+    parse_reverts, split_nul,
 };
 
 /// Calls git inside one repository root, or in the current directory for the first lookup.
 pub struct Git {
     dir: Option<PathBuf>,
+    /// Look at real objects only: `refs/replace/` cannot add or hide history. Set for the
+    /// knowledge base path, where a replacement could make a local commit look published.
+    plain: bool,
 }
 
 impl Git {
     pub fn at(root: PathBuf) -> Git {
-        Git { dir: Some(root) }
+        Git {
+            dir: Some(root),
+            plain: false,
+        }
+    }
+
+    /// The same repository, with replace objects ignored by every call.
+    pub fn without_replace_objects(&self) -> Git {
+        Git {
+            dir: self.dir.clone(),
+            plain: true,
+        }
+    }
+
+    fn cmd(&self, args: &[OsString]) -> Command {
+        let mut cmd = command(self.dir.as_deref(), args);
+        if self.plain {
+            cmd.env("GIT_NO_REPLACE_OBJECTS", "1");
+        }
+        cmd
     }
 
     fn run(&self, args: &[OsString]) -> Result<Vec<u8>, String> {
-        run(self.dir.as_deref(), args)
+        run_command(self.cmd(args))
     }
 
     /// The repository root, or `.` when this value was made without one.
@@ -51,10 +74,7 @@ impl Git {
 
     /// Starts `git cat-file --batch`, which answers one object id per request.
     pub fn object_stream(&self) -> Result<ObjectStream, String> {
-        let mut child = spawn_piped(command(
-            self.dir.as_deref(),
-            &os_args(&["cat-file", "--batch"]),
-        ))?;
+        let mut child = spawn_piped(self.cmd(&os_args(&["cat-file", "--batch"])))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err("Git failed: no pipe to cat-file".to_owned());
         };
@@ -148,7 +168,7 @@ impl Git {
     /// `insteadOf` rewriting). No remote is an empty list.
     pub fn remote_urls(&self) -> Result<Vec<String>, String> {
         let args = os_args(&["config", "-z", "--get-regexp", REMOTE_URL_KEYS]);
-        let output = output_of(command(self.dir.as_deref(), &args))?;
+        let output = output_of(self.cmd(&args))?;
         match output.status.code() {
             Some(0) => Ok(parse_remote_urls(&output.stdout)),
             // `--get-regexp` exits 1 when no key matches.
@@ -161,7 +181,7 @@ impl Git {
     /// a fetch or a push URL.
     pub fn remote_entries(&self) -> Result<Vec<RemoteUrl>, String> {
         let args = os_args(&["config", "-z", "--get-regexp", REMOTE_URL_KEYS]);
-        let output = output_of(command(self.dir.as_deref(), &args))?;
+        let output = output_of(self.cmd(&args))?;
         match output.status.code() {
             Some(0) => Ok(parse_remote_entries(&output.stdout)),
             Some(1) if output.stdout.is_empty() => Ok(Vec::new()),
@@ -184,62 +204,104 @@ impl Git {
             .collect())
     }
 
-    /// Whether `commit` is an ancestor of, or the same as, a remote-tracking ref that one of
-    /// the `remotes` fetches into, as of the last fetch or push. Reads local refs only.
-    ///
-    /// The refs of a remote are the destinations of its fetch refspecs, not a name prefix. A
-    /// remote counts as none when another remote is named below it (`origin/fork` below
-    /// `origin`) or fetches into overlapping refs, because then a ref in that range may
-    /// come from the other remote.
-    pub fn in_remote_tracking(&self, commit: &str, remotes: &[&str]) -> Result<bool, String> {
-        let names = String::from_utf8_lossy(&self.run(&os_args(&["remote"]))?).into_owned();
-        let output = output_of(command(
-            self.dir.as_deref(),
-            &os_args(&["config", "-z", "--get-regexp", REMOTE_FETCH_KEYS]),
-        ))?;
-        let fetched = match output.status.code() {
-            Some(0) => parse_fetch_destinations(&output.stdout),
-            Some(1) if output.stdout.is_empty() => Vec::new(),
-            _ => return Err(git_error(&String::from_utf8_lossy(&output.stderr))),
-        };
-        for remote in remotes {
-            let below = format!("{remote}/");
-            if names.lines().any(|other| other.starts_with(&below)) {
+    /// The names `git remote` lists: every remote with a `remote.<name>` key in the config.
+    pub fn remote_names(&self) -> Result<Vec<String>, String> {
+        Ok(String::from_utf8_lossy(&self.run(&os_args(&["remote"]))?)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Whether `.git/remotes` or `.git/branches` holds a file. Git still reads those legacy
+    /// remote definitions, and `git remote` does not list them.
+    pub fn has_legacy_remote_files(&self) -> Result<bool, String> {
+        for name in ["remotes", "branches"] {
+            let out = self.run(&os_args(&["rev-parse", "--git-path", name]))?;
+            let relative = PathBuf::from(os_from_bytes(out.strip_suffix(b"\n").unwrap_or(&out)));
+            let Ok(mut entries) = std::fs::read_dir(self.dir().join(relative)) else {
                 continue;
-            }
-            let own: Vec<&str> = fetched
-                .iter()
-                .filter(|(name, _)| name == remote)
-                .map(|(_, dest)| dest.as_str())
-                .collect();
-            let shared = fetched.iter().any(|(name, other)| {
-                name != remote
-                    && own
-                        .iter()
-                        .any(|mine| mine.starts_with(other.as_str()) || other.starts_with(mine))
-            });
-            if shared {
-                continue;
-            }
-            for dest in own {
-                let out = self.run(&os_args(&[
-                    "for-each-ref",
-                    "--count=1",
-                    "--format=%(refname)",
-                    &format!("--contains={commit}"),
-                    dest,
-                ]))?;
-                if !out.trim_ascii().is_empty() {
-                    return Ok(true);
-                }
+            };
+            if entries.next().is_some() {
+                return Ok(true);
             }
         }
         Ok(false)
     }
 
+    /// `(remote name, refspec)` for every `remote.<name>.fetch` value.
+    pub fn fetch_refspecs(&self) -> Result<Vec<(String, String)>, String> {
+        let args = os_args(&["config", "-z", "--get-regexp", REMOTE_FETCH_KEYS]);
+        let output = output_of(self.cmd(&args))?;
+        match output.status.code() {
+            Some(0) => Ok(parse_fetch_refspecs(&output.stdout)),
+            Some(1) if output.stdout.is_empty() => Ok(Vec::new()),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// The ref `refs/remotes/<remote>/HEAD` points to, or `None` when it is missing or not a
+    /// symbolic ref.
+    pub fn remote_head_target(&self, remote: &str) -> Result<Option<String>, String> {
+        let args = os_args(&[
+            "symbolic-ref",
+            "--quiet",
+            &format!("refs/remotes/{remote}/HEAD"),
+        ]);
+        let output = output_of(self.cmd(&args))?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// The commit a ref name points to, or `None` when there is no such ref.
+    pub fn resolve_commit(&self, name: &str) -> Result<Option<String>, String> {
+        let args = os_args(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &format!("{name}^{{commit}}"),
+        ]);
+        let output = output_of(self.cmd(&args))?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// The merge base of two commits, or `None` when their histories are unrelated.
+    pub fn merge_base(&self, a: &str, b: &str) -> Result<Option<String>, String> {
+        let output = output_of(self.cmd(&os_args(&["merge-base", a, b])))?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// Whether `ancestor` is `descendant` or reachable from it.
+    pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, String> {
+        let args = os_args(&["merge-base", "--is-ancestor", ancestor, descendant]);
+        let output = output_of(self.cmd(&args))?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
     /// Whether a file in the tree of `commit` contains the fixed string `text`.
     pub fn grep_finds(&self, commit: &str, text: &str) -> Result<bool, String> {
-        let output = output_of(command(self.dir.as_deref(), &grep_args(commit, text)))?;
+        let output = output_of(self.cmd(&grep_args(commit, text)))?;
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
@@ -249,7 +311,7 @@ impl Git {
 
     /// The files in the tree of `commit` that contain the fixed string `text`.
     pub fn grep_files(&self, commit: &str, text: &str) -> Result<Vec<RepoPath>, String> {
-        let output = output_of(command(self.dir.as_deref(), &grep_files_args(commit, text)))?;
+        let output = output_of(self.cmd(&grep_files_args(commit, text)))?;
         match output.status.code() {
             // Each entry is `<commit>:<path>`; an entry without that prefix is dropped.
             Some(0) => Ok(split_nul(&output.stdout)

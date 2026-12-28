@@ -1,8 +1,10 @@
 //! `--kb-request`: prints the knowledge base request for this inspection instead of the report.
-//! Reads the trusted config and Git, never the network. The revision sent is a commit the
-//! knowledge base can know: the merge base of a review, or the head of `map` and `trace`, and
-//! only when a remote-tracking ref of a mapped remote already contains it. The head of a
-//! review, and any name that exists only there, never leave this process.
+//! Reads the trusted config and Git, never the network. The revision sent is the merge base of
+//! the inspected revision with the default branch of the mapped remote: the commit
+//! `refs/remotes/<name>/HEAD` points to, as of the last fetch. Local refs cannot prove what a
+//! server has, so nothing else counts: not the head, not another branch of the remote. The
+//! head, and any name that exists only there, never leave this process. Git runs with replace
+//! objects off, so a replacement cannot change what is an ancestor of what.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -10,7 +12,7 @@ use std::ffi::OsStr;
 use serde_json::json;
 
 use crate::blobs::{self, Source};
-use crate::cli::{Inspect, Mode};
+use crate::cli::{Inspect, Mode, Scope};
 use crate::git::Git;
 use crate::kb::config::{self, Config, Loaded, Locations, RepoRef};
 use crate::kb::request::{
@@ -38,27 +40,20 @@ pub(super) fn request_json(git: &Git, inspect: &Inspect) -> Result<String, Failu
 }
 
 fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>, Failure> {
+    let git = &git.without_replace_objects();
     let remotes = mapped_remotes(git, config)?;
     let repo = match single_repo(&remotes) {
         Ok(repo) => repo,
         Err(gap) => return Ok(Plan::gaps_only(config, vec![gap])),
     };
-    let head = git.rev(inspect.head.as_deref().unwrap_or(OsStr::new("HEAD")))?;
-    let (revision, located) = if inspect.mode == Mode::Review {
-        let mut scratch = Report::new(String::new(), head.clone(), false);
-        let located = locate_changes(git, inspect, &head, &mut scratch)?;
-        (located.old.clone(), Some(located))
-    } else {
-        (head, None)
+    let not_synced = || Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
+    let Some(default) = default_branch(git, &remotes)? else {
+        return not_synced();
     };
-    let names: Vec<&str> = remotes
-        .iter()
-        .filter(|remote| remote.one_repository)
-        .map(|remote| remote.name.as_str())
-        .collect();
-    if !git.in_remote_tracking(&revision, &names)? {
-        return Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
-    }
+    let head = git.rev(inspect.head.as_deref().unwrap_or(OsStr::new("HEAD")))?;
+    let Some((revision, located)) = kb_revision(git, inspect, &default, &head)? else {
+        return not_synced();
+    };
     let objects = match &located {
         Some(located) => review_objects(git, inspect, located)?,
         None => named_objects(git, inspect, &revision)?,
@@ -80,6 +75,37 @@ fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>
             objects,
         },
     ))
+}
+
+/// The revision to ask about, and for a review what changed against it. `None` when the
+/// inspected revision has no commit in common with the default branch `default`.
+fn kb_revision(
+    git: &Git,
+    inspect: &Inspect,
+    default: &str,
+    head: &str,
+) -> Result<Option<(String, Option<Located>)>, Failure> {
+    let review = inspect.mode == Mode::Review;
+    if let (true, Scope::Base(_)) = (review, &inspect.scope) {
+        // The merge base the review already has must itself be in the default branch.
+        let mut scratch = Report::new(String::new(), head.to_owned(), false);
+        let located = locate_changes(git, inspect, head, &mut scratch)?;
+        if !git.is_ancestor(&located.old, default)? {
+            return Ok(None);
+        }
+        return Ok(Some((located.old.clone(), Some(located))));
+    }
+    let Some(revision) = git.merge_base(default, head)? else {
+        return Ok(None);
+    };
+    // A staged or worktree review is read against that commit, not against the head.
+    let located = if review {
+        let mut scratch = Report::new(String::new(), revision.clone(), false);
+        Some(locate_changes(git, inspect, &revision, &mut scratch)?)
+    } else {
+        None
+    };
+    Ok(Some((revision, located)))
 }
 
 /// A remote whose fetch URL the config maps.
@@ -141,12 +167,114 @@ fn single_repo<'c>(remotes: &[Mapped<'c>]) -> Result<&'c RepoRef, Gap> {
     Ok(first)
 }
 
+/// The commit the default branch of a mapped remote had at the last fetch, or `None` when no
+/// such commit can be trusted. Not trusted: a remote with no `remote.<name>.url`, any legacy
+/// `.git/remotes` or `.git/branches` file (it may fetch anywhere), another remote whose fetch
+/// refspec could write the default-branch ref, a missing `refs/remotes/<name>/HEAD` (run
+/// `git remote set-head <name> --auto`) and a ref that does not exist.
+fn default_branch(git: &Git, remotes: &[Mapped<'_>]) -> Result<Option<String>, Failure> {
+    let with_url: HashSet<String> = git
+        .remote_entries()?
+        .into_iter()
+        .filter(|entry| !entry.push)
+        .map(|entry| entry.name)
+        .collect();
+    if git.has_legacy_remote_files()?
+        || git
+            .remote_names()?
+            .iter()
+            .any(|name| !with_url.contains(name))
+    {
+        return Ok(None);
+    }
+    let refspecs = git.fetch_refspecs()?;
+    for remote in remotes.iter().filter(|remote| remote.one_repository) {
+        let Some(target) = git.remote_head_target(&remote.name)? else {
+            continue;
+        };
+        let own = format!("refs/remotes/{}/", remote.name);
+        if target.len() <= own.len() || !target.starts_with(&own) {
+            continue;
+        }
+        if refspecs
+            .iter()
+            .any(|(name, spec)| *name != remote.name && may_write(spec, &target))
+        {
+            continue;
+        }
+        if let Some(commit) = git.resolve_commit(&target)? {
+            return Ok(Some(commit));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether fetching with `refspec` could write `reference`. The destination is matched with
+/// `*` standing for any text, ASCII case-insensitively, because a case-insensitive file system
+/// makes `Origin` and `origin` one ref. A destination this cannot read counts as a match.
+fn may_write(refspec: &str, reference: &str) -> bool {
+    let spec = refspec.trim_start_matches('+');
+    if spec.starts_with('^') {
+        return false;
+    }
+    let Some((_, dest)) = spec.split_once(':') else {
+        return false;
+    };
+    if dest.is_empty() {
+        return false;
+    }
+    if !dest.starts_with("refs/") || dest.contains(['?', '[', '\\']) {
+        return true;
+    }
+    glob_matches(
+        dest.to_ascii_lowercase().as_bytes(),
+        reference.to_ascii_lowercase().as_bytes(),
+    )
+}
+
+/// `*` matches any run of bytes, including `/` and nothing. Linear in the pattern times the
+/// text at worst, so a long pattern in a hostile config cannot stall it.
+fn glob_matches(pattern: &[u8], text: &[u8]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    // Where the last `*` was, and how much text it has taken so far.
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match (pattern.get(p), text.get(t)) {
+            (Some(b'*'), _) => {
+                star = Some((p, t));
+                p += 1;
+            }
+            (Some(want), Some(have)) if want == have => {
+                p += 1;
+                t += 1;
+            }
+            _ => {
+                let Some((at, taken)) = star else {
+                    return false;
+                };
+                star = Some((at, taken + 1));
+                p = at + 1;
+                t = taken + 1;
+            }
+        }
+    }
+    pattern
+        .get(p..)
+        .is_some_and(|rest| rest.iter().all(|b| *b == b'*'))
+}
+
 /// The typed names, each only if a file at `revision` that the review would scan has it.
 fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Object>, Failure> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
     let mut blobs: Option<HashMap<Vec<u8>, String>> = None;
-    for term in inspect.terms.iter().filter(|term| !term.is_empty()) {
+    // A control character is no part of a name, and a newline would make `git grep -F` search
+    // for two patterns and match the second one's files for the whole term.
+    for term in inspect
+        .terms
+        .iter()
+        .filter(|term| !term.is_empty() && !term.chars().any(char::is_control))
+    {
         if found.len() > MAX_OBJECTS {
             break;
         }
@@ -256,4 +384,61 @@ fn review_objects(git: &Git, inspect: &Inspect, located: &Located) -> Result<Vec
     );
     objects.extend(named_objects(git, inspect, &located.old)?);
     Ok(objects)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEFAULT: &str = "refs/remotes/origin/main";
+
+    #[test]
+    fn a_destination_matches_with_a_wildcard_anywhere() {
+        for hit in [
+            "+refs/heads/*:refs/remotes/origin/*",
+            "refs/heads/main:refs/remotes/origin/main",
+            "+refs/heads/*:refs/remotes/*/main",
+            "+refs/heads/*:refs/remotes/*",
+            "+refs/heads/*:refs/*",
+            "+refs/heads/*:refs/remotes/o*n/m*n",
+            "+refs/heads/*:refs/remotes/ORIGIN/*",
+            "+refs/heads/x:refs/remotes/origin/MAIN",
+        ] {
+            assert!(may_write(hit, DEFAULT), "{hit}");
+        }
+    }
+
+    #[test]
+    fn a_destination_elsewhere_or_a_non_writing_refspec_does_not_match() {
+        for miss in [
+            "+refs/heads/*:refs/remotes/other/*",
+            "+refs/heads/*:refs/remotes/origin/fork-*",
+            "+refs/heads/*:refs/heads/*",
+            "refs/heads/main",
+            "refs/heads/main:",
+            "^refs/heads/skip",
+            "+refs/heads/*:refs/remotes/origin/main2",
+        ] {
+            assert!(!may_write(miss, DEFAULT), "{miss}");
+        }
+    }
+
+    #[test]
+    fn many_wildcards_do_not_stall() {
+        let pattern = format!("refs/{}x", "*a".repeat(40));
+        let text = "refs/".to_owned() + &"a".repeat(200);
+        assert!(!may_write(&format!("+a:{pattern}"), &text));
+    }
+
+    #[test]
+    fn a_destination_that_cannot_be_read_counts_as_a_match() {
+        for odd in [
+            "+refs/heads/*:refs/remotes/or[i]gin/*",
+            "+refs/heads/*:refs/remotes/orig?n/*",
+            "+refs/heads/*:refs/remotes/o\\rigin/*",
+            "+refs/heads/main:origin/other",
+        ] {
+            assert!(may_write(odd, DEFAULT), "{odd}");
+        }
+    }
 }
