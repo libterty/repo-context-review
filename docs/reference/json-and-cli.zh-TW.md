@@ -161,7 +161,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--ascii` | 只有 `diagram`。用 ASCII 字元取代框線字元繪圖 |
 | `--kind` | 只有 `check-draft`，而且一定要帶。1.6.0 起。`summary` 或 `review`，指 FILE 是哪一份本文 |
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
-| `--kb-request` | 只有 `map`、`trace`、`review`。印出知識庫請求，取代報告，見 [`--kb-request`](#--kb-request)。搭配其他指令會以 exit 2 結束 |
+| `--kb-request` | 只有 `map`、`trace`、`review`。自 1.9.0 起。印出知識庫請求，取代報告，見 [`--kb-request`](#--kb-request)。搭配其他指令會以 exit 2 結束 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
 `map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
@@ -193,7 +193,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### `--kb-request`
 
-`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
+自 1.9.0 起。`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
 
 **設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
 
@@ -205,6 +205,8 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - 有不認得的 key，或值超出範圍。
 
 管理者的檔案可以寫 `{"disabled": true}` 關閉用戶端（`reason` 為 `admin_disabled`），也可以寫 `{"allowed_endpoints": [...]}`，列出允許的 endpoint 字串（完全相符），不在清單內就維持關閉（`reason` 為 `endpoint_not_allowed`）。使用者的檔案蓋不過這兩項。管理者的檔案若沒通過同樣的信任檢查，用戶端也會關閉。不支援 Windows：那裡的設定檔一律被拒絕。
+
+**關閉方式。** 刪掉使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`，用戶端就回到關閉，輸出 `{"enabled": false}`。管理者要替所有人關閉，在 `/etc/repo-context-review/kb.json` 寫 `{"disabled": true}`，或連同使用者的檔案一起刪掉。binary 不留任何狀態；token 檔要自己刪。
 
 使用者的檔案只有這些 key：
 
@@ -218,20 +220,20 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 **用戶端開啟時的輸出。** `enabled`（true）、`endpoint`、`token_file`（路徑）、`deadline_ms`、`requests` 和 `gaps`。`requests` 的每一項是 `{use, body}`：`use` 是 `internal`，`review` 在設定檔有 outward 時另有 `outward`；`body` 是 `query-request/v1` 文件。用戶端關閉時輸出 `{"enabled": false}`；設定檔存在但沒有採用時，另外加上 `reason` 和 `detail`。
 
-**請求裡有什麼。** 全部來自設定檔和 Git，不來自 Agent 寫的字：repo（這份 checkout 的 remote 在 `repos` 對應的項目）、revision、對象、收件者和上限。`objects` 是變更檔的路徑，以及在那個 revision 上確實存在的名稱，最多 50 個。不會送出：head commit 的 SHA、只有 head 才有的名稱，以及審查會略過的路徑（`.env*`、金鑰）。
+**請求裡有什麼。** 全部來自設定檔和 Git，不來自 Agent 寫的字：repo（這份 checkout 的 remote 在 `repos` 對應的項目）、revision、對象、收件者和上限。`objects` 是變更檔的路徑，以及在那個 revision 上確實存在的名稱，最多 50 個。名稱只有在審查不會略過的檔案（不是 `.env*`、金鑰這類）在那個 revision 上有它時才會送出。不會送出：`review` 的 head commit SHA、只有 head 才有的名稱，以及審查會略過的路徑。
 
-- `map`：`revision` 是 head（`--head`，否則 `HEAD`）。`objects`：無。請求帶一段固定的文字，問模組與負責人
-- `trace`：`revision` 是 head（`--head`，否則 `HEAD`）。`objects`：名稱和每個 `--term`，只有 `git grep` 在那個 revision 找得到的才送，type 為 `symbol`
+- `map`：`revision` 是 head（`--head`，否則 `HEAD`）。`objects`：每個 `--term`，只有審查不會略過的檔案在那個 revision 上有它才送，type 為 `symbol`；沒有 `--term` 就沒有。請求帶一段固定的文字，問模組與負責人
+- `trace`：`revision` 是 head（`--head`，否則 `HEAD`）。`objects`：名稱和每個 `--term`，只有 `git grep` 在那個 revision 上、審查不會略過的檔案裡找得到的才送，type 為 `symbol`
 - `review --base`：`revision` 是 merge base。`objects`：在 merge base 上存在的變更檔（`file`）；變更行在 merge base 上所屬的宣告，以及在那裡找得到的 `--term`（`symbol`）
 - `review --staged`、`--worktree`：`revision` 是 `HEAD`。`objects`：同上，比對對象是 `HEAD`
 
-只有當設定檔列出的某個 remote 的 remote-tracking ref 已經包含這個 revision，才會送出請求（以上次 fetch 或 push 為準，只看本機的 ref）。否則 `requests` 是空的，`gaps` 說明原因。每個 gap 是 `{code, message}`：
+只有當設定檔列出的某個 remote 的 remote-tracking ref 已經包含這個 revision，才會送出請求（以上次 fetch 或 push 為準，只看本機的 ref）。remote 要同時符合兩點才算：fetch 用的 `url` 在 `repos` 裡，而且它的每個 `pushurl` 都是同一個 repo。push 到 fork 也會更新該 remote 的 tracking ref，所以往別處 push 的 remote 不能當證據；只有 `pushurl` 在 `repos` 的 remote 不算已對應。網址以 `git config` 裡的字串比對，不做 `insteadOf` 改寫；tracking ref 可能過期，也可能被惡意的本機設定強制改寫，binary 無法向服務確認。否則 `requests` 是空的，`gaps` 說明原因。每個 gap 是 `{code, message}`：
 
 - `kb_not_synced`：revision 不在設定檔列出的 remote 的 tracking ref 裡。先 push 或 fetch，再問一次
 - `kb_repo_not_mapped`：checkout 的 remote 沒有一個在 `repos` 裡
 - `kb_repo_ambiguous`：設定檔列出的 remote 指向不同的 repo
 - `kb_nothing_to_query`：那個 revision 上沒有任何檔案或名稱可查
-- `kb_objects_truncated`：超過 50 個 object，請求只帶前 50 個
+- `kb_objects_truncated`：超過 50 個 object，或變更檔超過 50 個；請求只帶前 50 個，檔案排在前面，所以排在後面的宣告和名稱會被省略
 
 ### `diagram`
 

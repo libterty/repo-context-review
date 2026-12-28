@@ -62,28 +62,42 @@ pub fn parse_remote_urls(out: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// `(remote name, URL)` for each `remote.<name>.url` and `remote.<name>.pushurl` in `git config
-/// -z --get-regexp` output. The name keeps its case, because Git lower-cases only the section
-/// and the variable. Any other key is skipped.
-pub fn parse_remote_entries(out: &[u8]) -> Vec<(String, String)> {
+/// One `remote.<name>.url` or `remote.<name>.pushurl` value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RemoteUrl {
+    pub name: String,
+    /// True for `pushurl`, false for `url`.
+    pub push: bool,
+    pub url: String,
+}
+
+/// Each `remote.<name>.url` and `remote.<name>.pushurl` in `git config -z --get-regexp`
+/// output. The name keeps its case, because Git lower-cases only the section and the
+/// variable. Any other key is skipped.
+pub fn parse_remote_entries(out: &[u8]) -> Vec<RemoteUrl> {
     out.split(|byte| *byte == 0)
         .filter_map(|entry| {
             let newline = entry.iter().position(|byte| *byte == b'\n')?;
             let key = entry.get(..newline)?;
             let lower = key.to_ascii_lowercase();
             let inner = lower.strip_prefix(b"remote.")?;
-            let suffix = [b".url".as_slice(), b".pushurl".as_slice()]
-                .into_iter()
-                .find(|suffix| inner.ends_with(suffix))?;
-            let name = key.get(b"remote.".len()..key.len() - suffix.len())?;
+            let (suffix, push) = if inner.ends_with(b".pushurl") {
+                (b".pushurl".len(), true)
+            } else if inner.ends_with(b".url") {
+                (b".url".len(), false)
+            } else {
+                return None;
+            };
+            let name = key.get(b"remote.".len()..key.len() - suffix)?;
             if name.is_empty() {
                 return None;
             }
             let value = entry.get(newline + 1..)?;
-            Some((
-                String::from_utf8_lossy(name).into_owned(),
-                String::from_utf8_lossy(value).into_owned(),
-            ))
+            Some(RemoteUrl {
+                name: String::from_utf8_lossy(name).into_owned(),
+                push,
+                url: String::from_utf8_lossy(value).into_owned(),
+            })
         })
         .collect()
 }
@@ -312,12 +326,17 @@ remote.up.pushurl\nhttps://example.com/o/s\0\
 remote.my.mirror.URL\nhttps://example.com/o/t\0\
 remote.origin.fetchurl\nhttps://example.com/x/fetch\0\
 remote..url\nhttps://example.com/x/empty\0";
+        let entry = |name: &str, push: bool, url: &str| RemoteUrl {
+            name: name.to_owned(),
+            push,
+            url: url.to_owned(),
+        };
         assert_eq!(
             parse_remote_entries(out),
             [
-                ("Origin".to_owned(), "git@example.com:o/r.git".to_owned()),
-                ("up".to_owned(), "https://example.com/o/s".to_owned()),
-                ("my.mirror".to_owned(), "https://example.com/o/t".to_owned()),
+                entry("Origin", false, "git@example.com:o/r.git"),
+                entry("up", true, "https://example.com/o/s"),
+                entry("my.mirror", false, "https://example.com/o/t"),
             ]
         );
         assert!(parse_remote_entries(b"").is_empty());

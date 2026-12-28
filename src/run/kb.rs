@@ -51,7 +51,11 @@ fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>
     } else {
         (head, None)
     };
-    let names: Vec<&str> = remotes.iter().map(|(name, _)| name.as_str()).collect();
+    let names: Vec<&str> = remotes
+        .iter()
+        .filter(|remote| remote.one_repository)
+        .map(|remote| remote.name.as_str())
+        .collect();
     if !git.in_remote_tracking(&revision, &names)? {
         return Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
     }
@@ -78,26 +82,48 @@ fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>
     ))
 }
 
-/// The remotes whose URL the config maps, with the repository each stands for.
-fn mapped_remotes<'c>(
-    git: &Git,
-    config: &'c Config,
-) -> Result<Vec<(String, &'c RepoRef)>, Failure> {
+/// A remote whose fetch URL the config maps.
+struct Mapped<'c> {
+    name: String,
+    repo: &'c RepoRef,
+    /// Every push URL is that same repository. A push URL elsewhere makes the remote's
+    /// tracking refs say nothing about what the knowledge base's repository has: a push
+    /// updates them even though the commit went to the other repository.
+    one_repository: bool,
+}
+
+/// The remotes whose fetch URL the config maps. A remote with no mapped `url` is left out,
+/// even when its `pushurl` is mapped, because what it fetched came from somewhere else.
+fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, Failure> {
     let known: HashMap<&str, &RepoRef> = config
         .repos
         .iter()
         .map(|(url, repo)| (url.as_str(), repo))
         .collect();
-    Ok(git
-        .remote_entries()?
-        .into_iter()
-        .filter_map(|(name, url)| Some((name, *known.get(url.as_str())?)))
-        .collect())
+    let entries = git.remote_entries()?;
+    let mut mapped = Vec::new();
+    let mut seen = HashSet::new();
+    for entry in entries.iter().filter(|entry| !entry.push) {
+        if !seen.insert(entry.name.as_str()) {
+            continue;
+        }
+        let of_remote = || entries.iter().filter(|other| other.name == entry.name);
+        let Some(repo) = known.get(entry.url.as_str()).copied() else {
+            continue;
+        };
+        let one_repository = of_remote().all(|other| known.get(other.url.as_str()) == Some(&repo));
+        mapped.push(Mapped {
+            name: entry.name.clone(),
+            repo,
+            one_repository,
+        });
+    }
+    Ok(mapped)
 }
 
 /// The one repository the mapped remotes stand for.
-fn single_repo<'c>(remotes: &[(String, &'c RepoRef)]) -> Result<&'c RepoRef, Gap> {
-    let mut found = remotes.iter().map(|(_, repo)| *repo);
+fn single_repo<'c>(remotes: &[Mapped<'c>]) -> Result<&'c RepoRef, Gap> {
+    let mut found = remotes.iter().map(|remote| remote.repo);
     let first = found.next().ok_or(REPO_NOT_MAPPED)?;
     if found.any(|repo| repo != first) {
         return Err(REPO_AMBIGUOUS);
@@ -105,7 +131,7 @@ fn single_repo<'c>(remotes: &[(String, &'c RepoRef)]) -> Result<&'c RepoRef, Gap
     Ok(first)
 }
 
-/// The typed names, each only if a file at `revision` has it.
+/// The typed names, each only if a file at `revision` that the review does not skip has it.
 fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Object>, Failure> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
@@ -113,7 +139,7 @@ fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Obj
         if found.len() > MAX_OBJECTS {
             break;
         }
-        if seen.insert(term.as_str()) && git.grep_finds(revision, term)? {
+        if seen.insert(term.as_str()) && in_sendable_file(git, revision, term)? {
             found.push(Object {
                 kind: Kind::Symbol,
                 native_id: term.clone(),
@@ -121,6 +147,15 @@ fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Obj
         }
     }
     Ok(found)
+}
+
+/// Whether a file the review does not skip has `term` at `revision`. A match only in `.env*`
+/// or a key file does not count, so a name taken from there is never sent.
+fn in_sendable_file(git: &Git, revision: &str, term: &str) -> Result<bool, Failure> {
+    Ok(git
+        .grep_files(revision, term)?
+        .iter()
+        .any(|path| !rules::is_skipped(path.as_bytes())))
 }
 
 /// The changed files that exist at the merge base, the declarations on their changed lines at
@@ -137,7 +172,8 @@ fn review_objects(git: &Git, inspect: &Inspect, located: &Located) -> Result<Vec
         .iter()
         .filter(|path| path.is_utf8() && !rules::is_skipped(path.as_bytes()))
         .filter_map(|path| Some((path, *ids.get(path.as_bytes())?)))
-        .take(MAX_OBJECTS)
+        // One more than a request holds, so `Plan::build` sees the overflow and says so.
+        .take(MAX_OBJECTS + 1)
         .collect();
     let mut regions = HashMap::new();
     for (path, _) in &present {

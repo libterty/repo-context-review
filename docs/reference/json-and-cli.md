@@ -161,7 +161,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--ascii` | `diagram` only. Draw with ASCII characters instead of box-drawing characters |
 | `--kind` | `check-draft` only, and required there. Since 1.6.0. `summary` or `review`: which body FILE is |
 | `--profile` | `review` only. Since 1.4.0. A profile file, relative to the current directory. Only this file is read for `profile_rules` and no profile is looked up by remote. It must be a regular file (not a symlink) of at most 512 KiB in UTF-8, or the run exits 1. It is read only when the review has a changed file |
-| `--kb-request` | `map`, `trace`, `review` only. Prints the knowledge base request instead of the report; see [`--kb-request`](#--kb-request). With any other command it exits 2 |
+| `--kb-request` | `map`, `trace`, `review` only. Since 1.9.0. Prints the knowledge base request instead of the report; see [`--kb-request`](#--kb-request). With any other command it exits 2 |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
 `map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base` and a file; any other flag exits 2, and `--kind` with any other command exits 2.
@@ -193,7 +193,7 @@ A term you give that is over 200 characters exits 2. An inferred term over 200 c
 
 ### `--kb-request`
 
-`map`, `trace` and `review` accept `--kb-request`. It prints one JSON document instead of the report: the requests that the transport script sends to a knowledge base service. The binary reads a local config file and Git, and nothing else. It opens no connection and never reads the token file, so the network code lives in the script, not here. Without a config file it prints `{"enabled": false}`, and every command without the flag prints what it printed before.
+Since 1.9.0. `map`, `trace` and `review` accept `--kb-request`. It prints one JSON document instead of the report: the requests that the transport script sends to a knowledge base service. The binary reads a local config file and Git, and nothing else. It opens no connection and never reads the token file, so the network code lives in the script, not here. Without a config file it prints `{"enabled": false}`, and every command without the flag prints what it printed before.
 
 **Config.** Two fixed places: the user's `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json` (a relative or empty `XDG_CONFIG_HOME` is ignored) and the administrator's `/etc/repo-context-review/kb.json`. No environment variable and no file of the reviewed repository names an endpoint or a credential. A config is refused, and the client stays off with `reason` `config_rejected`, when:
 
@@ -205,6 +205,8 @@ A term you give that is over 200 characters exits 2. An inferred term over 200 c
 - a key is unknown or a value is out of range.
 
 The administrator's file takes `{"disabled": true}`, which switches the client off (`reason` `admin_disabled`), and `{"allowed_endpoints": [...]}`, exact endpoint strings, outside which it stays off (`reason` `endpoint_not_allowed`). The user's file cannot override either. An administrator's file that fails the same trust rules also switches the client off. Windows is not supported: a config there is always refused.
+
+**Turning it off.** Delete the user's `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`, and the client is off again: the output is `{"enabled": false}`. An administrator switches it off for everyone with `{"disabled": true}` in `/etc/repo-context-review/kb.json`, or by deleting that file along with the users' files. Nothing else is stored: the binary keeps no state, and the token file is yours to delete.
 
 The user's file has these keys, and no others:
 
@@ -218,20 +220,20 @@ The user's file has these keys, and no others:
 
 **Output when the client is on.** `enabled` (true), `endpoint`, `token_file` (the path), `deadline_ms`, `requests` and `gaps`. Each item of `requests` is `{use, body}`: `use` is `internal`, and for `review` also `outward` when the config has an outward audience; `body` is a `query-request/v1` document. When the client is off, the output is `{"enabled": false}`, with `reason` and `detail` added when a config exists but is not used.
 
-**What a request holds.** Everything comes from the config and from Git, never from the agent's words: the repository (the config entry for a remote of this checkout), the revision, the audience, the recipient and the limits. `objects` are changed file paths and names that exist at that revision, at most 50. Never sent: the head commit's SHA, a name that only the head has, and paths the review skips (`.env*`, keys).
+**What a request holds.** Everything comes from the config and from Git, never from the agent's words: the repository (the config entry for a remote of this checkout), the revision, the audience, the recipient and the limits. `objects` are changed file paths and names that exist at that revision, at most 50. A name is sent only when a file that the review does not skip (not `.env*`, keys and the like) has it at that revision. Never sent: the head commit's SHA of a `review`, a name that only the head has, and paths the review skips.
 
-- `map`: `revision` is the head (`--head`, else `HEAD`). `objects`: none. The request has a fixed text about modules and ownership
-- `trace`: `revision` is the head (`--head`, else `HEAD`). `objects`: the name and each `--term` that `git grep` finds at that revision, as `symbol`
+- `map`: `revision` is the head (`--head`, else `HEAD`). `objects`: each `--term` that a file the review does not skip has at that revision, as `symbol`; none without `--term`. The request has a fixed text about modules and ownership
+- `trace`: `revision` is the head (`--head`, else `HEAD`). `objects`: the name and each `--term` that `git grep` finds in a file the review does not skip at that revision, as `symbol`
 - `review --base`: `revision` is the merge base. `objects`: changed files that exist at the merge base as `file`; the declarations on their changed lines there, and each `--term` found there, as `symbol`
 - `review --staged`, `--worktree`: `revision` is `HEAD`. `objects`: same as above, for the changes against `HEAD`
 
-A revision is sent only when it is contained in a remote-tracking ref of a remote that the config maps, as of the last fetch or push; this is checked from local refs only. Otherwise `requests` is empty and `gaps` says why. Each gap is `{code, message}`:
+A revision is sent only when it is contained in a remote-tracking ref of a remote that the config maps, as of the last fetch or push; this is checked from local refs only. A remote counts only when its fetch `url` is in `repos` and every `pushurl` it has is the same repository: a push to a fork updates the remote's tracking refs, so a remote that pushes elsewhere proves nothing. A remote with only a mapped `pushurl` is not mapped. URLs are compared as `git config` has them, without `insteadOf` rewriting, and the tracking refs can be stale or forced by a hostile local configuration; the binary cannot ask the service. Otherwise `requests` is empty and `gaps` says why. Each gap is `{code, message}`:
 
 - `kb_not_synced`: the revision is not in a mapped remote's tracking refs. Push or fetch, then ask again
 - `kb_repo_not_mapped`: no remote of the checkout is in `repos`
 - `kb_repo_ambiguous`: the mapped remotes stand for different repositories
 - `kb_nothing_to_query`: no file or name exists at that revision
-- `kb_objects_truncated`: more than 50 objects; only the first 50 are in the request
+- `kb_objects_truncated`: more than 50 objects, or more than 50 changed files; only the first 50 are in the request, files first, so the declarations and names after them are left out
 
 ### `diagram`
 

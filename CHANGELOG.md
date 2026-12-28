@@ -10,7 +10,7 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ### Added
 
-- `map`, `trace` and `review` accept `--kb-request`, which prints the request for an optional knowledge base service instead of the report. It reads a trusted local config (`${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`, limited by an administrator's `/etc/repo-context-review/kb.json`) and Git only. It opens no connection and never reads the token file. Without a config it prints `{"enabled": false}`, and every command without the flag prints what it printed before. A request names the merge base, never the head, and only when a remote-tracking ref already contains it; otherwise it reports a `kb_not_synced` gap. See [`--kb-request`](docs/reference/json-and-cli.md#--kb-request).
+- `map`, `trace` and `review` accept `--kb-request`, which prints the request for an optional knowledge base service instead of the report. It reads a trusted local config (`${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`, limited by an administrator's `/etc/repo-context-review/kb.json`) and Git only. It opens no connection and never reads the token file. Without a config it prints `{"enabled": false}`, and every command without the flag prints what it printed before. A `review` request names the merge base, never the head. `map` and `trace` name the head, and every request goes out only when a remote-tracking ref of a remote that fetches from and pushes to the mapped repository already contains the revision; otherwise it reports a `kb_not_synced` gap. A name from `--term` is sent only when a file the review does not skip has it. See [`--kb-request`](docs/reference/json-and-cli.md#--kb-request).
 
 ## [1.8.0] - 2026-12-26
 

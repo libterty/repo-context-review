@@ -130,9 +130,20 @@ pub fn revert_log_args(old: &str, paths: &[RepoPath]) -> Vec<OsString> {
 /// `git grep` for the fixed string `text` in the tree of `commit`: quiet, without text
 /// conversion or submodules. `-e` keeps a text like `--x` a pattern.
 pub fn grep_args(commit: &str, text: &str) -> Vec<OsString> {
+    grep_with("-q", commit, text)
+}
+
+/// Like [`grep_args`], but lists the matching files as `<commit>:<path>` entries ending in NUL.
+pub fn grep_files_args(commit: &str, text: &str) -> Vec<OsString> {
+    let mut args = grep_with("-l", commit, text);
+    args.insert(2, OsString::from("-z"));
+    args
+}
+
+fn grep_with(mode: &str, commit: &str, text: &str) -> Vec<OsString> {
     [
         "grep",
-        "-q",
+        mode,
         "-F",
         "--no-textconv",
         "--no-recurse-submodules",
@@ -392,6 +403,26 @@ mod tests {
                 "--no-recurse-submodules",
                 "-e",
                 "--output=x",
+                "--end-of-options",
+                "0123abc",
+                "--",
+            ])
+        );
+    }
+
+    #[test]
+    fn grep_files_lists_nul_separated_names_for_a_fixed_string() {
+        assert_eq!(
+            grep_files_args("0123abc", "--x"),
+            os(&[
+                "grep",
+                "-l",
+                "-z",
+                "-F",
+                "--no-textconv",
+                "--no-recurse-submodules",
+                "-e",
+                "--x",
                 "--end-of-options",
                 "0123abc",
                 "--",

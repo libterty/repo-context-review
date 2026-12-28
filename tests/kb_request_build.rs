@@ -414,6 +414,117 @@ fn a_review_with_no_changed_file_at_the_base_has_nothing_to_query() {
     assert_eq!(gap_codes(&value), ["kb_nothing_to_query"]);
 }
 
+// ---- review findings: split URLs, skipped paths, the object cap ----
+
+/// A bare repository next to the fixture, returned as its path.
+fn bare_repo(p: &Pushed, name: &str) -> String {
+    let path = p.fx.root().join(name).display().to_string();
+    p.fx.git(&["init", "-q", "--bare", &path]);
+    path
+}
+
+#[test]
+fn a_branch_pushed_only_to_an_unmapped_push_url_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    p.fx.git(&["remote", "set-url", "--push", "origin", &fork]);
+    // The push updates refs/remotes/origin/topic, but only the fork has the commit.
+    p.fx.git(&["push", "-q", "origin", "topic"]);
+    for args in [
+        &["trace", "head_only_helper", "--kb-request"][..],
+        &["map", "--kb-request"],
+    ] {
+        let value = request(&p, args);
+        assert_eq!(value["requests"], json!([]), "{args:?}: {value}");
+        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
+        assert!(!value.to_string().contains(&p.head), "{args:?}");
+    }
+}
+
+#[test]
+fn a_commit_fetched_from_an_unmapped_url_is_not_sent_for_a_mapped_push_url() {
+    let p = pushed();
+    let mapped = bare_repo(&p, "mapped.git");
+    let token = kb::write_token(&p.fx);
+    kb::write_config_text(&p.fx, &kb::valid_config(&token, &mapped).to_string());
+    // `origin` fetches from an unmapped repository and pushes to the mapped one.
+    p.fx.git(&["remote", "set-url", "--push", "origin", &mapped]);
+    let value = request(
+        &p,
+        &["trace", "old_func", "--head", "origin/main", "--kb-request"],
+    );
+    assert_eq!(value["requests"], json!([]), "{value}");
+    assert!(!value.to_string().contains(&p.main), "{value}");
+    assert_eq!(gap_codes(&value), ["kb_repo_not_mapped"]);
+}
+
+#[test]
+fn a_push_url_that_equals_the_mapped_url_still_synchronizes() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&["remote", "set-url", "--push", "origin", &p.remote]);
+    let value = request(
+        &p,
+        &["trace", "old_func", "--head", "origin/main", "--kb-request"],
+    );
+    assert!(gap_codes(&value).is_empty(), "{value}");
+}
+
+#[test]
+fn a_term_found_only_in_a_skipped_file_is_not_sent() {
+    let p = pushed();
+    configure(&p);
+    // `.env` has "TOKEN=synthetic" at the pushed revision; service.py does not.
+    p.fx.git(&["switch", "-q", "main"]);
+    p.fx.write(".env", "TOKEN=synthetic\nshared_name=1\n");
+    p.fx.write("shared.py", "shared_name = 1\n");
+    p.fx.commit("Share a name");
+    p.fx.git(&["push", "-q", "origin", "main"]);
+    let terms = ["--term", "TOKEN=synthetic", "--term", "shared_name"];
+    let mut trace = vec!["trace", "old_func", "--head", "origin/main"];
+    trace.extend(terms);
+    trace.push("--kb-request");
+    let mut review = vec!["review", "--base", "origin/main"];
+    review.extend(terms);
+    review.push("--kb-request");
+    p.fx.git(&["switch", "-qc", "change"]);
+    p.fx.append("service.py", "# change\n");
+    p.fx.commit("Change");
+    for args in [trace, review] {
+        let value = request(&p, &args);
+        assert!(
+            !value.to_string().contains("synthetic"),
+            "{args:?}: {value}"
+        );
+        let sent = objects(body(&value, "internal"));
+        assert!(
+            sent.contains(&("symbol".to_owned(), "shared_name".to_owned())),
+            "{args:?}: {sent:?}"
+        );
+    }
+}
+
+#[test]
+fn a_review_with_more_changed_files_than_one_request_holds_reports_the_cut() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&["switch", "-q", "main"]);
+    for n in 0..51 {
+        p.fx.write(&format!("many/f{n:02}.txt"), "one\n");
+    }
+    p.fx.commit("Many files");
+    p.fx.git(&["push", "-q", "origin", "main"]);
+    p.fx.git(&["switch", "-qc", "many"]);
+    for n in 0..51 {
+        p.fx.write(&format!("many/f{n:02}.txt"), "two\n");
+    }
+    p.fx.commit("Change many files");
+    let value = request(&p, &["review", "--base", "origin/main", "--kb-request"]);
+    assert_eq!(gap_codes(&value), ["kb_objects_truncated"], "{value}");
+    assert_eq!(objects(body(&value, "internal")).len(), 50);
+}
+
 // ---- the contract ----
 
 fn schema(name: &str) -> Value {

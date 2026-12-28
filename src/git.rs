@@ -20,12 +20,12 @@ use crate::paths::{RepoPath, os_from_bytes};
 
 pub use command::{
     ENV, PREFIX, REVERT_SCAN, changed_args, command, edits_args, full_args, grep_args,
-    literal_pathspec, log_args, rev_args, revert_log_args, run,
+    grep_files_args, literal_pathspec, log_args, rev_args, revert_log_args, run,
 };
 use command::{git_error, guard_command, os_args, output_of, spawn_piped};
 pub use objects::{Object, ObjectStream};
 pub use parse::{
-    Edits, REMOTE_URL_KEYS, Revert, Span, UNMERGED, parse_hunks, parse_inventory,
+    Edits, REMOTE_URL_KEYS, RemoteUrl, Revert, Span, UNMERGED, parse_hunks, parse_inventory,
     parse_remote_entries, parse_remote_urls, parse_reverts, split_nul,
 };
 
@@ -156,8 +156,9 @@ impl Git {
         }
     }
 
-    /// Every `(name, URL)` of `remote.<name>.url` and `remote.<name>.pushurl`, as configured.
-    pub fn remote_entries(&self) -> Result<Vec<(String, String)>, String> {
+    /// Every `remote.<name>.url` and `remote.<name>.pushurl`, as configured, each marked as
+    /// a fetch or a push URL.
+    pub fn remote_entries(&self) -> Result<Vec<RemoteUrl>, String> {
         let args = os_args(&["config", "-z", "--get-regexp", REMOTE_URL_KEYS]);
         let output = output_of(command(self.dir.as_deref(), &args))?;
         match output.status.code() {
@@ -195,6 +196,23 @@ impl Git {
         match output.status.code() {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// The files in the tree of `commit` that contain the fixed string `text`.
+    pub fn grep_files(&self, commit: &str, text: &str) -> Result<Vec<RepoPath>, String> {
+        let output = output_of(command(self.dir.as_deref(), &grep_files_args(commit, text)))?;
+        match output.status.code() {
+            // Each entry is `<commit>:<path>`; an entry without that prefix is dropped.
+            Some(0) => Ok(split_nul(&output.stdout)
+                .into_iter()
+                .filter_map(|entry| {
+                    let rest = entry.as_bytes().strip_prefix(commit.as_bytes())?;
+                    Some(RepoPath::from_bytes(rest.strip_prefix(b":")?))
+                })
+                .collect()),
+            Some(1) => Ok(Vec::new()),
             _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
         }
     }
