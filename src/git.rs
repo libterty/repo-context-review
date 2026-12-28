@@ -25,8 +25,9 @@ pub use command::{
 use command::{git_error, guard_command, os_args, output_of, spawn_piped};
 pub use objects::{Object, ObjectStream};
 pub use parse::{
-    Edits, REMOTE_URL_KEYS, RemoteUrl, Revert, Span, UNMERGED, parse_hunks, parse_inventory,
-    parse_remote_entries, parse_remote_urls, parse_reverts, split_nul,
+    Edits, REMOTE_FETCH_KEYS, REMOTE_URL_KEYS, RemoteUrl, Revert, Span, UNMERGED,
+    parse_fetch_destinations, parse_hunks, parse_inventory, parse_remote_entries,
+    parse_remote_urls, parse_reverts, split_nul,
 };
 
 /// Calls git inside one repository root, or in the current directory for the first lookup.
@@ -168,23 +169,69 @@ impl Git {
         }
     }
 
-    /// Whether `commit` is an ancestor of, or the same as, a remote-tracking ref of one of the
-    /// `remotes`, as of the last fetch or push. Reads local refs only. A name with a pattern
-    /// character cannot be a remote name and counts as none.
+    /// The URLs `git` would use for `remote`, with `url.<base>.insteadOf` and
+    /// `pushInsteadOf` applied: the fetch URLs, or with `push` the push URLs.
+    pub fn resolved_urls(&self, remote: &str, push: bool) -> Result<Vec<String>, String> {
+        let mut args = os_args(&["remote", "get-url", "--all"]);
+        if push {
+            args.push(OsString::from("--push"));
+        }
+        args.push(OsString::from("--"));
+        args.push(OsString::from(remote));
+        Ok(String::from_utf8_lossy(&self.run(&args)?)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Whether `commit` is an ancestor of, or the same as, a remote-tracking ref that one of
+    /// the `remotes` fetches into, as of the last fetch or push. Reads local refs only.
+    ///
+    /// The refs of a remote are the destinations of its fetch refspecs, not a name prefix. A
+    /// remote counts as none when another remote is named below it (`origin/fork` below
+    /// `origin`) or fetches into overlapping refs, because then a ref in that range may
+    /// come from the other remote.
     pub fn in_remote_tracking(&self, commit: &str, remotes: &[&str]) -> Result<bool, String> {
+        let names = String::from_utf8_lossy(&self.run(&os_args(&["remote"]))?).into_owned();
+        let output = output_of(command(
+            self.dir.as_deref(),
+            &os_args(&["config", "-z", "--get-regexp", REMOTE_FETCH_KEYS]),
+        ))?;
+        let fetched = match output.status.code() {
+            Some(0) => parse_fetch_destinations(&output.stdout),
+            Some(1) if output.stdout.is_empty() => Vec::new(),
+            _ => return Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        };
         for remote in remotes {
-            if remote.contains(['*', '?', '[', '\\']) {
+            let below = format!("{remote}/");
+            if names.lines().any(|other| other.starts_with(&below)) {
                 continue;
             }
-            let out = self.run(&os_args(&[
-                "for-each-ref",
-                "--count=1",
-                "--format=%(refname)",
-                &format!("--contains={commit}"),
-                &format!("refs/remotes/{remote}/"),
-            ]))?;
-            if !out.trim_ascii().is_empty() {
-                return Ok(true);
+            let own: Vec<&str> = fetched
+                .iter()
+                .filter(|(name, _)| name == remote)
+                .map(|(_, dest)| dest.as_str())
+                .collect();
+            let shared = fetched.iter().any(|(name, other)| {
+                name != remote
+                    && own
+                        .iter()
+                        .any(|mine| mine.starts_with(other.as_str()) || other.starts_with(mine))
+            });
+            if shared {
+                continue;
+            }
+            for dest in own {
+                let out = self.run(&os_args(&[
+                    "for-each-ref",
+                    "--count=1",
+                    "--format=%(refname)",
+                    &format!("--contains={commit}"),
+                    dest,
+                ]))?;
+                if !out.trim_ascii().is_empty() {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)

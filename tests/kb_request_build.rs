@@ -505,6 +505,155 @@ fn a_term_found_only_in_a_skipped_file_is_not_sent() {
     }
 }
 
+// ---- review round 2: remote names, URL rewrites, word and size limits ----
+
+#[test]
+fn a_remote_named_below_another_remote_does_not_make_its_branches_count_as_synchronized() {
+    let p = pushed();
+    configure(&p);
+    // `origin/fork` keeps its refs under refs/remotes/origin/fork/, inside what a prefix
+    // match for `origin` covers.
+    let fork = bare_repo(&p, "fork.git");
+    p.fx.git(&["remote", "add", "origin/fork", &fork]);
+    p.fx.git(&["push", "-q", "origin/fork", "topic"]);
+    for args in [
+        &["trace", "head_only_helper", "--kb-request"][..],
+        &["map", "--kb-request"],
+    ] {
+        let value = request(&p, args);
+        assert_eq!(value["requests"], json!([]), "{args:?}: {value}");
+        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
+        assert!(!value.to_string().contains(&p.head), "{args:?}");
+    }
+}
+
+#[test]
+fn another_remote_that_tracks_into_the_same_refs_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    p.fx.git(&["remote", "add", "other", &fork]);
+    p.fx.git(&[
+        "config",
+        "remote.other.fetch",
+        "+refs/heads/*:refs/remotes/origin/*",
+    ]);
+    p.fx.git(&["push", "-q", "other", "topic"]);
+    p.fx.git(&["update-ref", "refs/remotes/origin/topic", &p.head]);
+    let value = request(&p, &["trace", "head_only_helper", "--kb-request"]);
+    assert_eq!(gap_codes(&value), ["kb_not_synced"], "{value}");
+}
+
+#[test]
+fn a_remote_with_a_custom_fetch_destination_still_synchronizes() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&[
+        "config",
+        "remote.origin.fetch",
+        "+refs/heads/*:refs/remotes/mirror/*",
+    ]);
+    p.fx.git(&["update-ref", "refs/remotes/mirror/main", &p.main]);
+    p.fx.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
+    let value = request(
+        &p,
+        &["trace", "old_func", "--head", &p.main, "--kb-request"],
+    );
+    assert!(gap_codes(&value).is_empty(), "{value}");
+}
+
+#[test]
+fn a_push_rewrite_to_an_unmapped_url_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    // The remote's own URL stays the mapped one; only the rewrite sends pushes elsewhere.
+    p.fx.git(&["config", &format!("url.{fork}.pushInsteadOf"), &p.remote]);
+    p.fx.git(&["push", "-q", "origin", "topic"]);
+    let value = request(&p, &["trace", "head_only_helper", "--kb-request"]);
+    assert_eq!(value["requests"], json!([]), "{value}");
+    assert_eq!(gap_codes(&value), ["kb_not_synced"], "{value}");
+    assert!(!value.to_string().contains(&p.head), "{value}");
+}
+
+#[test]
+fn a_fetch_rewrite_to_an_unmapped_url_is_not_mapped() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    p.fx.git(&["push", "-q", &fork, "topic"]);
+    p.fx.git(&["config", &format!("url.{fork}.insteadOf"), &p.remote]);
+    p.fx.git(&["fetch", "-q", "origin"]);
+    let value = request(&p, &["trace", "head_only_helper", "--kb-request"]);
+    assert_eq!(value["requests"], json!([]), "{value}");
+    assert_eq!(gap_codes(&value), ["kb_repo_not_mapped"], "{value}");
+}
+
+/// Pushes a commit on `main` that adds `files`, then returns the fixture ready for `trace`.
+fn with_pushed_files(files: &[(&str, &[u8])]) -> Pushed {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&["switch", "-q", "main"]);
+    for (path, data) in files {
+        let target = p.fx.repo.join(path);
+        std::fs::write(target, data).expect("write");
+    }
+    p.fx.commit("Add files");
+    p.fx.git(&["push", "-q", "origin", "main"]);
+    p
+}
+
+fn sent_symbols(p: &Pushed, terms: &[&str]) -> Vec<String> {
+    let mut args = vec!["trace", "old_func", "--head", "origin/main"];
+    for term in terms {
+        args.extend(["--term", term]);
+    }
+    args.push("--kb-request");
+    let value = request(p, &args);
+    objects(body(&value, "internal"))
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect()
+}
+
+#[test]
+fn a_term_that_is_only_part_of_a_longer_name_is_not_sent() {
+    let p = with_pushed_files(&[("ledger.py", b"discharge_ledger = 1\ncharge = 2\n")]);
+    // `charge` is a word on its own line here, so it is sent.
+    assert!(sent_symbols(&p, &["charge"]).contains(&"charge".to_owned()));
+    let q = with_pushed_files(&[("ledger.py", b"discharge_ledger = 1\n")]);
+    let sent = sent_symbols(&q, &["charge", "discharge_ledger"]);
+    assert!(!sent.contains(&"charge".to_owned()), "{sent:?}");
+    assert!(sent.contains(&"discharge_ledger".to_owned()), "{sent:?}");
+}
+
+#[test]
+fn a_term_found_only_in_a_binary_or_an_oversize_file_is_not_sent() {
+    let mut big = vec![b'a'; 600 * 1024];
+    big.extend_from_slice(b"\nbig_only_name = 1\n");
+    let mut late_nul = vec![b'a'; 9000];
+    late_nul.extend_from_slice(b"\nlate_nul_name = 1\n\0");
+    let p = with_pushed_files(&[
+        ("keystore.bin", b"\0\0binary_only_name\0"),
+        ("big.txt", &big),
+        ("late.txt", &late_nul),
+        ("plain.py", b"plain_name = 1\n"),
+    ]);
+    let sent = sent_symbols(
+        &p,
+        &[
+            "binary_only_name",
+            "big_only_name",
+            "late_nul_name",
+            "plain_name",
+        ],
+    );
+    for hidden in ["binary_only_name", "big_only_name", "late_nul_name"] {
+        assert!(!sent.contains(&hidden.to_owned()), "{hidden}: {sent:?}");
+    }
+    assert!(sent.contains(&"plain_name".to_owned()), "{sent:?}");
+}
+
 #[test]
 fn a_review_with_more_changed_files_than_one_request_holds_reports_the_cut() {
     let p = pushed();

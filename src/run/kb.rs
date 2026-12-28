@@ -92,8 +92,10 @@ struct Mapped<'c> {
     one_repository: bool,
 }
 
-/// The remotes whose fetch URL the config maps. A remote with no mapped `url` is left out,
-/// even when its `pushurl` is mapped, because what it fetched came from somewhere else.
+/// The remotes whose fetch URL the config maps. The URLs compared are the ones Git would use,
+/// with `url.<base>.insteadOf` and `pushInsteadOf` applied, so a rewrite cannot send a fetch
+/// or a push to another repository unnoticed. A remote with no `url` is left out, even when its
+/// `pushurl` is mapped, because what it fetched came from somewhere else.
 fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, Failure> {
     let known: HashMap<&str, &RepoRef> = config
         .repos
@@ -107,11 +109,19 @@ fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, 
         if !seen.insert(entry.name.as_str()) {
             continue;
         }
-        let of_remote = || entries.iter().filter(|other| other.name == entry.name);
-        let Some(repo) = known.get(entry.url.as_str()).copied() else {
+        let fetch = git.resolved_urls(&entry.name, false)?;
+        let Some(repo) = fetch
+            .first()
+            .and_then(|url| known.get(url.as_str()))
+            .copied()
+        else {
             continue;
         };
-        let one_repository = of_remote().all(|other| known.get(other.url.as_str()) == Some(&repo));
+        let push = git.resolved_urls(&entry.name, true)?;
+        let one_repository = fetch
+            .iter()
+            .chain(&push)
+            .all(|url| known.get(url.as_str()) == Some(&repo));
         mapped.push(Mapped {
             name: entry.name.clone(),
             repo,
@@ -131,15 +141,36 @@ fn single_repo<'c>(remotes: &[Mapped<'c>]) -> Result<&'c RepoRef, Gap> {
     Ok(first)
 }
 
-/// The typed names, each only if a file at `revision` that the review does not skip has it.
+/// The typed names, each only if a file at `revision` that the review would scan has it.
 fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Object>, Failure> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
+    let mut blobs: Option<HashMap<Vec<u8>, String>> = None;
     for term in inspect.terms.iter().filter(|term| !term.is_empty()) {
         if found.len() > MAX_OBJECTS {
             break;
         }
-        if seen.insert(term.as_str()) && in_sendable_file(git, revision, term)? {
+        if !seen.insert(term.as_str()) {
+            continue;
+        }
+        let files: Vec<RepoPath> = git
+            .grep_files(revision, term)?
+            .into_iter()
+            .filter(|path| !rules::is_skipped(path.as_bytes()))
+            .collect();
+        if files.is_empty() {
+            continue;
+        }
+        let ids = match &blobs {
+            Some(ids) => ids,
+            None => blobs.insert(
+                git.inventory(Some(revision))?
+                    .into_iter()
+                    .map(|(path, id)| (path.as_bytes().to_vec(), id))
+                    .collect(),
+            ),
+        };
+        if has_scannable_file(git, &files, ids)? {
             found.push(Object {
                 kind: Kind::Symbol,
                 native_id: term.clone(),
@@ -149,13 +180,25 @@ fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Obj
     Ok(found)
 }
 
-/// Whether a file the review does not skip has `term` at `revision`. A match only in `.env*`
-/// or a key file does not count, so a name taken from there is never sent.
-fn in_sendable_file(git: &Git, revision: &str, term: &str) -> Result<bool, Failure> {
-    Ok(git
-        .grep_files(revision, term)?
-        .iter()
-        .any(|path| !rules::is_skipped(path.as_bytes())))
+/// Whether one of `files` is a file the review reads: not binary and not over the size limit,
+/// by the same rules as [`blobs::scan`], which decides here. A match only in a file the review
+/// skips does not count, so a name taken from there is never sent.
+fn has_scannable_file(
+    git: &Git,
+    files: &[RepoPath],
+    ids: &HashMap<Vec<u8>, String>,
+) -> Result<bool, Failure> {
+    let mut stats = Counter::new();
+    let mut readable = false;
+    blobs::scan(
+        &Source::Objects(git),
+        files
+            .iter()
+            .filter_map(|path| Some((path, ids.get(path.as_bytes())?.as_str()))),
+        &mut stats,
+        |_, _, _| readable = true,
+    )?;
+    Ok(readable)
 }
 
 /// The changed files that exist at the merge base, the declarations on their changed lines at

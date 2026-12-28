@@ -134,9 +134,11 @@ pub fn grep_args(commit: &str, text: &str) -> Vec<OsString> {
 }
 
 /// Like [`grep_args`], but lists the matching files as `<commit>:<path>` entries ending in NUL.
+/// Only whole words match (`-w`: `charge` is not in `discharge_ledger`), and a file Git takes
+/// for binary (`-I`) is not searched.
 pub fn grep_files_args(commit: &str, text: &str) -> Vec<OsString> {
     let mut args = grep_with("-l", commit, text);
-    args.insert(2, OsString::from("-z"));
+    args.splice(2..2, ["-z", "-w", "-I"].map(OsString::from));
     args
 }
 
@@ -418,6 +420,8 @@ mod tests {
                 "grep",
                 "-l",
                 "-z",
+                "-w",
+                "-I",
                 "-F",
                 "--no-textconv",
                 "--no-recurse-submodules",

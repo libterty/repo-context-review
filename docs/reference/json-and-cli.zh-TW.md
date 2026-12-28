@@ -220,14 +220,14 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 **用戶端開啟時的輸出。** `enabled`（true）、`endpoint`、`token_file`（路徑）、`deadline_ms`、`requests` 和 `gaps`。`requests` 的每一項是 `{use, body}`：`use` 是 `internal`，`review` 在設定檔有 outward 時另有 `outward`；`body` 是 `query-request/v1` 文件。用戶端關閉時輸出 `{"enabled": false}`；設定檔存在但沒有採用時，另外加上 `reason` 和 `detail`。
 
-**請求裡有什麼。** 全部來自設定檔和 Git，不來自 Agent 寫的字：repo（這份 checkout 的 remote 在 `repos` 對應的項目）、revision、對象、收件者和上限。`objects` 是變更檔的路徑，以及在那個 revision 上確實存在的名稱，最多 50 個。名稱只有在審查不會略過的檔案（不是 `.env*`、金鑰這類）在那個 revision 上有它時才會送出。不會送出：`review` 的 head commit SHA、只有 head 才有的名稱，以及審查會略過的路徑。
+**請求裡有什麼。** 全部來自設定檔和 Git，不來自 Agent 寫的字：repo（這份 checkout 的 remote 在 `repos` 對應的項目）、revision、對象、收件者和上限。`objects` 是變更檔的路徑，以及在那個 revision 上確實存在的名稱，最多 50 個。名稱只有在審查會讀的檔案（不是 `.env*` 或金鑰，不是二進位檔，也不超過 512 KiB）在那個 revision 上有它、而且是完整的一個字時才會送出：`charge` 不會在 `discharge_ledger` 裡找到。不會送出：`review` 的 head commit SHA、只有 head 才有的名稱，以及審查會略過的路徑。
 
 - `map`：`revision` 是 head（`--head`，否則 `HEAD`）。`objects`：每個 `--term`，只有審查不會略過的檔案在那個 revision 上有它才送，type 為 `symbol`；沒有 `--term` 就沒有。請求帶一段固定的文字，問模組與負責人
-- `trace`：`revision` 是 head（`--head`，否則 `HEAD`）。`objects`：名稱和每個 `--term`，只有 `git grep` 在那個 revision 上、審查不會略過的檔案裡找得到的才送，type 為 `symbol`
+- `trace`：`revision` 是 head（`--head`，否則 `HEAD`）。`objects`：名稱和每個 `--term`，只有 `git grep` 在那個 revision 上、審查會讀的檔案裡找到完整一個字的才送，type 為 `symbol`
 - `review --base`：`revision` 是 merge base。`objects`：在 merge base 上存在的變更檔（`file`）；變更行在 merge base 上所屬的宣告，以及在那裡找得到的 `--term`（`symbol`）
 - `review --staged`、`--worktree`：`revision` 是 `HEAD`。`objects`：同上，比對對象是 `HEAD`
 
-只有當設定檔列出的某個 remote 的 remote-tracking ref 已經包含這個 revision，才會送出請求（以上次 fetch 或 push 為準，只看本機的 ref）。remote 要同時符合兩點才算：fetch 用的 `url` 在 `repos` 裡，而且它的每個 `pushurl` 都是同一個 repo。push 到 fork 也會更新該 remote 的 tracking ref，所以往別處 push 的 remote 不能當證據；只有 `pushurl` 在 `repos` 的 remote 不算已對應。網址以 `git config` 裡的字串比對，不做 `insteadOf` 改寫；tracking ref 可能過期，也可能被惡意的本機設定強制改寫，binary 無法向服務確認。否則 `requests` 是空的，`gaps` 說明原因。每個 gap 是 `{code, message}`：
+只有當設定檔列出的某個 remote 的 remote-tracking ref 已經包含這個 revision，才會送出請求（以上次 fetch 或 push 為準，只看本機的 ref）。remote 要同時符合兩點才算：fetch 用的網址在 `repos` 裡，而且它的每個 push 網址都是同一個 repo。push 到 fork 也會更新該 remote 的 tracking ref，所以往別處 push 的 remote 不能當證據；只有 `pushurl` 在 `repos` 的 remote 不算已對應。比對的網址是 Git 實際會用的那個（`git remote get-url`），已套用 `insteadOf` 和 `pushInsteadOf`。remote 的 tracking ref 以它的 fetch refspec 的目的地為準。如果另一個 remote 的名稱在它底下（`origin` 底下有 `origin/fork`），或另一個 remote 也 fetch 到重疊的 ref，這個 remote 就不算，因為那裡的 ref 可能來自另一個 remote。tracking ref 仍可能過期，也可能被惡意的本機設定強制改寫；Git 在這些設定之外做的 push 或 fetch（例如 `git push <url>`）也看不到；binary 無法向服務確認。否則 `requests` 是空的，`gaps` 說明原因。每個 gap 是 `{code, message}`：
 
 - `kb_not_synced`：revision 不在設定檔列出的 remote 的 tracking ref 裡。先 push 或 fetch，再問一次
 - `kb_repo_not_mapped`：checkout 的 remote 沒有一個在 `repos` 裡
