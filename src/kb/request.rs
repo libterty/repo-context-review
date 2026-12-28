@@ -64,6 +64,9 @@ pub struct Query {
     pub purpose: Purpose,
     pub revision: String,
     pub objects: Vec<Object>,
+    /// Objects were left out before they were collected (for example terms past the search
+    /// limit), so the request must say so even when `objects` fits.
+    pub truncated: bool,
 }
 
 /// One request and who may see what comes back: `internal` for the agent's own work, `outward`
@@ -136,7 +139,7 @@ impl<'a> Plan<'a> {
     pub fn build(config: &'a Config, repo: &RepoRef, query: Query) -> Plan<'a> {
         let mut gaps = Vec::new();
         let mut objects = query.objects;
-        if objects.len() > MAX_OBJECTS {
+        if objects.len() > MAX_OBJECTS || query.truncated {
             objects.truncate(MAX_OBJECTS);
             gaps.push(OBJECTS_TRUNCATED);
         }
@@ -256,6 +259,7 @@ mod tests {
         Query {
             purpose,
             revision: SHA.to_owned(),
+            truncated: false,
             objects: (0..count)
                 .map(|n| Object {
                     kind: Kind::Symbol,

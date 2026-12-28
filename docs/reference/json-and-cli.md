@@ -242,7 +242,7 @@ The default-branch ref can still be stale, forced by a hostile local configurati
 - `kb_repo_not_mapped`: no remote of the checkout is in `repos`
 - `kb_repo_ambiguous`: the mapped remotes stand for different repositories
 - `kb_nothing_to_query`: no file or name exists at that revision
-- `kb_objects_truncated`: more than 50 objects, or more than 50 changed files; only the first 50 are in the request, files first, so the declarations and names after them are left out
+- `kb_objects_truncated`: more than 50 objects, or more than 50 changed files; only the first 50 are in the request, files first, so the declarations and names after them are left out; also when more than 51 distinct `--term` values are given, since only the first 51 are searched
 
 ### `diagram`
 

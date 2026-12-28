@@ -242,7 +242,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `kb_repo_not_mapped`：checkout 的 remote 沒有一個在 `repos` 裡
 - `kb_repo_ambiguous`：設定檔列出的 remote 指向不同的 repo
 - `kb_nothing_to_query`：那個 revision 上沒有任何檔案或名稱可查
-- `kb_objects_truncated`：超過 50 個 object，或變更檔超過 50 個；請求只帶前 50 個，檔案排在前面，所以排在後面的宣告和名稱會被省略
+- `kb_objects_truncated`：超過 50 個 object，或變更檔超過 50 個；請求只帶前 50 個，檔案排在前面，所以排在後面的宣告和名稱會被省略；給了超過 51 個不重複的 `--term` 時也會出現，因為只搜尋前 51 個
 
 ### `diagram`
 

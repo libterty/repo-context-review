@@ -1153,3 +1153,22 @@ fn every_request_the_binary_prints_matches_the_query_request_schema() {
         assert!(errors.is_empty(), "{errors:?} in {body}");
     }
 }
+
+#[test]
+fn only_as_many_terms_as_a_request_can_hold_are_searched_and_the_rest_is_a_gap() {
+    // Each term costs a search of the whole tree, so a long list is cut: a term past the limit is
+    // not searched, and the request says objects were left out.
+    let p = pushed();
+    configure(&p);
+    let missing: Vec<String> = (0..60).map(|i| format!("absent_name_{i}")).collect();
+    let mut args = vec!["trace", "old_func", "--head", "origin/main"];
+    for term in &missing {
+        args.extend(["--term", term.as_str()]);
+    }
+    args.extend(["--term", "old_func", "--kb-request"]);
+    let value = request(&p, &args);
+    assert!(
+        gap_codes(&value).contains(&"kb_objects_truncated"),
+        "{value}"
+    );
+}

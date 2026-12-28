@@ -58,9 +58,10 @@ fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>
     let Some((revision, located)) = kb_revision(git, inspect, &default, &head)? else {
         return not_synced();
     };
+    let (named, truncated) = named_objects(git, inspect, &revision)?;
     let objects = match &located {
-        Some(located) => review_objects(git, inspect, located)?,
-        None => named_objects(git, inspect, &revision)?,
+        Some(located) => [review_objects(git, located)?, named].concat(),
+        None => named,
     };
     if objects.is_empty() && inspect.mode != Mode::Map {
         return Ok(Plan::gaps_only(config, vec![NOTHING_TO_QUERY]));
@@ -77,6 +78,7 @@ fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>
             purpose,
             revision,
             objects,
+            truncated,
         },
     ))
 }
@@ -279,7 +281,14 @@ fn glob_matches(pattern: &[u8], text: &[u8]) -> bool {
 }
 
 /// The typed names, each only if a file at `revision` that the review would scan has it.
-fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Object>, Failure> {
+/// The supplied terms found at `revision`, and whether some terms were not searched. Each term
+/// costs a search of the whole tree, so at most `MAX_OBJECTS + 1` distinct terms are searched;
+/// the rest are left out and reported as truncated.
+fn named_objects(
+    git: &Git,
+    inspect: &Inspect,
+    revision: &str,
+) -> Result<(Vec<Object>, bool), Failure> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
     let mut blobs: Option<HashMap<Vec<u8>, String>> = None;
@@ -290,12 +299,13 @@ fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Obj
         .iter()
         .filter(|term| !term.is_empty() && !term.chars().any(char::is_control))
     {
-        if found.len() > MAX_OBJECTS {
-            break;
-        }
-        if !seen.insert(term.as_str()) {
+        if seen.contains(term.as_str()) {
             continue;
         }
+        if found.len() > MAX_OBJECTS || seen.len() > MAX_OBJECTS {
+            return Ok((found, true));
+        }
+        seen.insert(term.as_str());
         let files: Vec<RepoPath> = git
             .grep_files(revision, term)?
             .into_iter()
@@ -320,7 +330,7 @@ fn named_objects(git: &Git, inspect: &Inspect, revision: &str) -> Result<Vec<Obj
             });
         }
     }
-    Ok(found)
+    Ok((found, false))
 }
 
 /// Whether one of `files` is a file the review reads: not binary and not over the size limit,
@@ -345,9 +355,9 @@ fn has_scannable_file(
 }
 
 /// The changed files that exist at the merge base, the declarations on their changed lines at
-/// the merge base, and the typed names found there. Paths the review skips (`.env*`, keys) and
+/// the merge base (the typed names are added by [`named_objects`]). Paths the review skips (`.env*`, keys) and
 /// paths that are not UTF-8 are left out.
-fn review_objects(git: &Git, inspect: &Inspect, located: &Located) -> Result<Vec<Object>, Failure> {
+fn review_objects(git: &Git, located: &Located) -> Result<Vec<Object>, Failure> {
     let before = git.inventory(Some(&located.old))?;
     let ids: HashMap<&[u8], &str> = before
         .iter()
@@ -397,7 +407,6 @@ fn review_objects(git: &Git, inspect: &Inspect, located: &Located) -> Result<Vec
                 native_id,
             }),
     );
-    objects.extend(named_objects(git, inspect, &located.old)?);
     Ok(objects)
 }
 
