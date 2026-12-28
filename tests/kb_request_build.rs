@@ -830,6 +830,104 @@ fn a_replace_ref_does_not_make_an_unrelated_commit_synchronized() {
     }
 }
 
+// ---- review round 4: every refspec of every remote, grafts ----
+
+#[test]
+fn another_remote_that_writes_through_the_head_symref_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    let fork = bare_repo(&p, "fork.git");
+    p.fx.git(&["remote", "add", "evil", &fork]);
+    p.fx.git(&[
+        "config",
+        "remote.evil.fetch",
+        "+refs/heads/topic:refs/remotes/origin/HEAD",
+    ]);
+    not_synced(&p);
+}
+
+#[test]
+fn the_mapped_remote_with_a_second_refspec_into_the_default_ref_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&[
+        "config",
+        "--add",
+        "remote.origin.fetch",
+        "+refs/heads/topic:refs/remotes/origin/main",
+    ]);
+    not_synced(&p);
+}
+
+#[test]
+fn the_mapped_remote_with_a_second_refspec_into_the_head_symref_is_not_synchronized() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&[
+        "config",
+        "--add",
+        "remote.origin.fetch",
+        "+refs/heads/topic:refs/remotes/origin/HEAD",
+    ]);
+    not_synced(&p);
+}
+
+#[test]
+fn the_standard_refspecs_of_the_mapped_remote_still_synchronize() {
+    for specs in [
+        &["+refs/heads/*:refs/remotes/origin/*"][..],
+        &["+refs/heads/main:refs/remotes/origin/main"],
+        &["refs/heads/main:refs/remotes/origin/main"],
+    ] {
+        let p = pushed();
+        configure(&p);
+        p.fx.git(&["config", "--unset-all", "remote.origin.fetch"]);
+        for spec in specs {
+            p.fx.git(&["config", "--add", "remote.origin.fetch", spec]);
+        }
+        let value = request(&p, &["map", "--kb-request"]);
+        assert!(gap_codes(&value).is_empty(), "{specs:?}: {value}");
+    }
+}
+
+#[test]
+fn a_grafts_file_does_not_make_an_unrelated_commit_synchronized() {
+    let p = pushed();
+    configure(&p);
+    p.fx.git(&["switch", "-q", "--orphan", "alien"]);
+    p.fx.write("alien.py", "def alien_func():\n    return 1\n");
+    p.fx.commit("Unrelated history");
+    let alien = p.fx.rev("HEAD");
+    let grafts = p.fx.repo.join(".git").join("info");
+    std::fs::create_dir_all(&grafts).expect("dir");
+    std::fs::write(grafts.join("grafts"), format!("{alien} {}\n", p.main)).expect("write");
+    for args in [
+        &["map", "--kb-request"][..],
+        &["trace", "alien_func", "--kb-request"],
+    ] {
+        let value = request(&p, args);
+        assert_eq!(value["requests"], json!([]), "{args:?}: {value}");
+        assert_eq!(gap_codes(&value), ["kb_not_synced"], "{args:?}");
+        assert!(!value.to_string().contains(&alien), "{args:?}");
+    }
+}
+
+#[test]
+fn the_not_synced_message_names_the_ways_out() {
+    let p = pushed();
+    let value = request(&p, &["map", "--kb-request"]);
+    assert_eq!(value["enabled"], json!(false));
+    configure(&p);
+    p.fx.git(&["remote", "set-head", "origin", "--delete"]);
+    let value = request(&p, &["map", "--kb-request"]);
+    let message = value["gaps"][0]["message"].as_str().expect("message");
+    assert!(
+        message.contains("git remote set-head <name> --auto")
+            && message.contains("push to the default branch"),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_review_base_that_is_not_in_the_default_branch_is_not_synchronized() {
     let p = pushed();

@@ -84,7 +84,7 @@ pub struct Gap {
 
 pub const NOT_SYNCED: Gap = Gap {
     code: "kb_not_synced",
-    message: "The revision is not in a remote-tracking ref of a mapped remote, so the knowledge base cannot know it. Push or fetch, then ask again.",
+    message: "The revision is not in the default branch of a mapped remote, so the knowledge base cannot know it. Fetch, run `git remote set-head <name> --auto`, or push to the default branch, then ask again.",
 };
 pub const REPO_NOT_MAPPED: Gap = Gap {
     code: "kb_repo_not_mapped",

@@ -227,15 +227,16 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `review --base`：`objects`：在 merge base 上存在的變更檔（`file`）；變更行在 merge base 上所屬的宣告，以及在那裡找得到的 `--term`（`symbol`）
 - `review --staged`、`--worktree`：`objects`：同上，比對對象是該 revision
 
-**revision。** 每個指令都一樣：被檢查的 revision（head，即 `--head`，否則 `HEAD`）和對應 remote 預設分支的 merge base。預設分支是 `refs/remotes/<name>/<default>` 在上次 fetch 或 push 時的 commit，`<default>` 是符號 ref `refs/remotes/<name>/HEAD` 指向的分支。head 本來就在該分支裡時，它自己就是 merge base。其他一律不送，連別的 remote-tracking 分支已經有的 head 也不送：本機 ref 證明不了伺服器有什麼，所以只認預設分支。`review --base` 用它本來就會算的 merge base，而且這個 commit 必須在預設分支裡。找不到 `refs/remotes/<name>/HEAD` 時，執行 `git remote set-head <name> --auto`（clone 會設好，`git remote add` 不會）。這段流程的 Git 一律關閉 replace objects，所以 `refs/replace/` 改不了歷史。
+**revision。** 每個指令都一樣：被檢查的 revision（head，即 `--head`，否則 `HEAD`）和對應 remote 預設分支的 merge base。預設分支是 `refs/remotes/<name>/<default>` 在上次 fetch 或 push 時的 commit，`<default>` 是符號 ref `refs/remotes/<name>/HEAD` 指向的分支。head 本來就在該分支裡時，它自己就是 merge base。其他一律不送，連別的 remote-tracking 分支已經有的 head 也不送：本機 ref 證明不了伺服器有什麼，所以只認預設分支。`review --base` 用它本來就會算的 merge base，而且這個 commit 必須在預設分支裡。找不到 `refs/remotes/<name>/HEAD` 時，執行 `git remote set-head <name> --auto`（clone 會設好，`git remote add` 不會）。這段流程的 Git 一律關閉 replace objects，所以 `refs/replace/` 改不了歷史；`.git/info/grafts` 可以偽造祖先關係，所以只要這個檔案存在，就視為未同步。
 
 只有對應的那個 remote 算：它的 fetch 網址在 `repos` 裡，而且它的每個 push 網址都是同一個 repo。只有 `pushurl` 在 `repos` 的 remote 不算已對應。比對的網址是 Git 實際會用的那個（`git remote get-url`），已套用 `insteadOf` 和 `pushInsteadOf`。出現下列任一情況，就視為未同步：
 
-- 另一個 remote 的 fetch refspec，其目的地可能寫入預設分支的 ref：每個目的地都拿來和該 ref 比對，`*` 代表任意文字，英文字母不分大小寫（在不分大小寫的檔案系統上，`Origin` 和 `origin` 是同一個 ref），讀不懂的目的地一律當成會寫入；
+- 任何 remote（包含對應的那個）的 fetch refspec，其目的地可能寫入預設分支的 ref，或 `refs/remotes/<name>/HEAD`（寫入這個符號 ref 會連動改掉預設分支）：每個目的地都拿來和這兩個 ref 比對，`*` 代表任意文字，英文字母不分大小寫（在不分大小寫的檔案系統上，`Origin` 和 `origin` 是同一個 ref），讀不懂的目的地一律當成會寫入。對應的 remote 只有兩種 refspec 放行：`refs/heads/*` 對應到 `refs/remotes/<name>/*`，以及 `refs/heads/<default>` 對應到 `refs/remotes/<name>/<default>`；
+- `.git/info/grafts` 存在；
 - `git remote` 列出的某個 remote，在 Git 設定裡沒有 `remote.<name>.url`（例如只有 `fetch` 或 `pushurl`），或 `.git/remotes`、`.git/branches` 裡有任何檔案；這兩種舊式定義可以從任何地方 fetch，而 `git remote` 不會列出它們；
 - 沒有 `refs/remotes/<name>/HEAD`，或它指向的 ref 不存在。
 
-預設分支的 ref 仍可能過期，也可能被惡意的本機設定強制改寫；Git 在這些設定之外做的 push 或 fetch（例如 `git push <url>`）也看不到；binary 無法向服務確認。含控制字元（換行、tab、NUL）的 `--term` 會被略過。否則 `requests` 是空的，`gaps` 說明原因。每個 gap 是 `{code, message}`：
+預設分支的 ref 仍可能過期，也可能被惡意的本機設定強制改寫，或被 `git remote set-head <name> <branch>`（一般的指令）改成指向另一個分支，讓那個分支變成預設分支；Git 在這些設定之外做的 push 或 fetch（例如 `git push <url>`）也看不到；binary 無法向服務確認。含控制字元（換行、tab、NUL）的 `--term` 會被略過。否則 `requests` 是空的，`gaps` 說明原因。每個 gap 是 `{code, message}`：
 
 - `kb_not_synced`：這個 revision 沒有可信的預設分支 ref 可比對，或不在其中。先 fetch、執行 `git remote set-head <name> --auto`，或 push 到預設分支，再問一次
 - `kb_repo_not_mapped`：checkout 的 remote 沒有一個在 `repos` 裡

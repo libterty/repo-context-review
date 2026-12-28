@@ -4,7 +4,8 @@
 //! `refs/remotes/<name>/HEAD` points to, as of the last fetch. Local refs cannot prove what a
 //! server has, so nothing else counts: not the head, not another branch of the remote. The
 //! head, and any name that exists only there, never leave this process. Git runs with replace
-//! objects off, so a replacement cannot change what is an ancestor of what.
+//! objects off, and a `.git/info/grafts` file makes the revision not synchronized, so neither
+//! can change what is an ancestor of what.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -41,6 +42,9 @@ pub(super) fn request_json(git: &Git, inspect: &Inspect) -> Result<String, Failu
 
 fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>, Failure> {
     let git = &git.without_replace_objects();
+    if git.has_grafts()? {
+        return Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
+    }
     let remotes = mapped_remotes(git, config)?;
     let repo = match single_repo(&remotes) {
         Ok(repo) => repo,
@@ -169,8 +173,9 @@ fn single_repo<'c>(remotes: &[Mapped<'c>]) -> Result<&'c RepoRef, Gap> {
 
 /// The commit the default branch of a mapped remote had at the last fetch, or `None` when no
 /// such commit can be trusted. Not trusted: a remote with no `remote.<name>.url`, any legacy
-/// `.git/remotes` or `.git/branches` file (it may fetch anywhere), another remote whose fetch
-/// refspec could write the default-branch ref, a missing `refs/remotes/<name>/HEAD` (run
+/// `.git/remotes` or `.git/branches` file (it may fetch anywhere), a fetch refspec (of any
+/// remote) that could write the default-branch ref or the `HEAD` symref, unless it is one of
+/// the two standard refspecs of the mapped remote, a missing `refs/remotes/<name>/HEAD` (run
 /// `git remote set-head <name> --auto`) and a ref that does not exist.
 fn default_branch(git: &Git, remotes: &[Mapped<'_>]) -> Result<Option<String>, Failure> {
     let with_url: HashSet<String> = git
@@ -196,10 +201,12 @@ fn default_branch(git: &Git, remotes: &[Mapped<'_>]) -> Result<Option<String>, F
         if target.len() <= own.len() || !target.starts_with(&own) {
             continue;
         }
-        if refspecs
-            .iter()
-            .any(|(name, spec)| *name != remote.name && may_write(spec, &target))
-        {
+        let head = format!("{own}HEAD");
+        let default = &target[own.len()..];
+        if refspecs.iter().any(|(name, spec)| {
+            (may_write(spec, &target) || may_write(spec, &head))
+                && !(*name == remote.name && is_standard(spec, &own, default))
+        }) {
             continue;
         }
         if let Some(commit) = git.resolve_commit(&target)? {
@@ -207,6 +214,14 @@ fn default_branch(git: &Git, remotes: &[Mapped<'_>]) -> Result<Option<String>, F
         }
     }
     Ok(None)
+}
+
+/// The two refspecs a mapped remote is expected to have: every branch into its own
+/// `refs/remotes/<name>/` (`own`), or the default branch alone into its ref. Nothing else of
+/// the remote's own is let through, so another source cannot write the default-branch ref.
+fn is_standard(refspec: &str, own: &str, default: &str) -> bool {
+    let spec = refspec.strip_prefix('+').unwrap_or(refspec);
+    spec == format!("refs/heads/*:{own}*") || spec == format!("refs/heads/{default}:{own}{default}")
 }
 
 /// Whether fetching with `refspec` could write `reference`. The destination is matched with
@@ -420,6 +435,27 @@ mod tests {
             "+refs/heads/*:refs/remotes/origin/main2",
         ] {
             assert!(!may_write(miss, DEFAULT), "{miss}");
+        }
+    }
+
+    #[test]
+    fn only_the_two_standard_refspecs_are_standard() {
+        let own = "refs/remotes/origin/";
+        for yes in [
+            "+refs/heads/*:refs/remotes/origin/*",
+            "refs/heads/*:refs/remotes/origin/*",
+            "+refs/heads/main:refs/remotes/origin/main",
+        ] {
+            assert!(is_standard(yes, own, "main"), "{yes}");
+        }
+        for no in [
+            "+refs/heads/topic:refs/remotes/origin/main",
+            "+refs/heads/topic:refs/remotes/origin/HEAD",
+            "+refs/heads/*:refs/remotes/Origin/*",
+            "+refs/*:refs/remotes/origin/*",
+            "+refs/heads/main:refs/remotes/origin/HEAD",
+        ] {
+            assert!(!is_standard(no, own, "main"), "{no}");
         }
     }
 

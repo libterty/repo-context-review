@@ -228,6 +228,14 @@ impl Git {
         Ok(false)
     }
 
+    /// Whether the repository has a `info/grafts` file, which can fake ancestry and which
+    /// `GIT_NO_REPLACE_OBJECTS` does not switch off in every Git version.
+    pub fn has_grafts(&self) -> Result<bool, String> {
+        let out = self.run(&os_args(&["rev-parse", "--git-path", "info/grafts"]))?;
+        let relative = PathBuf::from(os_from_bytes(out.strip_suffix(b"\n").unwrap_or(&out)));
+        Ok(self.dir().join(relative).exists())
+    }
+
     /// `(remote name, refspec)` for every `remote.<name>.fetch` value.
     pub fn fetch_refspecs(&self) -> Result<Vec<(String, String)>, String> {
         let args = os_args(&["config", "-z", "--get-regexp", REMOTE_FETCH_KEYS]);
