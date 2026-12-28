@@ -269,14 +269,14 @@ Each item has `use`, `evidence_id`, `object` (`type`, `native_id`, `revision`, a
 
 **What fails, and the gap.** Each failure below has exactly one gap, no items, and exit 0.
 
-- `kb_unavailable`: a transport error (connection refused, timeout, any other), or HTTP 408, 500, 502, 503 or 504
+- `kb_unavailable`: a transport error (connection refused, timeout, any other), or HTTP 408, 500, 502, 503 or 504, or a 200 whose gaps include `deadline_exceeded` (the service ran out of time; whatever else came with it is not used)
 - `kb_access_denied`: HTTP 401, 403 or 404, or an `error/v1` body with `unsupported_audience`. A missing repository looks the same as a refused one on purpose, and nothing is inferred about which it was
 - `kb_version_mismatch`: HTTP 400 with an `error/v1` body (`schema`, and `error` with `code` and a `message`) whose code is `unsupported_schema_version`, or a 200 whose `schema` is not `query-response/v1`
 - `kb_quota_exhausted`: HTTP 429. The tool does not retry, and neither should the agent in the same run
 - `kb_bad_response`: any other status, an HTTP 400 whose body is not an `error/v1` as above, or an answer that cannot be read, is larger than 4 MiB, is not a JSON object, has no `schema`, lacks or mistypes `snapshot`, `complete`, `gaps` or `items`, or has a `revision` that is not a full SHA
 - `kb_revision_mismatch`: the answer is for another revision than the one asked about
 
-**What is dropped from a 200.** The answer's gaps `permission_unverified`, `policy_changed`, `snapshot_unavailable` and `snapshot_fenced` mean the answer cannot be trusted, wherever they stand in the list: they pass through as `kb_permission_unverified`, `kb_policy_changed`, `kb_snapshot_unavailable` and `kb_snapshot_fenced`, `status` is `failed`, and every item is dropped. Otherwise each item is checked alone and dropped whole when:
+**What is dropped from a 200.** The answer's gaps `policy_changed`, `snapshot_unavailable` and `snapshot_fenced` mean the answer cannot be trusted, wherever they stand in the list: they pass through as `kb_policy_changed`, `kb_snapshot_unavailable` and `kb_snapshot_fenced`, `status` is `failed`, and every item is dropped. Otherwise each item is checked alone and dropped whole when:
 
 - it is not an object or has no evidence;
 - its object is a commit, file or symbol at another revision than the one asked about;
@@ -285,7 +285,7 @@ Each item has `use`, `evidence_id`, `object` (`type`, `native_id`, `revision`, a
 - its `evidence_id`, timestamp (a real UTC time: month 1 to 12, a day that exists in that month and year, hour 0 to 23, minute and second 0 to 59), locator (an `http` or `https` URL of at most 2048 characters with a host, no credentials and no whitespace or control characters), object type, native ID (at most 1024 characters), revision or sensitivity is missing, empty, not what the contract allows, or has a control character;
 - its `excerpt` is not a string.
 
-Only the first 200 items are read. When anything is dropped the result has one `kb_items_dropped` gap, with no count and no reason, since either could tell more than the items would; when an excerpt was dropped for the budget, `kb_excerpt_over_limit`. The answer's own gaps pass through with a `kb_` prefix when this tool knows them (`kb_partial_history`, `kb_excerpt_withheld`, `kb_relations_unavailable`, `kb_relations_truncated`). Any other gap name, which a later version of the service may add, becomes one `kb_gap_unrecognized` and is never repeated, and `complete: false` with no gap at all is `kb_incomplete`. With `status` `partial` the items may be used, with the gaps said next to them.
+Only the first 200 items are read. When anything is dropped the result has one `kb_items_dropped` gap, with no count and no reason, since either could tell more than the items would; when an excerpt was dropped for the budget, `kb_excerpt_over_limit`. The answer's own gaps pass through with a `kb_` prefix when this tool knows them (`kb_partial_history`, `kb_excerpt_withheld`, `kb_relations_unavailable`, `kb_relations_truncated`, `kb_item_unavailable`, `kb_permission_unverified`). The last two keep the items: the service returns only items that passed its second permission check, so `kb_permission_unverified` means some other data in the repository could not be verified and was left out by the service, and `kb_item_unavailable` means it left out an item it could not read. Any other gap name, which a later version of the service may add, becomes one `kb_gap_unrecognized` and is never repeated, and `complete: false` with no gap at all is `kb_incomplete`. With `status` `partial` the items may be used, with the gaps said next to them.
 
 Fields it does not know, a `snapshot` with more than `generation`, and reasons such as `relation` are accepted and ignored.
 
@@ -294,7 +294,7 @@ Fields it does not know, a `snapshot` with more than `generation`, and reasons s
 | Answer size read | 4 MiB, more is `kb_bad_response` |
 | Request file | 64 KiB |
 | Items read | 200 |
-| Gap names kept | 64 (every name is checked for the four that drop all items) |
+| Gap names kept | 64 (every name is checked for the three that drop all items) |
 | Excerpt characters | the request's `max_excerpt_chars`, at most 32,000, for all items together; 4,000 when the request has none |
 
 ### `diagram`

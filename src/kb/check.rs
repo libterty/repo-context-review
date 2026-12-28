@@ -73,14 +73,12 @@ pub const GAP_UNRECOGNIZED: Gap = Gap {
     message: "The answer names a gap this tool does not know, so it counts as incomplete.",
 };
 
-/// Gaps of the answer that this tool knows. The first four say the answer cannot be trusted
-/// (permissions or the snapshot changed), so every item is dropped with them; the rest only say
-/// what is missing.
-static BLOCKING: [Gap; 4] = [
-    Gap {
-        code: "kb_permission_unverified",
-        message: "The knowledge base could not verify permissions; nothing from it was used.",
-    },
+/// Gaps of the answer that this tool knows. The first three say the answer cannot be trusted
+/// (the policy or the snapshot changed), so every item is dropped with them; the rest only say
+/// what is missing. `permission_unverified` is among the latter: the service returns only items
+/// that passed its second permission check, and the gap says other data in the repository has a
+/// stale check.
+static BLOCKING: [Gap; 3] = [
     Gap {
         code: "kb_policy_changed",
         message: "The access policy changed while the knowledge base answered; nothing from it was used.",
@@ -94,7 +92,15 @@ static BLOCKING: [Gap; 4] = [
         message: "The snapshot for this revision was withdrawn; nothing from the knowledge base was used.",
     },
 ];
-static INFORMATIVE: [Gap; 4] = [
+static INFORMATIVE: [Gap; 6] = [
+    Gap {
+        code: "kb_permission_unverified",
+        message: "Some knowledge base data could not be verified and was left out by the service.",
+    },
+    Gap {
+        code: "kb_item_unavailable",
+        message: "The knowledge base left out an item it could not read.",
+    },
     Gap {
         code: "kb_partial_history",
         message: "The knowledge base has only part of the history.",
@@ -245,6 +251,10 @@ fn usable(asked: &Asked, body: &[u8]) -> Checked {
     {
         return Checked::failed(&REVISION_MISMATCH);
     }
+    // The service ran out of time: the same as not answering, whatever else came with it.
+    if says_deadline_exceeded(&value) {
+        return Checked::failed(&UNAVAILABLE);
+    }
     let mut gaps = answer.gaps;
     if gaps
         .iter()
@@ -271,6 +281,14 @@ fn usable(asked: &Asked, body: &[u8]) -> Checked {
         revision: answer.revision,
         snapshot: answer.snapshot,
     }
+}
+
+/// Whether the answer names `deadline_exceeded`, anywhere in its gap list.
+fn says_deadline_exceeded(answer: &Value) -> bool {
+    answer
+        .get("gaps")
+        .and_then(Value::as_array)
+        .is_some_and(|list| list.iter().any(|name| name == "deadline_exceeded"))
 }
 
 /// `Some(None)` for `null`, `Some(Some(_))` for a snapshot, `None` for anything else.

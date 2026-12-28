@@ -269,14 +269,14 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 **什麼會失敗，缺口是什麼。** 下面每一種失敗都剛好一個缺口、沒有項目、exit 0。
 
-- `kb_unavailable`：傳輸錯誤（連線被拒、逾時或其他），或 HTTP 408、500、502、503、504
+- `kb_unavailable`：傳輸錯誤（連線被拒、逾時或其他），或 HTTP 408、500、502、503、504，或回覆是 200 但缺口含 `deadline_exceeded`（服務超過時限；同一份回覆的其他內容都不採用）
 - `kb_access_denied`：HTTP 401、403、404，或 `error/v1` 內容的 `code` 是 `unsupported_audience`。repository 不存在和被拒絕在設計上看起來一樣，不能從中推論是哪一種
 - `kb_version_mismatch`：HTTP 400 且內容是 `error/v1`（有 `schema`，以及帶 `code` 和 `message` 的 `error`）、`code` 是 `unsupported_schema_version`，或 200 的 `schema` 不是 `query-response/v1`
 - `kb_quota_exhausted`：HTTP 429。工具不重試，同一次執行裡 Agent 也不該重試
 - `kb_bad_response`：其他狀態碼、HTTP 400 但內容不是上述 `error/v1`，或回覆讀不了、超過 4 MiB、不是 JSON 物件、沒有 `schema`、缺少或寫錯 `snapshot`、`complete`、`gaps`、`items`，或 `revision` 不是完整 SHA
 - `kb_revision_mismatch`：回覆是另一個 revision 的，不是要求的那個
 
-**200 裡什麼會被丟掉。** 回覆的缺口 `permission_unverified`、`policy_changed`、`snapshot_unavailable`、`snapshot_fenced` 表示回覆不可信，不論排在清單的哪個位置：它們會變成 `kb_permission_unverified`、`kb_policy_changed`、`kb_snapshot_unavailable`、`kb_snapshot_fenced`，`status` 為 `failed`，所有項目都丟掉。除此之外，每個項目單獨檢查，符合下列任一項就整個丟掉：
+**200 裡什麼會被丟掉。** 回覆的缺口 `policy_changed`、`snapshot_unavailable`、`snapshot_fenced` 表示回覆不可信，不論排在清單的哪個位置：它們會變成 `kb_policy_changed`、`kb_snapshot_unavailable`、`kb_snapshot_fenced`，`status` 為 `failed`，所有項目都丟掉。除此之外，每個項目單獨檢查，符合下列任一項就整個丟掉：
 
 - 不是物件，或沒有 evidence；
 - 它的 object 是 commit、file 或 symbol，但 revision 不是要求的那個；
@@ -285,7 +285,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `evidence_id`、時間戳記（要是真實存在的 UTC 時間：月 1 到 12、該年該月有的日、時 0 到 23、分和秒 0 到 59）、locator（`http` 或 `https` 網址，最多 2048 字元，有主機名稱，沒有帳密，沒有空白或控制字元）、object 的 type、native ID（最多 1024 字元）、revision 或 sensitivity 缺少、是空的、不是契約允許的格式，或含有控制字元；
 - `excerpt` 不是字串。
 
-只讀前 200 個項目。只要有東西被丟掉，結果就有一個 `kb_items_dropped` 缺口，不附數量也不附原因，因為兩者都可能透露比項目本身更多的資訊；有 excerpt 因額度被丟掉時，另有 `kb_excerpt_over_limit`。回覆自己的缺口，工具認得的會加上 `kb_` 前綴帶出來（`kb_partial_history`、`kb_excerpt_withheld`、`kb_relations_unavailable`、`kb_relations_truncated`）。其他缺口名稱（之後的服務版本可能新增）合併成一個 `kb_gap_unrecognized`，內容不會重複出來；`complete: false` 卻沒有任何缺口時，是 `kb_incomplete`。`status` 為 `partial` 時，項目仍然可以用，缺口就寫在旁邊。
+只讀前 200 個項目。只要有東西被丟掉，結果就有一個 `kb_items_dropped` 缺口，不附數量也不附原因，因為兩者都可能透露比項目本身更多的資訊；有 excerpt 因額度被丟掉時，另有 `kb_excerpt_over_limit`。回覆自己的缺口，工具認得的會加上 `kb_` 前綴帶出來（`kb_partial_history`、`kb_excerpt_withheld`、`kb_relations_unavailable`、`kb_relations_truncated`、`kb_item_unavailable`、`kb_permission_unverified`）。後兩個不會丟掉項目：服務只會回傳通過第二次權限檢查的項目，所以 `kb_permission_unverified` 是指儲存庫裡其他資料無法驗證、已被服務略過，`kb_item_unavailable` 是指服務略過了一個讀不到的項目。其他缺口名稱（之後的服務版本可能新增）合併成一個 `kb_gap_unrecognized`，內容不會重複出來；`complete: false` 卻沒有任何缺口時，是 `kb_incomplete`。`status` 為 `partial` 時，項目仍然可以用，缺口就寫在旁邊。
 
 不認得的欄位、帶有 `generation` 以外內容的 `snapshot`，以及 `relation` 這類 reason，都會接受並忽略。
 
@@ -294,7 +294,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 讀取的回覆大小 | 4 MiB，超過算 `kb_bad_response` |
 | 請求檔 | 64 KiB |
 | 讀取的項目 | 200 |
-| 保留的缺口名稱 | 64（每個名稱都會檢查是不是那四個會丟掉所有項目的缺口） |
+| 保留的缺口名稱 | 64（每個名稱都會檢查是不是那三個會丟掉所有項目的缺口） |
 | excerpt 字元數 | 請求的 `max_excerpt_chars`，最多 32,000，所有項目合計；請求沒有寫時是 4,000 |
 
 ### `diagram`

@@ -494,12 +494,7 @@ fn an_item_recorded_after_as_of_is_dropped() {
 #[test]
 fn a_gap_that_says_permissions_or_the_snapshot_cannot_be_trusted_drops_every_item() {
     let fx = Fixture::minimal();
-    for gap in [
-        "permission_unverified",
-        "policy_changed",
-        "snapshot_unavailable",
-        "snapshot_fenced",
-    ] {
+    for gap in ["policy_changed", "snapshot_unavailable", "snapshot_fenced"] {
         let body = with_gaps(response(&[item(Some("secret-ish"))]), &[gap]);
         let result = check200(&fx, &body);
         assert_eq!(result["status"], "failed", "{gap}");
@@ -507,6 +502,54 @@ fn a_gap_that_says_permissions_or_the_snapshot_cannot_be_trusted_drops_every_ite
         assert_eq!(items(&result).len(), 0, "{gap}");
         assert!(!result.to_string().contains("secret-ish"));
     }
+}
+
+#[test]
+fn a_deadline_exceeded_answer_is_the_service_being_unavailable() {
+    let fx = Fixture::minimal();
+    // Shaped like the service's reply: no items, one gap.
+    let body = with_gaps(response(&[]), &["deadline_exceeded"]);
+    let result = check200(&fx, &body);
+    assert_eq!(result["status"], "failed");
+    assert_eq!(codes(&result), ["kb_unavailable"]);
+    assert_eq!(items(&result).len(), 0);
+    // Wherever it stands, and whatever items come with it, nothing is used.
+    let mut names = vec!["excerpt_withheld"; 64];
+    names.push("deadline_exceeded");
+    let body = with_gaps(response(&[item(Some("late"))]), &names);
+    let result = check200(&fx, &body);
+    assert_eq!(result["status"], "failed");
+    assert_eq!(codes(&result), ["kb_unavailable"]);
+    assert_eq!(items(&result).len(), 0);
+    assert!(!result.to_string().contains("late"));
+}
+
+#[test]
+fn an_item_the_service_could_not_read_is_an_informative_gap_and_items_stay() {
+    let fx = Fixture::minimal();
+    let body = with_gaps(response(&[item(Some("kept"))]), &["item_unavailable"]);
+    let result = check200(&fx, &body);
+    assert_eq!(result["status"], "partial");
+    assert_eq!(codes(&result), ["kb_item_unavailable"]);
+    assert_eq!(items(&result).len(), 1);
+    assert_eq!(
+        result["gaps"][0]["message"],
+        "The knowledge base left out an item it could not read."
+    );
+}
+
+#[test]
+fn unverified_permissions_elsewhere_is_an_informative_gap_and_items_stay() {
+    let fx = Fixture::minimal();
+    let body = with_gaps(response(&[item(Some("kept"))]), &["permission_unverified"]);
+    let result = check200(&fx, &body);
+    assert_eq!(result["status"], "partial");
+    assert_eq!(codes(&result), ["kb_permission_unverified"]);
+    assert_eq!(items(&result).len(), 1);
+    assert_eq!(
+        result["gaps"][0]["message"],
+        "Some knowledge base data could not be verified and was left out by the service."
+    );
 }
 
 #[test]

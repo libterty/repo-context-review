@@ -1084,7 +1084,7 @@ const KB_CHECK_ITEM_KEYS: [&str; 9] = [
     "excerpt",
     "excerpt_withheld",
 ];
-const KB_CHECK_GAPS: [&str; 18] = [
+const KB_CHECK_GAPS: [&str; 19] = [
     "kb_unavailable",
     "kb_access_denied",
     "kb_version_mismatch",
@@ -1103,6 +1103,7 @@ const KB_CHECK_GAPS: [&str; 18] = [
     "kb_excerpt_withheld",
     "kb_relations_unavailable",
     "kb_relations_truncated",
+    "kb_item_unavailable",
 ];
 
 /// The part of the `kb-check` section of a document up to the next `###` heading.
