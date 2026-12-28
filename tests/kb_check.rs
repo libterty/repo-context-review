@@ -1237,3 +1237,52 @@ fn the_same_answer_gives_the_same_bytes_every_time() {
     assert!(!first.is_empty());
     assert_eq!(first, second);
 }
+
+#[test]
+fn deadline_exceeded_wins_over_a_revision_mismatch() {
+    let fx = Fixture::minimal();
+    let mut body = with_gaps(response(&[item(Some("late"))]), &["deadline_exceeded"]);
+    body["revision"] = json!(OTHER);
+    let result = check200(&fx, &body);
+    assert_eq!(result["status"], "failed");
+    assert_eq!(codes(&result), ["kb_unavailable"]);
+    assert_eq!(items(&result).len(), 0);
+}
+
+#[test]
+fn only_the_direct_hit_reasons_can_be_outward() {
+    let fx = Fixture::minimal();
+    let reasons = [
+        "requested_object",
+        "text_match",
+        "recent",
+        "relation",
+        "relation_v2",
+        "neighbor",
+        "other_thing",
+        "Not A Name",
+    ];
+    let mut bodies = Vec::new();
+    for reason in reasons {
+        let mut one = item(Some("public text"));
+        set_evidence(&mut one, "sensitivity", json!("public"));
+        one["reason"] = json!(reason);
+        bodies.push(one);
+    }
+    let result = check(
+        &fx,
+        &["--status", "200", "--revision", REV, "--use", "outward"],
+        &response(&bodies),
+    );
+    let uses: Vec<&str> = items(&result)
+        .iter()
+        .map(|i| i["use"].as_str().expect("use"))
+        .collect();
+    assert_eq!(
+        uses,
+        [
+            "outward", "outward", "outward", "internal", "internal", "internal", "internal",
+            "internal"
+        ]
+    );
+}

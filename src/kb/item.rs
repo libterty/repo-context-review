@@ -152,14 +152,19 @@ impl Item {
     }
 }
 
-/// Outward only when the outward query returned the item with its excerpt and the item is
-/// `public`: text of anything less open may not go to every reader of a pull request. A
-/// `relation` item is never outward: it is the evidence a link points to, and the link itself
-/// may come from evidence that is not public.
+/// The reasons of a direct hit, the ones `query-response/v1` services give an item that the
+/// request asked for. Any other reason (`relation`, a later one, `other`) is not one of them.
+const DIRECT_HIT_REASONS: [&str; 3] = ["requested_object", "text_match", "recent"];
+
+/// Outward only when the outward query returned the item with its excerpt, the item is
+/// `public` and it is a direct hit: text of anything less open may not go to every reader of a
+/// pull request. Any other reason is internal, a `relation` one included: it is the evidence a
+/// link points to, and the link itself may come from evidence that is not public. An allowlist,
+/// so a reason added later is internal until this tool is changed to know it.
 fn tag(audience: Use, has_excerpt: bool, sensitivity: &str, reason: &str) -> &'static str {
-    match (audience, has_excerpt, sensitivity, reason) {
-        (_, _, _, "relation") => "internal",
-        (Use::Outward, true, "public", _) => "outward",
+    let direct = DIRECT_HIT_REASONS.contains(&reason);
+    match (audience, has_excerpt, sensitivity, direct) {
+        (Use::Outward, true, "public", true) => "outward",
         _ => "internal",
     }
 }

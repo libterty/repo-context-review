@@ -246,16 +246,16 @@ fn usable(asked: &Asked, body: &[u8]) -> Checked {
         Ok(answer) => answer,
         Err(gap) => return Checked::failed(gap),
     };
+    // The service ran out of time: the same as not answering, whatever else came with it.
+    if says_deadline_exceeded(&value) {
+        return Checked::failed(&UNAVAILABLE);
+    }
     if answer
         .revision
         .as_deref()
         .is_some_and(|r| r != asked.revision)
     {
         return Checked::failed(&REVISION_MISMATCH);
-    }
-    // The service ran out of time: the same as not answering, whatever else came with it.
-    if says_deadline_exceeded(&value) {
-        return Checked::failed(&UNAVAILABLE);
     }
     let mut gaps = answer.gaps;
     if gaps
