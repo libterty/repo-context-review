@@ -77,6 +77,30 @@ pub struct Expect<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Dropped;
 
+/// The bitemporal checks: a window that ends before it starts is dropped; with an `as_of`, the
+/// item must be recorded and valid by then (`valid_to` is exclusive). Times are fixed-width
+/// UTC text, so comparing the strings compares the instants.
+fn check_validity(evidence: &Value, recorded_at: &str, as_of: Option<&str>) -> Result<(), Dropped> {
+    let valid_from = timestamp(evidence.get("valid_from"))?;
+    let valid_to = evidence
+        .get("valid_to")
+        .map(|v| timestamp(Some(v)))
+        .transpose()?;
+    if valid_to
+        .as_deref()
+        .is_some_and(|to| to < valid_from.as_str())
+    {
+        return Err(Dropped);
+    }
+    if let Some(as_of) = as_of {
+        let ended = valid_to.as_deref().is_some_and(|to| to <= as_of);
+        if recorded_at > as_of || valid_from.as_str() > as_of || ended {
+            return Err(Dropped);
+        }
+    }
+    Ok(())
+}
+
 /// The item as the contract and the request allow it, with the excerpt still in place (the
 /// budget is the caller's, since it is shared by all items in order).
 pub fn read(value: &Value, expect: &Expect<'_>, audience: Use) -> Result<Item, Dropped> {
@@ -90,12 +114,7 @@ pub fn read(value: &Value, expect: &Expect<'_>, audience: Use) -> Result<Item, D
         check_scope(evidence, repo)?;
     }
     let recorded_at = timestamp(evidence.get("recorded_at"))?;
-    if expect
-        .as_of
-        .is_some_and(|as_of| recorded_at.as_str() > as_of)
-    {
-        return Err(Dropped);
-    }
+    check_validity(evidence, &recorded_at, expect.as_of)?;
     let sensitivity = sensitivity(evidence.get("sensitivity"))?;
     let excerpt = match value.get("excerpt") {
         None => None,

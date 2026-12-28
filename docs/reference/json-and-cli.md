@@ -281,7 +281,8 @@ Each item has `use`, `evidence_id`, `object` (`type`, `native_id`, `revision`, a
 - it is not an object or has no evidence;
 - its object is a commit, file or symbol at another revision than the one asked about;
 - its evidence does not say `schema` `evidence/v1`, or lacks or malforms a field that `evidence/v1` requires of its provenance, permissions or retention (`scope`, `binding`, `source`, `content_digest`, `retrieved_at`, `valid_from`, `acl_version`, `acl_checked_at`, `policy_epoch`, `retention`, and `event_time` unless the object is code); these fields are checked and not kept;
-- its `recorded_at` is after the request's `as_of`;
+- with an `as_of` in the request, its `recorded_at` or `valid_from` is after it, or its `valid_to` is at or before it (the validity window is half-open: `valid_to` itself is already outside);
+- its `valid_to` is before its `valid_from` (with or without an `as_of`);
 - its `evidence_id`, timestamp (a real UTC time: month 1 to 12, a day that exists in that month and year, hour 0 to 23, minute and second 0 to 59), locator (an `http` or `https` URL of at most 2048 characters with a host, no credentials and no whitespace or control characters), object type, native ID (at most 1024 characters), revision or sensitivity is missing, empty, not what the contract allows, or has a control character;
 - its `excerpt` is not a string.
 

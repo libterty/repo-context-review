@@ -190,7 +190,7 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--kb-request` | `map`、`trace`、`review` | 印出給選用知識庫服務的請求，取代報告。沒有受信任的設定檔時印出 `{"enabled": false}`。binary 不會連線，也不會讀 token 檔。見 [`--kb-request`](docs/reference/json-and-cli.zh-TW.md#--kb-request)。 |
 | `--status N` | `kb-check` | 回覆的 HTTP 狀態碼。 |
 | `--transport-error CODE` | `kb-check` | 傳輸層沒拿到回覆時的結束碼（1 到 255）。有這個旗標就不讀回覆內容。 |
-| `--request FILE` | `kb-check` | 這份回覆對應的請求本文。回覆要跟它的 `revision`、`as_of`、`max_excerpt_chars` 相符。這個和 `--revision` 要給一個。 |
+| `--request FILE` | `kb-check` | 這份回覆對應的請求本文。回覆要跟它的 `revision`、`repo`、`as_of`、`max_excerpt_chars` 相符：屬於其他 repository 的項目會被丟掉（`repo` 有寫但欄位不全會以 2 結束）；有 `as_of` 時，項目在該時間點必須已記錄且有效（`recorded_at`、`valid_from` 不晚於它，有 `valid_to` 的話要晚於它）；`valid_to` 早於 `valid_from` 的項目一律丟掉。這個和 `--revision` 要給一個。 |
 | `--revision SHA` | `kb-check` | 沒有 `--request` 時，直接給請求用的 revision 完整 SHA。 |
 | `--use AUDIENCE` | `kb-check` | `internal`（預設）或 `outward`：這份回覆是哪一個請求的。 |
 | `--base REF` | `review`、`check-draft` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。`check-draft` 要帶共同祖先的完整 SHA，名稱也會到那裡找。 |

@@ -491,6 +491,52 @@ fn an_item_recorded_after_as_of_is_dropped() {
     assert_eq!(items(&result).len(), 2);
 }
 
+fn kept_excerpts(fx: &Fixture, request: Value, given: &[Value]) -> (Value, Vec<String>) {
+    fx.write("request.json", &request.to_string());
+    let result = check(
+        fx,
+        &["--status", "200", "--request", "request.json"],
+        &response(given),
+    );
+    let kept = items(&result)
+        .iter()
+        .map(|i| i["excerpt"].as_str().expect("e").to_owned())
+        .collect();
+    (result, kept)
+}
+
+#[test]
+fn an_item_outside_its_validity_window_at_as_of_is_dropped() {
+    let fx = Fixture::minimal();
+    let request = json!({"revision": REV, "as_of": "2026-01-04T09:00:00Z"});
+    let mut not_yet = item(Some("not-yet"));
+    set_evidence(&mut not_yet, "valid_from", json!("2026-01-04T09:00:01Z"));
+    let mut ended = item(Some("ended"));
+    set_evidence(&mut ended, "valid_to", json!("2026-01-04T09:00:00Z"));
+    let mut open_ended = item(Some("open"));
+    set_evidence(&mut open_ended, "valid_from", json!("2026-01-04T09:00:00Z"));
+    let mut current = item(Some("current"));
+    set_evidence(&mut current, "valid_to", json!("2026-01-04T09:00:01Z"));
+    let (result, kept) = kept_excerpts(&fx, request, &[not_yet, ended, open_ended, current]);
+    assert_eq!(kept, ["open", "current"]);
+    assert_eq!(codes(&result), ["kb_items_dropped"]);
+}
+
+#[test]
+fn an_item_whose_valid_to_is_before_valid_from_is_dropped_without_as_of() {
+    let fx = Fixture::minimal();
+    let mut backwards = item(Some("backwards"));
+    set_evidence(&mut backwards, "valid_from", json!("2026-01-03T08:00:00Z"));
+    set_evidence(&mut backwards, "valid_to", json!("2026-01-03T07:59:59Z"));
+    let (result, kept) = kept_excerpts(
+        &fx,
+        json!({"revision": REV}),
+        &[backwards, item(Some("ok"))],
+    );
+    assert_eq!(kept, ["ok"]);
+    assert_eq!(codes(&result), ["kb_items_dropped"]);
+}
+
 #[test]
 fn a_gap_that_says_permissions_or_the_snapshot_cannot_be_trusted_drops_every_item() {
     let fx = Fixture::minimal();

@@ -281,7 +281,8 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - 不是物件，或沒有 evidence；
 - 它的 object 是 commit、file 或 symbol，但 revision 不是要求的那個；
 - evidence 的 `schema` 不是 `evidence/v1`，或缺少、寫錯 `evidence/v1` 規定要有的來源、權限、保存欄位（`scope`、`binding`、`source`、`content_digest`、`retrieved_at`、`valid_from`、`acl_version`、`acl_checked_at`、`policy_epoch`、`retention`，以及非程式碼物件必備的 `event_time`）；這些欄位只檢查、不保留；
-- `recorded_at` 晚於請求的 `as_of`；
+- 請求有 `as_of` 時，`recorded_at` 或 `valid_from` 晚於它，或 `valid_to` 等於或早於它（有效區間是左閉右開，`valid_to` 當下就已失效）；
+- `valid_to` 早於 `valid_from`（有沒有 `as_of` 都一樣）；
 - `evidence_id`、時間戳記（要是真實存在的 UTC 時間：月 1 到 12、該年該月有的日、時 0 到 23、分和秒 0 到 59）、locator（`http` 或 `https` 網址，最多 2048 字元，有主機名稱，沒有帳密，沒有空白或控制字元）、object 的 type、native ID（最多 1024 字元）、revision 或 sensitivity 缺少、是空的、不是契約允許的格式，或含有控制字元；
 - `excerpt` 不是字串。
 
