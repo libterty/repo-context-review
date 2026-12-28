@@ -559,8 +559,16 @@ fn a_remote_named_below_another_remote_does_not_make_its_branches_count_as_synch
     // `origin/fork` keeps its refs under refs/remotes/origin/fork/, inside what a prefix
     // match for `origin` covers. Only the default branch counts, so the head is not sent.
     let fork = bare_repo(&p, "fork.git");
-    p.fx.git(&["remote", "add", "origin/fork", &fork]);
-    p.fx.git(&["push", "-q", "origin/fork", "topic"]);
+    // Newer Git refuses `git remote add` for a name nested under an existing remote, but the
+    // same remote can still be written into the config by hand.
+    p.fx.git(&["config", "remote.origin/fork.url", &fork]);
+    p.fx.git(&[
+        "config",
+        "remote.origin/fork.fetch",
+        "+refs/heads/*:refs/remotes/origin/fork/*",
+    ]);
+    p.fx.git(&["push", "-q", &fork, "topic"]);
+    p.fx.git(&["update-ref", "refs/remotes/origin/fork/topic", &p.head]);
     for args in [
         &["trace", "old_func", "--kb-request"][..],
         &["map", "--kb-request"],
