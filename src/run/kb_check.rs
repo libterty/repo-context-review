@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::Failure;
 use crate::cli::KbCheck;
-use crate::kb::check::{self, Asked, MAX_BODY, MAX_EXCERPT_CHARS};
+use crate::kb::check::{self, Asked, DEFAULT_EXCERPT_CHARS, MAX_BODY, MAX_EXCERPT_CHARS};
 use crate::kb::item::is_timestamp;
 use crate::output;
 
@@ -50,7 +50,7 @@ fn asked(args: &KbCheck) -> Result<Asked, Failure> {
     let mut asked = Asked {
         revision: args.revision.clone().unwrap_or_default(),
         as_of: None,
-        max_excerpt_chars: MAX_EXCERPT_CHARS,
+        max_excerpt_chars: DEFAULT_EXCERPT_CHARS,
         audience: args.audience,
     };
     if let Some(path) = &args.request {

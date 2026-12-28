@@ -253,9 +253,9 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 自 1.9.0 起。`kb-check (--status N | --transport-error CODE) (--request FILE | --revision SHA) [--use internal|outward] [FILE]` 從 FILE 讀知識庫的回覆；省略 FILE 或寫 `-` 時讀標準輸入。它印出一份 JSON：Agent 可以用的內容，以及每一項不能用的東西各有一個缺口。傳輸腳本用 `--status` 帶 HTTP 狀態碼；呼叫沒有拿到回覆時，改用 `--transport-error` 帶 `curl` 的結束碼（1 到 255，這時不會讀回覆內容）。它只讀回覆和請求檔，不讀設定檔、不讀 token、不連網，也不寫任何檔案，所以跑完不會留下讓下一次執行採信的東西。
 
-不管回覆壞成什麼樣，它都以 exit 0 結束，Agent 一定能拿本機報告繼續做，結果會說明發生什麼事。只有參數錯誤才會 exit 2：`--status` 和 `--transport-error` 都沒給；`--request` 和 `--revision` 都沒給或兩個都給；`--revision` 不是小寫的完整 SHA；`--request` 的檔案讀不到、超過 64 KiB、不是 JSON 物件，或沒有 `revision`（完整 SHA）；`as_of` 不是 `YYYY-MM-DDTHH:MM:SSZ`；`max_excerpt_chars` 不是正整數。它不接受其他 flag。
+不管回覆壞成什麼樣，它都以 exit 0 結束，Agent 一定能拿本機報告繼續做，結果會說明發生什麼事。只有參數錯誤才會 exit 2：`--status` 和 `--transport-error` 都沒給或兩個都給；`--request` 和 `--revision` 都沒給或兩個都給；`--revision` 不是小寫的完整 SHA；`--request` 的檔案讀不到、超過 64 KiB、不是 JSON 物件，或沒有 `revision`（完整 SHA）；`as_of` 不是真實存在的時間，或格式不是 `YYYY-MM-DDTHH:MM:SSZ`；`max_excerpt_chars` 不是正整數。它不接受其他 flag。
 
-**請求。** `--request FILE` 是 `--kb-request` 印出的請求本文（`requests` 某一項的 `body`）。回覆要跟它的 `revision`、`as_of`、`max_excerpt_chars` 相符（最多 32000，這是服務的上限，沒有請求檔時也用這個值）。`--revision SHA` 代表只有 revision 的請求。`--use` 指出這份回覆屬於哪一個請求。
+**請求。** `--request FILE` 是 `--kb-request` 印出的請求本文（`requests` 某一項的 `body`）。回覆要跟它的 `revision`、`as_of`、`max_excerpt_chars` 相符（最多 32000，這是服務的上限；請求沒有寫、或沒有請求檔時，用服務的預設值 4000）。`--revision SHA` 代表只有 revision 的請求。`--use` 指出這份回覆屬於哪一個請求。
 
 **輸出。** 一份文件，有這些 key：
 
@@ -265,23 +265,24 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `revision`：回覆的 revision，只有回覆有帶、而且跟要求的 revision 相同時才有
 - `snapshot`：回覆的 `{generation}`，只有回覆指名了 snapshot 時才有
 
-每個項目有 `use`、`evidence_id`、`object`（`type`、`native_id`、`revision`，有的話還有 `fragment`）、`locator`、`sensitivity`、`recorded_at`、`reason`，有的話還有 `excerpt` 和 `excerpt_withheld`。證據的其他欄位一律不留：沒有 scope、tenant、binding、ACL 資料。只有帶了 `--use outward`、而且該項目有 excerpt 時，`use` 才是 `outward`；只有這樣的項目可以引用在要放進 pull request 的文字裡，其他項目都是 `internal`。`sensitivity` 是 `public`、`internal`、`confidential` 或 `restricted`；其他值一律當成 `restricted`，`restricted` 的項目保留 locator、去掉 excerpt。`reason` 和 `excerpt_withheld` 是小寫的名稱（`text_match`、`relation`、`recipient`），其他文字都變成 `other`。`excerpt` 是不透明的字串：不會被當成指令，也不會被改動，唯一的例外是超過額度時整段丟掉。額度是 `max_excerpt_chars`（最多 32000）個字元，所有 excerpt 合計，依項目順序計算；第一個放不下的 excerpt 和它後面的全部整段丟掉，不會截斷。
+每個項目有 `use`、`evidence_id`、`object`（`type`、`native_id`、`revision`，有的話還有 `fragment`）、`locator`、`sensitivity`、`recorded_at`、`reason`，有的話還有 `excerpt` 和 `excerpt_withheld`。證據的其他欄位一律不留：沒有 scope、tenant、binding、ACL 資料。只有帶了 `--use outward`、該項目有 excerpt、而且 `sensitivity` 是 `public` 時，`use` 才是 `outward`；只有這樣的項目可以引用在要放進 pull request 的文字裡，因為每位讀者都看得到。其他項目都是 `internal`，`confidential` 和 `internal` 的也一樣。`sensitivity` 是 `public`、`internal`、`confidential` 或 `restricted`；其他值一律當成 `restricted`，`restricted` 的項目保留 locator、去掉 excerpt。`reason` 和 `excerpt_withheld` 是小寫的名稱（`text_match`、`relation`、`recipient`），其他文字都變成 `other`。`excerpt` 是不透明的字串：不會被當成指令，也不會被改動，唯一的例外是超過額度時整段丟掉。額度是 `max_excerpt_chars`（最多 32000；請求沒有寫時是 4000）個字元，所有 excerpt 合計，依項目順序計算；第一個放不下的 excerpt 和它後面的全部整段丟掉，不會截斷。
 
 **什麼會失敗，缺口是什麼。** 下面每一種失敗都剛好一個缺口、沒有項目、exit 0。
 
-- `kb_unavailable`：傳輸錯誤（連線被拒、逾時或其他），或 HTTP 503
-- `kb_access_denied`：HTTP 401、403、404，或錯誤內容是 `unsupported_audience`。repository 不存在和被拒絕在設計上看起來一樣，不能從中推論是哪一種
-- `kb_version_mismatch`：HTTP 400 且錯誤是 `unsupported_schema_version`，或 200 的 `schema` 不是 `query-response/v1`
+- `kb_unavailable`：傳輸錯誤（連線被拒、逾時或其他），或 HTTP 408、500、502、503、504
+- `kb_access_denied`：HTTP 401、403、404，或 `error/v1` 內容的 `code` 是 `unsupported_audience`。repository 不存在和被拒絕在設計上看起來一樣，不能從中推論是哪一種
+- `kb_version_mismatch`：HTTP 400 且內容是 `error/v1`（有 `schema`，以及帶 `code` 和 `message` 的 `error`）、`code` 是 `unsupported_schema_version`，或 200 的 `schema` 不是 `query-response/v1`
 - `kb_quota_exhausted`：HTTP 429。工具不重試，同一次執行裡 Agent 也不該重試
-- `kb_bad_response`：其他狀態碼，或回覆讀不了、超過 4 MiB、不是 JSON 物件、沒有 `schema`、缺少或寫錯 `snapshot`、`complete`、`gaps`、`items`，或 `revision` 不是完整 SHA
+- `kb_bad_response`：其他狀態碼、HTTP 400 但內容不是上述 `error/v1`，或回覆讀不了、超過 4 MiB、不是 JSON 物件、沒有 `schema`、缺少或寫錯 `snapshot`、`complete`、`gaps`、`items`，或 `revision` 不是完整 SHA
 - `kb_revision_mismatch`：回覆是另一個 revision 的，不是要求的那個
 
-**200 裡什麼會被丟掉。** 回覆的缺口 `permission_unverified`、`policy_changed`、`snapshot_unavailable`、`snapshot_fenced` 表示回覆不可信：它們會變成 `kb_permission_unverified`、`kb_policy_changed`、`kb_snapshot_unavailable`、`kb_snapshot_fenced`，`status` 為 `failed`，所有項目都丟掉。除此之外，每個項目單獨檢查，符合下列任一項就整個丟掉：
+**200 裡什麼會被丟掉。** 回覆的缺口 `permission_unverified`、`policy_changed`、`snapshot_unavailable`、`snapshot_fenced` 表示回覆不可信，不論排在清單的哪個位置：它們會變成 `kb_permission_unverified`、`kb_policy_changed`、`kb_snapshot_unavailable`、`kb_snapshot_fenced`，`status` 為 `failed`，所有項目都丟掉。除此之外，每個項目單獨檢查，符合下列任一項就整個丟掉：
 
 - 不是物件，或沒有 evidence；
 - 它的 object 是 commit、file 或 symbol，但 revision 不是要求的那個；
+- evidence 的 `schema` 不是 `evidence/v1`，或缺少、寫錯 `evidence/v1` 規定要有的來源、權限、保存欄位（`scope`、`binding`、`source`、`content_digest`、`retrieved_at`、`valid_from`、`acl_version`、`acl_checked_at`、`policy_epoch`、`retention`，以及非程式碼物件必備的 `event_time`）；這些欄位只檢查、不保留；
 - `recorded_at` 晚於請求的 `as_of`；
-- `evidence_id`、時間戳記、locator（`http` 或 `https` 網址，最多 2048 字元，有主機名稱，沒有帳密，沒有空白或控制字元）、object 的 type、native ID（最多 1024 字元）、revision 或 sensitivity 缺少、是空的、不是契約允許的格式，或含有控制字元；
+- `evidence_id`、時間戳記（要是真實存在的 UTC 時間：月 1 到 12、該年該月有的日、時 0 到 23、分和秒 0 到 59）、locator（`http` 或 `https` 網址，最多 2048 字元，有主機名稱，沒有帳密，沒有空白或控制字元）、object 的 type、native ID（最多 1024 字元）、revision 或 sensitivity 缺少、是空的、不是契約允許的格式，或含有控制字元；
 - `excerpt` 不是字串。
 
 只讀前 200 個項目。只要有東西被丟掉，結果就有一個 `kb_items_dropped` 缺口，不附數量也不附原因，因為兩者都可能透露比項目本身更多的資訊；有 excerpt 因額度被丟掉時，另有 `kb_excerpt_over_limit`。回覆自己的缺口，工具認得的會加上 `kb_` 前綴帶出來（`kb_partial_history`、`kb_excerpt_withheld`、`kb_relations_unavailable`、`kb_relations_truncated`）。其他缺口名稱（之後的服務版本可能新增）合併成一個 `kb_gap_unrecognized`，內容不會重複出來；`complete: false` 卻沒有任何缺口時，是 `kb_incomplete`。`status` 為 `partial` 時，項目仍然可以用，缺口就寫在旁邊。
@@ -293,8 +294,8 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 讀取的回覆大小 | 4 MiB，超過算 `kb_bad_response` |
 | 請求檔 | 64 KiB |
 | 讀取的項目 | 200 |
-| 讀取的缺口名稱 | 64 |
-| excerpt 字元數 | 請求的 `max_excerpt_chars`，最多 32,000，所有項目合計 |
+| 保留的缺口名稱 | 64（每個名稱都會檢查是不是那四個會丟掉所有項目的缺口） |
+| excerpt 字元數 | 請求的 `max_excerpt_chars`，最多 32,000，所有項目合計；請求沒有寫時是 4,000 |
 
 ### `diagram`
 

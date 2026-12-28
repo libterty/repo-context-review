@@ -18,6 +18,8 @@ const MAX_LOCATOR: usize = 2048;
 /// The longest kind name (`file`, `pull_request`) or revision kept.
 const MAX_NAME: usize = 64;
 const MAX_REVISION: usize = 128;
+/// The largest policy epoch the contract allows (2^53 - 1).
+const MAX_EPOCH: u64 = 9_007_199_254_740_991;
 
 /// What an unknown label becomes: the contract says a reader treats it as `restricted`.
 const RESTRICTED: &str = "restricted";
@@ -39,8 +41,9 @@ pub struct ObjectOut {
 /// binding data.
 #[derive(Debug, Serialize)]
 pub struct Item {
-    /// `outward` only when the outward query returned the excerpt: only then may the text
-    /// go into a pull request. Everything else is for the agent's own work.
+    /// `outward` only when the outward query returned the excerpt of a `public` item: only
+    /// then may the text go into a pull request, since every reader may see it. Everything
+    /// else is for the agent's own work.
     #[serde(rename = "use")]
     audience: &'static str,
     evidence_id: String,
@@ -73,6 +76,7 @@ pub fn read(value: &Value, expect: &Expect<'_>, audience: Use) -> Result<Item, D
         .filter(|e| e.is_object())
         .ok_or(Dropped)?;
     let object = read_object(evidence.get("object"), expect.revision)?;
+    check_provenance(evidence, &object.kind)?;
     let recorded_at = timestamp(evidence.get("recorded_at"))?;
     if expect
         .as_of
@@ -87,7 +91,7 @@ pub fn read(value: &Value, expect: &Expect<'_>, audience: Use) -> Result<Item, D
         Some(_) => return Err(Dropped),
     };
     Ok(Item {
-        audience: tag(audience, excerpt.is_some()),
+        audience: tag(audience, excerpt.is_some(), sensitivity),
         evidence_id: evidence_id(evidence.get("evidence_id"))?,
         object,
         locator: locator(evidence.get("locator"))?,
@@ -116,12 +120,81 @@ impl Item {
     }
 }
 
-/// Outward only when the outward query returned the item with its excerpt.
-fn tag(audience: Use, has_excerpt: bool) -> &'static str {
-    match (audience, has_excerpt) {
-        (Use::Outward, true) => "outward",
+/// Outward only when the outward query returned the item with its excerpt and the item is
+/// `public`: text of anything less open may not go to every reader of a pull request.
+fn tag(audience: Use, has_excerpt: bool, sensitivity: &str) -> &'static str {
+    match (audience, has_excerpt, sensitivity) {
+        (Use::Outward, true, "public") => "outward",
         _ => "internal",
     }
+}
+
+/// What `evidence/v1` requires besides the fields that are kept: its schema tag and the
+/// provenance, permission and retention fields. They are checked, never kept: an item without
+/// them says nothing about where it came from or who may read it.
+fn check_provenance(evidence: &Value, object_kind: &str) -> Result<(), Dropped> {
+    if evidence.get("schema").and_then(Value::as_str) != Some("evidence/v1") {
+        return Err(Dropped);
+    }
+    let scope = evidence.get("scope").ok_or(Dropped)?;
+    let source = evidence.get("source").ok_or(Dropped)?;
+    let retention = evidence.get("retention").ok_or(Dropped)?;
+    for (parent, keys) in [
+        (
+            scope,
+            &["tenant", "org", "provider_instance", "repository"][..],
+        ),
+        (source, &["provider", "instance"][..]),
+        (retention, &["policy"][..]),
+    ] {
+        for key in keys {
+            non_empty(parent.get(key))?;
+        }
+    }
+    non_empty(evidence.get("binding"))?;
+    non_empty(evidence.get("acl_version"))?;
+    digest(evidence.get("content_digest"))?;
+    for key in ["retrieved_at", "valid_from", "acl_checked_at"] {
+        timestamp(evidence.get(key))?;
+    }
+    // Optional ones are checked when present; `event_time` is required of what is not code.
+    for key in ["valid_to", "event_time"] {
+        let required = key == "event_time" && !CODE_OBJECTS.contains(&object_kind);
+        match evidence.get(key) {
+            None if !required => {}
+            found => {
+                timestamp(found)?;
+            }
+        }
+    }
+    if let Some(expires) = retention.get("expires_at") {
+        timestamp(Some(expires))?;
+    }
+    evidence
+        .get("policy_epoch")
+        .and_then(Value::as_u64)
+        .filter(|n| *n <= MAX_EPOCH)
+        .ok_or(Dropped)?;
+    Ok(())
+}
+
+/// A non-empty string; what it says is not used.
+fn non_empty(value: Option<&Value>) -> Result<(), Dropped> {
+    value
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+        .map(drop)
+        .ok_or(Dropped)
+}
+
+/// `sha256:` and 64 lower-case hex digits.
+fn digest(value: Option<&Value>) -> Result<(), Dropped> {
+    let hex = value
+        .and_then(Value::as_str)
+        .and_then(|t| t.strip_prefix("sha256:"))
+        .ok_or(Dropped)?;
+    let ok = hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    ok.then_some(()).ok_or(Dropped)
 }
 
 fn read_object(value: Option<&Value>, revision: &str) -> Result<ObjectOut, Dropped> {
@@ -191,18 +264,32 @@ fn evidence_id(value: Option<&Value>) -> Result<String, Dropped> {
     ok.then(|| id.to_owned()).ok_or(Dropped)
 }
 
-/// `YYYY-MM-DDTHH:MM:SSZ`, UTC. The fixed width makes the text order the time order.
+/// `YYYY-MM-DDTHH:MM:SSZ`, UTC, and a real time (a day that exists in that month and year,
+/// no leap second). The fixed width makes the text order the time order.
 pub fn is_timestamp(text: &str) -> bool {
     let bytes = text.as_bytes();
-    bytes.len() == 20
+    let shaped = bytes.len() == 20
         && bytes.iter().enumerate().all(|(i, &b)| match i {
             4 | 7 => b == b'-',
             10 => b == b'T',
             13 | 16 => b == b':',
             19 => b == b'Z',
-            17 => (b'0'..=b'5').contains(&b),
             _ => b.is_ascii_digit(),
-        })
+        });
+    if !shaped {
+        return false;
+    }
+    let number = |from: usize, to: usize| text[from..to].parse::<u32>().unwrap_or(u32::MAX);
+    let (year, month, day) = (number(0, 4), number(5, 7), number(8, 10));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    (1..=days).contains(&day) && number(11, 13) < 24 && number(14, 16) < 60 && number(17, 19) < 60
 }
 
 fn timestamp(value: Option<&Value>) -> Result<String, Dropped> {

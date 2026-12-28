@@ -20,10 +20,13 @@ use super::request::Gap;
 pub const MAX_BODY: usize = 4 * 1024 * 1024;
 /// The most items read; the rest are dropped.
 pub const MAX_ITEMS: usize = 200;
-/// The most gap names read; the rest count as one the binary does not know.
+/// The most gap names kept; the rest count as one the binary does not know, unless they say the
+/// answer cannot be trusted, which is looked for in every name.
 const MAX_GAPS: usize = 64;
-/// The service's own limit on excerpt characters in one answer, and our default.
+/// The service's own limit on excerpt characters in one answer.
 pub const MAX_EXCERPT_CHARS: u32 = 32_000;
+/// What the service gives when the request names no `max_excerpt_chars`.
+pub const DEFAULT_EXCERPT_CHARS: u32 = 4_000;
 /// The largest generation number the contract allows (2^53 - 1).
 const MAX_GENERATION: u64 = 9_007_199_254_740_991;
 
@@ -158,7 +161,7 @@ pub fn transport_failed() -> Checked {
 pub fn answered(asked: &Asked, status: u16, body: Option<&[u8]>) -> Checked {
     match status {
         200 => body.map_or_else(|| Checked::failed(&BAD_RESPONSE), |b| usable(asked, b)),
-        503 => Checked::failed(&UNAVAILABLE),
+        408 | 500 | 502 | 503 | 504 => Checked::failed(&UNAVAILABLE),
         401 | 403 | 404 => Checked::failed(&ACCESS_DENIED),
         429 => Checked::failed(&QUOTA_EXHAUSTED),
         400 => Checked::failed(match error_code(body).as_deref() {
@@ -170,10 +173,16 @@ pub fn answered(asked: &Asked, status: u16, body: Option<&[u8]>) -> Checked {
     }
 }
 
-/// `error.code` of an `error/v1` body; the message is never read.
+/// `error.code` of an `error/v1` body (with the `message` it requires, never kept); `None` for
+/// a body that is not one.
 fn error_code(body: Option<&[u8]>) -> Option<String> {
     let value: Value = serde_json::from_slice(body?).ok()?;
-    let code = value.get("error")?.get("code")?.as_str()?;
+    if value.get("schema")? != "error/v1" {
+        return None;
+    }
+    let error = value.get("error")?;
+    error.get("message")?.as_str().filter(|m| !m.is_empty())?;
+    let code = error.get("code")?.as_str()?;
     Some(code.to_owned())
 }
 
@@ -289,25 +298,25 @@ fn revision(value: Option<&Value>) -> Option<Option<String>> {
 }
 
 /// The gaps of the answer, each as one of the binary's own, without repeats and in the order
-/// of the answer. `None` when `gaps` is not a list of non-empty strings.
+/// of the answer. Every name is checked, so a gap that says the answer cannot be trusted is
+/// found wherever it stands; past `MAX_GAPS` only such gaps are kept and the rest count as one
+/// the binary does not know. `None` when `gaps` is not a list of non-empty strings.
 fn named_gaps(value: Option<&Value>) -> Option<Vec<&'static Gap>> {
     let list = value?.as_array()?;
     let mut gaps: Vec<&'static Gap> = Vec::new();
     let mut unknown = list.len() > MAX_GAPS;
-    for entry in list.iter().take(MAX_GAPS) {
+    for (index, entry) in list.iter().enumerate() {
         let name = entry.as_str().filter(|n| !n.is_empty())?;
         let known = BLOCKING
             .iter()
             .chain(&INFORMATIVE)
             .find(|gap| gap.code.strip_prefix("kb_") == Some(name));
         match known {
+            Some(gap) if index >= MAX_GAPS && !BLOCKING.contains(gap) => {}
             Some(gap) if !gaps.contains(&gap) => gaps.push(gap),
             Some(_) => {}
             None => unknown = true,
         }
-    }
-    if list.iter().skip(MAX_GAPS).any(|entry| !entry.is_string()) {
-        return None;
     }
     gaps.extend(unknown.then_some(&GAP_UNRECOGNIZED));
     Some(gaps)

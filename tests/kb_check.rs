@@ -287,10 +287,33 @@ fn every_failure_is_exit_0_with_one_gap_and_no_items() {
         (vec!["--status", "400"], error("unsupported_audience").to_string(), "kb_access_denied"),
         (vec!["--status", "400"], error("invalid_request").to_string(), "kb_bad_response"),
         (vec!["--status", "400"], "not json".into(), "kb_bad_response"),
+        (
+            vec!["--status", "400"],
+            r#"{"error":{"code":"unsupported_schema_version","message":"m"}}"#.into(),
+            "kb_bad_response",
+        ),
+        (
+            vec!["--status", "400"],
+            r#"{"schema":"error/v2","error":{"code":"unsupported_schema_version","message":"m"}}"#.into(),
+            "kb_bad_response",
+        ),
+        (
+            vec!["--status", "400"],
+            r#"{"schema":"error/v1","error":{"code":"unsupported_audience"}}"#.into(),
+            "kb_bad_response",
+        ),
+        (
+            vec!["--status", "400"],
+            r#"{"schema":"error/v1","error":{"code":"unsupported_audience","message":""}}"#.into(),
+            "kb_bad_response",
+        ),
         (vec!["--status", "429"], "{}".into(), "kb_quota_exhausted"),
         (vec!["--status", "413"], error("payload_too_large").to_string(), "kb_bad_response"),
-        (vec!["--status", "500"], "oops".into(), "kb_bad_response"),
-        (vec!["--status", "502"], String::new(), "kb_bad_response"),
+        (vec!["--status", "408"], String::new(), "kb_unavailable"),
+        (vec!["--status", "500"], "oops".into(), "kb_unavailable"),
+        (vec!["--status", "502"], String::new(), "kb_unavailable"),
+        (vec!["--status", "504"], String::new(), "kb_unavailable"),
+        (vec!["--status", "501"], String::new(), "kb_bad_response"),
         (vec!["--status", "302"], String::new(), "kb_bad_response"),
         (vec!["--status", "204"], String::new(), "kb_bad_response"),
         (vec!["--status", "200"], String::new(), "kb_bad_response"),
@@ -347,23 +370,13 @@ fn every_failure_is_exit_0_with_one_gap_and_no_items() {
 }
 
 #[test]
-fn a_transport_error_wins_over_a_status_and_the_body_is_never_read() {
+fn with_a_transport_error_the_body_is_never_read() {
     let fx = Fixture::minimal();
     let body = response(&[item(Some("x"))]).to_string();
-    let out = run(
-        &fx,
-        &[
-            "--revision",
-            REV,
-            "--status",
-            "200",
-            "--transport-error",
-            "28",
-        ],
-        &body,
-    );
+    let out = run(&fx, &["--revision", REV, "--transport-error", "28"], &body);
     let result = parsed(&out);
     assert_eq!(codes(&result), ["kb_unavailable"]);
+    assert!(items(&result).is_empty());
 }
 
 #[test]
@@ -617,13 +630,23 @@ fn an_unknown_or_restricted_sensitivity_keeps_the_locator_and_no_excerpt() {
 }
 
 #[test]
-fn the_outward_tag_needs_the_outward_query_and_a_kept_excerpt() {
+fn the_outward_tag_needs_the_outward_query_a_kept_excerpt_and_public_sensitivity() {
     let fx = Fixture::minimal();
-    let mut restricted = item(Some("no"));
-    set_evidence(&mut restricted, "sensitivity", json!("restricted"));
-    let mut withheld = item(None);
+    let with = |label: &str, excerpt: Option<&str>| {
+        let mut one = item(excerpt);
+        set_evidence(&mut one, "sensitivity", json!(label));
+        one
+    };
+    let mut withheld = with("public", None);
     withheld["excerpt_withheld"] = json!("recipient");
-    let body = response(&[item(Some("yes")), withheld, restricted]);
+    let body = response(&[
+        with("public", Some("yes")),
+        withheld,
+        with("internal", Some("no")),
+        with("confidential", Some("no")),
+        with("restricted", Some("no")),
+        with("top-secret-v2", Some("no")),
+    ]);
     let uses = |extra: &[&str]| -> Vec<String> {
         let mut args = vec!["--status", "200", "--revision", REV];
         args.extend(extra);
@@ -632,14 +655,13 @@ fn the_outward_tag_needs_the_outward_query_and_a_kept_excerpt() {
             .map(|i| i["use"].as_str().expect("use").to_owned())
             .collect()
     };
-    assert_eq!(uses(&[]), ["internal", "internal", "internal"]);
-    assert_eq!(
-        uses(&["--use", "internal"]),
-        ["internal", "internal", "internal"]
-    );
+    assert_eq!(uses(&[]), ["internal"; 6]);
+    assert_eq!(uses(&["--use", "internal"]), ["internal"; 6]);
     assert_eq!(
         uses(&["--use", "outward"]),
-        ["outward", "internal", "internal"]
+        [
+            "outward", "internal", "internal", "internal", "internal", "internal"
+        ]
     );
 }
 
@@ -684,14 +706,29 @@ fn excerpts_share_one_budget_in_order_and_a_cut_excerpt_is_dropped_whole() {
 }
 
 #[test]
-fn without_a_request_the_budget_is_the_service_maximum() {
+fn without_a_budget_in_the_request_it_is_the_service_default_and_a_given_one_is_capped() {
     let fx = Fixture::minimal();
-    let fits = response(&[item(Some(&"x".repeat(32_000)))]);
+    let fits = response(&[item(Some(&"x".repeat(4000)))]);
     assert!(items(&check200(&fx, &fits))[0].get("excerpt").is_some());
-    let over = response(&[item(Some(&"x".repeat(32_001)))]);
+    let over = response(&[item(Some(&"x".repeat(4001)))]);
     let result = check200(&fx, &over);
     assert!(items(&result)[0].get("excerpt").is_none());
     assert_eq!(codes(&result), ["kb_excerpt_over_limit"]);
+    // A request file without `max_excerpt_chars` gets the same default.
+    fx.write("plain.json", &json!({"revision": REV}).to_string());
+    let args = ["--status", "200", "--request", "plain.json"];
+    assert_eq!(codes(&check(&fx, &args, &over)), ["kb_excerpt_over_limit"]);
+    assert_eq!(codes(&check(&fx, &args, &fits)), Vec::<String>::new());
+    // A given budget is used up to the service maximum of 32000.
+    fx.write(
+        "big.json",
+        &json!({"revision": REV, "max_excerpt_chars": 1_000_000}).to_string(),
+    );
+    let args = ["--status", "200", "--request", "big.json"];
+    let max = response(&[item(Some(&"x".repeat(32_000)))]);
+    assert!(items(&check(&fx, &args, &max))[0].get("excerpt").is_some());
+    let past = response(&[item(Some(&"x".repeat(32_001)))]);
+    assert_eq!(codes(&check(&fx, &args, &past)), ["kb_excerpt_over_limit"]);
 }
 
 #[test]
@@ -779,6 +816,141 @@ fn only_so_many_items_are_read() {
 // ---- usage ----
 
 #[test]
+fn a_blocking_gap_after_the_gaps_that_are_read_still_drops_every_item() {
+    let fx = Fixture::minimal();
+    for blocking in ["policy_changed", "snapshot_fenced"] {
+        let mut names = vec!["excerpt_withheld"; 64];
+        names.push(blocking);
+        let body = with_gaps(response(&[item(Some("kept?"))]), &names);
+        let result = check200(&fx, &body);
+        assert_eq!(result["status"], "failed", "{blocking}");
+        assert_eq!(items(&result).len(), 0, "{blocking}");
+        assert!(
+            codes(&result).contains(&format!("kb_{blocking}")),
+            "{blocking}"
+        );
+        assert!(!result.to_string().contains("kept?"));
+    }
+    // Informative gaps past the limit are not repeated, only counted as unknown.
+    let mut names = vec!["excerpt_withheld"; 65];
+    names.push("partial_history");
+    let result = check200(&fx, &with_gaps(response(&[item(None)]), &names));
+    assert_eq!(result["status"], "partial");
+    assert_eq!(
+        codes(&result),
+        ["kb_excerpt_withheld", "kb_gap_unrecognized"]
+    );
+    assert_eq!(items(&result).len(), 1);
+}
+
+#[test]
+fn an_item_whose_evidence_breaks_the_contract_is_dropped_and_its_fields_are_not_kept() {
+    let fx = Fixture::minimal();
+    let dropped = |one: Value, why: &str| {
+        let result = check200(&fx, &response(&[one, item(None)]));
+        assert_eq!(items(&result).len(), 1, "{why}");
+        assert_eq!(codes(&result), ["kb_items_dropped"], "{why}");
+    };
+    for key in [
+        "schema",
+        "scope",
+        "binding",
+        "source",
+        "content_digest",
+        "retrieved_at",
+        "valid_from",
+        "acl_version",
+        "acl_checked_at",
+        "policy_epoch",
+        "retention",
+        "event_time",
+    ] {
+        let mut one = item(Some("x"));
+        set_evidence(
+            &mut one,
+            "object",
+            json!({"type": "issue", "native_id": "1", "revision": "3"}),
+        );
+        one["evidence"]
+            .as_object_mut()
+            .expect("evidence")
+            .remove(key);
+        dropped(one, key);
+    }
+    let bad: [(&str, Value); 14] = [
+        ("schema", json!("evidence/v2")),
+        (
+            "scope",
+            json!({"tenant": "t", "org": "o", "provider_instance": "p"}),
+        ),
+        (
+            "scope",
+            json!({"tenant": "", "org": "o", "provider_instance": "p", "repository": "r"}),
+        ),
+        ("scope", json!("tenant-a")),
+        ("binding", json!("")),
+        ("source", json!({"provider": "scm"})),
+        ("content_digest", json!("sha256:abc")),
+        ("retrieved_at", json!("2026-13-04T08:00:00Z")),
+        ("acl_checked_at", json!("yesterday")),
+        ("acl_version", json!(7)),
+        ("policy_epoch", json!(-1)),
+        ("policy_epoch", json!(9_007_199_254_740_992_u64)),
+        ("retention", json!({"policy": ""})),
+        (
+            "retention",
+            json!({"policy": "default", "expires_at": "2026-02-30T00:00:00Z"}),
+        ),
+    ];
+    for (key, value) in bad {
+        let mut one = item(Some("x"));
+        set_evidence(&mut one, key, value);
+        dropped(one, key);
+    }
+    // `event_time` is only required of an object that is not code, and is checked when present.
+    let mut code = item(Some("x"));
+    code["evidence"]
+        .as_object_mut()
+        .expect("evidence")
+        .remove("event_time");
+    let result = check200(&fx, &response(&[code]));
+    assert_eq!(codes(&result), Vec::<String>::new());
+    let mut late = item(Some("x"));
+    set_evidence(&mut late, "valid_to", json!("2026-00-01T00:00:00Z"));
+    dropped(late, "valid_to");
+    // Nothing of scope, binding or ACL reaches the output.
+    let result = check200(&fx, &response(&[item(Some("x"))]));
+    let text = result.to_string();
+    for word in ["tenant-a", "repo-main", "acl-7", "scope", "binding"] {
+        assert!(!text.contains(word), "{word}");
+    }
+}
+
+#[test]
+fn timestamps_must_be_real_times_in_the_answer() {
+    let fx = Fixture::minimal();
+    for (stamp, ok) in [
+        ("2024-02-29T23:59:59Z", true),
+        ("2000-02-29T00:00:00Z", true),
+        ("2026-12-31T00:00:00Z", true),
+        ("2026-02-29T00:00:00Z", false),
+        ("2100-02-29T00:00:00Z", false),
+        ("2026-04-31T00:00:00Z", false),
+        ("2026-00-10T00:00:00Z", false),
+        ("2026-13-10T00:00:00Z", false),
+        ("2026-01-00T00:00:00Z", false),
+        ("2026-01-10T24:00:00Z", false),
+        ("2026-01-10T00:60:00Z", false),
+        ("2026-99-99T99:99:59Z", false),
+    ] {
+        let mut one = item(None);
+        set_evidence(&mut one, "recorded_at", json!(stamp));
+        let result = check200(&fx, &response(&[one]));
+        assert_eq!(items(&result).len(), usize::from(ok), "{stamp}");
+    }
+}
+
+#[test]
 fn bad_arguments_are_exit_2_and_nothing_on_stdout() {
     let fx = Fixture::minimal();
     fx.write("request.json", &json!({"revision": REV}).to_string());
@@ -788,7 +960,23 @@ fn bad_arguments_are_exit_2_and_nothing_on_stdout() {
         &json!({"revision": REV, "as_of": "today"}).to_string(),
     );
     fx.write("broken.json", "{");
+    for (name, as_of) in [
+        ("month13.json", "2026-13-01T00:00:00Z"),
+        ("day-zero.json", "2026-01-00T00:00:00Z"),
+        ("feb29.json", "2026-02-29T00:00:00Z"),
+        ("hour24.json", "2026-01-01T24:00:00Z"),
+        ("minute60.json", "2026-01-01T00:60:00Z"),
+        ("apr31.json", "2026-04-31T00:00:00Z"),
+    ] {
+        fx.write(name, &json!({"revision": REV, "as_of": as_of}).to_string());
+    }
     for args in [
+        vec!["--status", "200", "--request", "month13.json"],
+        vec!["--status", "200", "--request", "day-zero.json"],
+        vec!["--status", "200", "--request", "feb29.json"],
+        vec!["--status", "200", "--request", "hour24.json"],
+        vec!["--status", "200", "--request", "minute60.json"],
+        vec!["--status", "200", "--request", "apr31.json"],
         vec![],
         vec!["--revision", REV],
         vec!["--status", "200"],
@@ -798,6 +986,14 @@ fn bad_arguments_are_exit_2_and_nothing_on_stdout() {
         vec!["--status", "99", "--revision", REV],
         vec!["--status", "600", "--revision", REV],
         vec!["--transport-error", "0", "--revision", REV],
+        vec![
+            "--status",
+            "200",
+            "--transport-error",
+            "7",
+            "--revision",
+            REV,
+        ],
         vec!["--transport-error", "256", "--revision", REV],
         vec![
             "--status",

@@ -297,8 +297,12 @@ impl Cli {
         if others {
             return Err("kb-check takes only --status, --transport-error, --request, --revision, --use and a file.".to_owned());
         }
-        if self.status.is_none() && self.transport_error.is_none() {
-            return Err("kb-check needs --status or --transport-error.".to_owned());
+        match (&self.status, &self.transport_error) {
+            (None, None) => return Err("kb-check needs --status or --transport-error.".to_owned()),
+            (Some(_), Some(_)) => {
+                return Err("kb-check takes --status or --transport-error, not both.".to_owned());
+            }
+            _ => {}
         }
         let request = self.request.filter(|r| !r.is_empty()).map(PathBuf::from);
         match (&request, &self.revision) {

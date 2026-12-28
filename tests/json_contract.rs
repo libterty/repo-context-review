@@ -1084,7 +1084,7 @@ const KB_CHECK_ITEM_KEYS: [&str; 9] = [
     "excerpt",
     "excerpt_withheld",
 ];
-const KB_CHECK_GAPS: [&str; 15] = [
+const KB_CHECK_GAPS: [&str; 18] = [
     "kb_unavailable",
     "kb_access_denied",
     "kb_version_mismatch",
@@ -1100,6 +1100,9 @@ const KB_CHECK_GAPS: [&str; 15] = [
     "kb_snapshot_unavailable",
     "kb_snapshot_fenced",
     "kb_partial_history",
+    "kb_excerpt_withheld",
+    "kb_relations_unavailable",
+    "kb_relations_truncated",
 ];
 
 /// The part of the `kb-check` section of a document up to the next `###` heading.
@@ -1116,11 +1119,22 @@ fn kb_check_follows_the_contract() {
     let fx = Fixture::minimal();
     let rev = "a".repeat(40);
     let evidence = serde_json::json!({
+        "schema": "evidence/v1",
         "evidence_id": format!("ev-{}", "5".repeat(64)),
+        "scope": {"tenant": "t", "org": "o", "provider_instance": "p", "repository": "r"},
+        "binding": "repo-main",
+        "source": {"provider": "scm", "instance": "scm.example.invalid"},
         "object": {"type": "file", "native_id": "a.py", "revision": rev, "fragment": "L1"},
         "locator": "https://scm.example.invalid/a.py",
-        "sensitivity": "internal",
+        "content_digest": format!("sha256:{}", "6".repeat(64)),
+        "retrieved_at": "2026-01-04T08:00:00Z",
         "recorded_at": "2026-01-04T09:00:00Z",
+        "valid_from": "2026-01-03T08:00:00Z",
+        "sensitivity": "internal",
+        "acl_version": "acl-7",
+        "acl_checked_at": "2026-01-04T08:30:00Z",
+        "policy_epoch": 5,
+        "retention": {"policy": "default"},
     });
     let answer = serde_json::json!({
         "schema": "query-response/v1",
@@ -1156,6 +1170,16 @@ fn kb_check_follows_the_contract() {
         Some(2)
     );
     assert_eq!(fx.call_fail(&["kb-check", "--status", "200"]).code, Some(2));
+    let both = [
+        "kb-check",
+        "--status",
+        "200",
+        "--transport-error",
+        "7",
+        "--revision",
+        &rev,
+    ];
+    assert_eq!(fx.call_fail(&both).code, Some(2));
     for file in DOCS {
         let section = kb_check_section(file);
         for key in KB_CHECK_KEYS.iter().chain(&KB_CHECK_ITEM_KEYS) {
