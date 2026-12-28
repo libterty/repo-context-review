@@ -146,7 +146,7 @@ A counter key either always appears or appears only once the event happened. A m
 
 ## CLI
 
-Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, `list-profiles [DIR]`, `diagram [FILE]`, and `check-draft [FILE]`. `--help` and `--version` print to stdout and exit 0.
+Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, `list-profiles [DIR]`, `diagram [FILE]`, `check-draft [FILE]` and `kb-check [FILE]`. `--help` and `--version` print to stdout and exit 0.
 
 | Flag | Meaning and rules |
 |---|---|
@@ -162,9 +162,14 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--kind` | `check-draft` only, and required there. Since 1.6.0. `summary` or `review`: which body FILE is |
 | `--profile` | `review` only. Since 1.4.0. A profile file, relative to the current directory. Only this file is read for `profile_rules` and no profile is looked up by remote. It must be a regular file (not a symlink) of at most 512 KiB in UTF-8, or the run exits 1. It is read only when the review has a changed file |
 | `--kb-request` | `map`, `trace`, `review` only. Since 1.9.0. Prints the knowledge base request instead of the report; see [`--kb-request`](#--kb-request). With any other command it exits 2 |
+| `--status` | `kb-check` only. Since 1.9.0. An integer from 100 to 599: the HTTP status of the answer. Give this or `--transport-error` |
+| `--transport-error` | `kb-check` only. Since 1.9.0. An integer from 1 to 255: the exit code of the transport when it got no answer. The answer is then not read |
+| `--request` | `kb-check` only. Since 1.9.0. The request body file (at most 64 KiB) the answer is for. Give this or `--revision`, not both |
+| `--revision` | `kb-check` only. Since 1.9.0. The full SHA, in lower case, of the revision the request named |
+| `--use` | `kb-check` only. Since 1.9.0. `internal` (default) or `outward`: which request the answer is for |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base` and a file; any other flag exits 2, and `--kind` with any other command exits 2.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base` and a file; any other flag exits 2, and `--kind` with any other command exits 2. `kb-check` takes only `--status`, `--transport-error`, `--request`, `--revision`, `--use` and a file; those five flags with any other command exit 2.
 
 | Limit | Value |
 |---|---|
@@ -243,6 +248,53 @@ The default-branch ref can still be stale, forced by a hostile local configurati
 - `kb_repo_ambiguous`: the mapped remotes stand for different repositories
 - `kb_nothing_to_query`: no file or name exists at that revision
 - `kb_objects_truncated`: more than 50 objects, or more than 50 changed files; only the first 50 are in the request, files first, so the declarations and names after them are left out; also when more than 51 distinct `--term` values are given, since only the first 51 are searched
+
+### `kb-check`
+
+Since 1.9.0. `kb-check (--status N | --transport-error CODE) (--request FILE | --revision SHA) [--use internal|outward] [FILE]` reads the answer of the knowledge base from FILE, or from standard input when FILE is omitted or `-`, and prints one JSON document: what the agent may use, and a gap for everything it may not. The transport script passes the HTTP status as `--status`, or, when the call got no answer, the exit code of `curl` as `--transport-error` (1 to 255; the answer is then not read). It reads the answer and the request file, nothing else: no config, no token, no network, and it writes no file, so a run leaves nothing behind that a later run could trust.
+
+It exits 0 for every answer, however broken, so the agent can always go on with the local report; the result says what happened. It exits 2 only for wrong arguments: neither `--status` nor `--transport-error`, neither or both of `--request` and `--revision`, a `--revision` that is not a full SHA in lower case, a `--request` file that cannot be read, is larger than 64 KiB, is not a JSON object or has no `revision` (a full SHA), an `as_of` that is not `YYYY-MM-DDTHH:MM:SSZ`, or a `max_excerpt_chars` that is not a positive integer. It takes no other flag.
+
+**The request.** `--request FILE` is the request body that `--kb-request` printed (the `body` of one item of `requests`). The answer is checked against its `revision`, its `as_of` and its `max_excerpt_chars` (at most 32000, the service's limit, which is also the default without a request file). `--revision SHA` stands for a request with only a revision. `--use` says which request the answer is for.
+
+**Output.** One document with these keys:
+
+- `status`: `ok` (usable, no gap), `partial` (usable, with at least one gap) or `failed` (nothing from the answer is usable)
+- `gaps`: a list of `{code, message}`. The message is written by this tool; text of the answer never appears in a gap, and no gap has a count
+- `items`: the items that passed, in the order of the answer; empty when `status` is `failed`
+- `revision`: the revision of the answer, only when the answer has one and it is the revision asked for
+- `snapshot`: `{generation}` of the answer, only when the answer names a snapshot
+
+Each item has `use`, `evidence_id`, `object` (`type`, `native_id`, `revision`, and `fragment` when there is one), `locator`, `sensitivity`, `recorded_at`, `reason`, and, when present, `excerpt` and `excerpt_withheld`. Nothing else of the evidence is kept: no scope, tenant, binding or ACL data. `use` is `outward` only when `--use outward` was given and the item has its excerpt: only such an item may be quoted in text that goes into a pull request. Every other item is `internal`. `sensitivity` is `public`, `internal`, `confidential` or `restricted`; any other value is read as `restricted`, and a `restricted` item keeps its locator and loses its excerpt. `reason` and `excerpt_withheld` are lower-case names (`text_match`, `relation`, `recipient`); any other text becomes `other`. An `excerpt` is an opaque string: it is never read as an instruction and is not changed, except that an excerpt over the budget is dropped. The budget is `max_excerpt_chars` (at most 32000) characters for all excerpts together, in the order of the items; the first excerpt that does not fit and every one after it is dropped whole, never cut.
+
+**What fails, and the gap.** Each failure below has exactly one gap, no items, and exit 0.
+
+- `kb_unavailable`: a transport error (connection refused, timeout, any other), or HTTP 503
+- `kb_access_denied`: HTTP 401, 403 or 404, or an error body with `unsupported_audience`. A missing repository looks the same as a refused one on purpose, and nothing is inferred about which it was
+- `kb_version_mismatch`: HTTP 400 with `unsupported_schema_version`, or a 200 whose `schema` is not `query-response/v1`
+- `kb_quota_exhausted`: HTTP 429. The tool does not retry, and neither should the agent in the same run
+- `kb_bad_response`: any other status, or an answer that cannot be read, is larger than 4 MiB, is not a JSON object, has no `schema`, lacks or mistypes `snapshot`, `complete`, `gaps` or `items`, or has a `revision` that is not a full SHA
+- `kb_revision_mismatch`: the answer is for another revision than the one asked about
+
+**What is dropped from a 200.** The answer's gaps `permission_unverified`, `policy_changed`, `snapshot_unavailable` and `snapshot_fenced` mean the answer cannot be trusted: they pass through as `kb_permission_unverified`, `kb_policy_changed`, `kb_snapshot_unavailable` and `kb_snapshot_fenced`, `status` is `failed`, and every item is dropped. Otherwise each item is checked alone and dropped whole when:
+
+- it is not an object or has no evidence;
+- its object is a commit, file or symbol at another revision than the one asked about;
+- its `recorded_at` is after the request's `as_of`;
+- its `evidence_id`, timestamp, locator (an `http` or `https` URL of at most 2048 characters with a host, no credentials and no whitespace or control characters), object type, native ID (at most 1024 characters), revision or sensitivity is missing, empty, not what the contract allows, or has a control character;
+- its `excerpt` is not a string.
+
+Only the first 200 items are read. When anything is dropped the result has one `kb_items_dropped` gap, with no count and no reason, since either could tell more than the items would; when an excerpt was dropped for the budget, `kb_excerpt_over_limit`. The answer's own gaps pass through with a `kb_` prefix when this tool knows them (`kb_partial_history`, `kb_excerpt_withheld`, `kb_relations_unavailable`, `kb_relations_truncated`). Any other gap name, which a later version of the service may add, becomes one `kb_gap_unrecognized` and is never repeated, and `complete: false` with no gap at all is `kb_incomplete`. With `status` `partial` the items may be used, with the gaps said next to them.
+
+Fields it does not know, a `snapshot` with more than `generation`, and reasons such as `relation` are accepted and ignored.
+
+| Limit | Value |
+|---|---|
+| Answer size read | 4 MiB, more is `kb_bad_response` |
+| Request file | 64 KiB |
+| Items read | 200 |
+| Gap names read | 64 |
+| Excerpt characters | the request's `max_excerpt_chars`, at most 32,000, for all items together |
 
 ### `diagram`
 

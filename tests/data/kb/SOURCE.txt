@@ -1,6 +1,8 @@
-query-request.schema.json and common.schema.json are copies of contracts/v1/ from the
-knowledge-platform repository (libterty/knowledge-platform) at commit 4c0cfe6; both files were
-last changed there by db41074 ("feat(api): accept relation claims at ingest and store them as
-candidates (#51)").
-tests/kb_request_build.rs checks the request the binary prints against them.
+The *.schema.json files and examples/ are copies of contracts/v1/ from the knowledge-platform
+repository (libterty/knowledge-platform) at commit f41d2e1 ("feat(api): rebuild snapshots from the
+newest claim sets and serve pinned queries with one-hop neighbours (#54)"). query-request and
+common are byte-identical to the copies taken at 4c0cfe6; query-response, evidence and error were
+added at f41d2e1. examples/ holds the two query responses and the error body.
+tests/kb_request_build.rs checks the request the binary prints against query-request and common.
+tests/kb_check.rs checks that the responses it feeds to `kb-check` match query-response.
 Update the copies when the contract's minor version changes; do not edit them by hand.

@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.knowledge-platform.example/v1/evidence.schema.json",
+  "title": "Evidence",
+  "description": "event_time is required unless the object is code. valid_to may not be earlier than valid_from; JSON Schema cannot say that, the Rust types check it.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "evidence/v1"
+    },
+    "evidence_id": {
+      "$ref": "common.schema.json#/$defs/evidence_id"
+    },
+    "scope": {
+      "$ref": "common.schema.json#/$defs/scope"
+    },
+    "binding": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "$ref": "common.schema.json#/$defs/source"
+    },
+    "object": {
+      "$ref": "common.schema.json#/$defs/object"
+    },
+    "locator": {
+      "$ref": "common.schema.json#/$defs/locator"
+    },
+    "content_digest": {
+      "$ref": "common.schema.json#/$defs/content_digest"
+    },
+    "retrieved_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "event_time": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "recorded_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "valid_from": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "valid_to": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "sensitivity": {
+      "$ref": "common.schema.json#/$defs/sensitivity"
+    },
+    "acl_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "acl_checked_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "policy_epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "retention": {
+      "$ref": "common.schema.json#/$defs/retention"
+    },
+    "derivation": {
+      "$ref": "common.schema.json#/$defs/derivation"
+    }
+  },
+  "required": [
+    "schema",
+    "evidence_id",
+    "scope",
+    "binding",
+    "source",
+    "object",
+    "locator",
+    "content_digest",
+    "retrieved_at",
+    "recorded_at",
+    "valid_from",
+    "sensitivity",
+    "acl_version",
+    "acl_checked_at",
+    "policy_epoch",
+    "retention"
+  ],
+  "if": {
+    "properties": {
+      "object": {
+        "properties": {
+          "type": {
+            "enum": [
+              "commit",
+              "file",
+              "symbol"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      }
+    },
+    "required": [
+      "object"
+    ]
+  },
+  "else": {
+    "required": [
+      "event_time"
+    ]
+  }
+}

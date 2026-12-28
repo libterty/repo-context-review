@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.knowledge-platform.example/v1/query-response.schema.json",
+  "title": "QueryResponse",
+  "description": "Evidence found for a query. Each item embeds the full evidence record.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "query-response/v1"
+    },
+    "snapshot": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/snapshot_ref"
+        }
+      ]
+    },
+    "revision": {
+      "$ref": "common.schema.json#/$defs/code_revision"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "evidence": {
+            "$ref": "evidence.schema.json"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "excerpt_withheld": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "evidence",
+          "reason"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "snapshot",
+    "complete",
+    "gaps",
+    "items"
+  ]
+}

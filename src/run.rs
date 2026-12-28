@@ -20,6 +20,7 @@ use crate::profiles;
 
 mod changes;
 mod kb;
+mod kb_check;
 mod report;
 mod search;
 
@@ -69,6 +70,14 @@ where
         } => match draft::run(path.as_deref(), kind, &head, base.as_deref()) {
             Ok(checked) => report_draft(&checked),
             Err(message) => fail(&message),
+        },
+        Command::KbCheck(args) => match kb_check::run(&args) {
+            Ok(json) => write_stdout(&format!("{json}\n"), 0),
+            Err(Failure::Usage(message)) => {
+                eprintln!("{}: error: {message}", cli::PROGRAM);
+                ExitCode::from(2)
+            }
+            Err(Failure::Runtime(message)) => fail(&message),
         },
         Command::Inspect(inspect) => match inspect_repository(&inspect) {
             Ok(json) => write_stdout(&format!("{json}\n"), 0),

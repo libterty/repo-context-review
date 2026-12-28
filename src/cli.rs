@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use clap::{CommandFactory, Parser, ValueEnum};
 
 use crate::draft::{self, DraftKind};
+use crate::kb::Use;
 use crate::tickets;
 
 pub const PROGRAM: &str = "repo-context-review";
@@ -22,6 +23,7 @@ pub enum Mode {
     ListProfiles,
     Diagram,
     CheckDraft,
+    KbCheck,
 }
 
 /// How much the inspection does. Each level only adds to the one before it.
@@ -44,7 +46,7 @@ pub struct Cli {
     /// Symbol or event for `trace`; `user` or `project` for `install`; the checkout for
     /// `sync-profiles` (default: the current Git root); the checkout or skill folder for
     /// `list-profiles` (default: where `review` looks); the file for `diagram` (default:
-    /// standard input, also `-`); the draft for `check-draft` (default: standard input, also `-`).
+    /// standard input, also `-`); the draft for `check-draft` and the answer for `kb-check` (default: standard input, also `-`).
     name: Option<String>,
     /// Review the commits since the merge base with REF; for `check-draft`, the full SHA of
     /// the commit to look names up at when the head does not have them.
@@ -91,6 +93,22 @@ pub struct Cli {
     /// the report. Reads the trusted knowledge base config; never contacts the network.
     #[arg(long)]
     kb_request: bool,
+    /// `kb-check` only: the HTTP status of the knowledge base answer.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(100..=599))]
+    status: Option<u16>,
+    /// `kb-check` only: the exit code of the transport (curl) when it got no answer.
+    #[arg(long, value_name = "CODE", value_parser = clap::value_parser!(u8).range(1..=255))]
+    transport_error: Option<u8>,
+    /// `kb-check` only: the request body the answer is for.
+    #[arg(long, value_name = "FILE")]
+    request: Option<OsString>,
+    /// `kb-check` only: the full SHA of the revision the request named, when there is no
+    /// request file.
+    #[arg(long, value_name = "SHA")]
+    revision: Option<String>,
+    /// `kb-check` only: which request the answer is for (default internal).
+    #[arg(long = "use", value_enum, value_name = "AUDIENCE")]
+    audience: Option<Use>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +169,20 @@ pub enum Command {
         base: Option<String>,
     },
     Inspect(Inspect),
+    KbCheck(KbCheck),
+}
+
+/// `kb-check`: the answer of the knowledge base, and the request it is for.
+#[derive(Debug, PartialEq, Eq)]
+pub struct KbCheck {
+    /// The file with the answer; standard input when `None` or `-`.
+    pub path: Option<String>,
+    pub status: Option<u16>,
+    pub transport_error: Option<u8>,
+    /// The request body file, or else the revision it named.
+    pub request: Option<PathBuf>,
+    pub revision: Option<String>,
+    pub audience: Use,
 }
 
 /// What to print and how to exit instead of running a command.
@@ -206,6 +238,12 @@ impl Cli {
         let head = non_empty(raw_head.clone());
         let profile = non_empty(self.profile.take()).map(PathBuf::from);
         let name = self.name.take().filter(|n| !n.is_empty());
+        if self.has_kb_check_flags() && self.mode != Mode::KbCheck {
+            return Err(
+                "--status, --transport-error, --request, --revision and --use apply only to kb-check."
+                    .to_owned(),
+            );
+        }
         if self.ascii && self.mode != Mode::Diagram {
             return Err("--ascii applies only to diagram.".to_owned());
         }
@@ -221,6 +259,15 @@ impl Cli {
             || self.plan.is_some()
             || self.kb_request
             || profile.is_some();
+        if self.mode == Mode::KbCheck {
+            let others = scans
+                || self.ascii
+                || self.limit.is_some()
+                || self.kind.is_some()
+                || raw_head.is_some()
+                || raw_base.is_some();
+            return self.kb_check(others, name);
+        }
         if self.mode == Mode::CheckDraft {
             let others = scans || self.ascii || self.limit.is_some();
             // An explicit empty `--head` or `--base` is an invalid SHA here, not an omitted flag.
@@ -234,6 +281,48 @@ impl Cli {
             return maintenance_command(self.mode, inspects || head.is_some(), name, self.ascii);
         }
         self.inspect_command(base, head, profile, name)
+    }
+
+    fn has_kb_check_flags(&self) -> bool {
+        self.status.is_some()
+            || self.transport_error.is_some()
+            || self.request.is_some()
+            || self.revision.is_some()
+            || self.audience.is_some()
+    }
+
+    /// `kb-check` takes the answer's status or transport error, the request it is for and a
+    /// file; nothing else.
+    fn kb_check(self, others: bool, name: Option<String>) -> Result<Command, String> {
+        if others {
+            return Err("kb-check takes only --status, --transport-error, --request, --revision, --use and a file.".to_owned());
+        }
+        if self.status.is_none() && self.transport_error.is_none() {
+            return Err("kb-check needs --status or --transport-error.".to_owned());
+        }
+        let request = self.request.filter(|r| !r.is_empty()).map(PathBuf::from);
+        match (&request, &self.revision) {
+            (Some(_), Some(_)) => {
+                return Err("kb-check takes --request or --revision, not both.".to_owned());
+            }
+            (None, None) => {
+                return Err("kb-check needs --request FILE or --revision SHA.".to_owned());
+            }
+            (None, Some(revision)) if !draft::is_full_sha(revision) => {
+                return Err(
+                    "kb-check --revision needs the full SHA of a commit, in lower case.".to_owned(),
+                );
+            }
+            _ => {}
+        }
+        Ok(Command::KbCheck(KbCheck {
+            path: name,
+            status: self.status,
+            transport_error: self.transport_error,
+            request,
+            revision: self.revision,
+            audience: self.audience.unwrap_or_default(),
+        }))
     }
 
     /// `map`, `trace` and `review`. `base`, `head`, `profile` and `name` were taken out of
@@ -646,5 +735,74 @@ mod tests {
             usage_message(&["check-draft", "--kind", "summary", "--kb-request"])
                 .contains("check-draft takes only")
         );
+    }
+
+    fn kb_check(args: &[&str]) -> KbCheck {
+        match parse_args(args) {
+            Ok(Command::KbCheck(check)) => check,
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+
+    const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    #[test]
+    fn kb_check_takes_a_status_or_a_transport_error_and_a_request_or_a_revision() {
+        let got = kb_check(&[
+            "kb-check",
+            "--status",
+            "200",
+            "--revision",
+            SHA,
+            "answer.json",
+        ]);
+        assert_eq!(got.status, Some(200));
+        assert_eq!(got.path.as_deref(), Some("answer.json"));
+        assert_eq!(got.audience, Use::Internal);
+        let got = kb_check(&[
+            "kb-check",
+            "--transport-error",
+            "7",
+            "--request",
+            "r.json",
+            "--use",
+            "outward",
+        ]);
+        assert_eq!(got.transport_error, Some(7));
+        assert_eq!(got.request, Some(PathBuf::from("r.json")));
+        assert_eq!(got.audience, Use::Outward);
+    }
+
+    #[test]
+    fn kb_check_refuses_what_it_cannot_check_or_does_not_take() {
+        for args in [
+            &["kb-check", "--revision", SHA][..],
+            &["kb-check", "--status", "200"],
+            &["kb-check", "--status", "200", "--revision", "main"],
+            &[
+                "kb-check",
+                "--status",
+                "200",
+                "--revision",
+                SHA,
+                "--request",
+                "r",
+            ],
+            &["kb-check", "--status", "99", "--revision", SHA],
+            &["kb-check", "--transport-error", "0", "--revision", SHA],
+            &[
+                "kb-check",
+                "--status",
+                "200",
+                "--revision",
+                SHA,
+                "--base",
+                "x",
+            ],
+            &["map", "--status", "200"],
+            &["map", "--use", "outward"],
+        ] {
+            assert!(usage_message(args).contains("error:"), "{args:?}");
+        }
     }
 }

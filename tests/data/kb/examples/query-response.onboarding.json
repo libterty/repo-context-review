@@ -1,0 +1,48 @@
+{
+  "schema": "query-response/v1",
+  "snapshot": {
+    "generation": 8
+  },
+  "complete": true,
+  "gaps": [],
+  "items": [
+    {
+      "evidence": {
+        "schema": "evidence/v1",
+        "evidence_id": "ev-53eed437a4a179cc3a99a4f38974b1f49eb67ced3e42e8e85ea3716a4a797398",
+        "scope": {
+          "tenant": "tenant-a",
+          "org": "example-org",
+          "provider_instance": "scm.example.invalid",
+          "repository": "repo-17"
+        },
+        "binding": "tracker-east",
+        "source": {
+          "provider": "tracker",
+          "instance": "tracker-east.example.invalid"
+        },
+        "object": {
+          "type": "issue",
+          "native_id": "42",
+          "revision": "3"
+        },
+        "locator": "https://tracker-east.example.invalid/issues/42?rev=3",
+        "content_digest": "sha256:60a460c03b8c6d77d618010157d4210d05401e4bc7434536212f8509865ff7dc",
+        "retrieved_at": "2026-01-04T08:00:00Z",
+        "event_time": "2026-01-03T08:00:00Z",
+        "recorded_at": "2026-01-04T09:00:00Z",
+        "valid_from": "2026-01-03T08:00:00Z",
+        "sensitivity": "internal",
+        "acl_version": "acl-7",
+        "acl_checked_at": "2026-01-04T08:30:00Z",
+        "policy_epoch": 5,
+        "retention": {
+          "policy": "default",
+          "expires_at": "2027-01-04T09:00:00Z"
+        }
+      },
+      "reason": "text_match",
+      "excerpt": "Order events carry orderId as a string."
+    }
+  ]
+}
