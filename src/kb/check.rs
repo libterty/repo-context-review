@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::Use;
-use super::item::{self, Expect, Item};
+use super::item::{self, Expect, Item, Repo};
 use super::request::Gap;
 
 /// The most bytes of an answer that are read. A real answer is far smaller: at most 200
@@ -124,6 +124,8 @@ static INFORMATIVE: [Gap; 6] = [
 pub struct Asked {
     pub revision: String,
     pub as_of: Option<String>,
+    /// The repository of the request; only known from a request file.
+    pub repo: Option<Repo>,
     pub max_excerpt_chars: u32,
     pub audience: Use,
 }
@@ -347,6 +349,7 @@ fn keep_items(asked: &Asked, items: &[Value]) -> (Vec<Item>, bool, bool) {
     let expect = Expect {
         revision: &asked.revision,
         as_of: asked.as_of.as_deref(),
+        repo: asked.repo.as_ref(),
     };
     let mut budget = u64::from(asked.max_excerpt_chars.min(MAX_EXCERPT_CHARS));
     let mut over_limit = false;

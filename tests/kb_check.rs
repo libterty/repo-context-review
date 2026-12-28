@@ -709,6 +709,67 @@ fn the_outward_tag_needs_the_outward_query_a_kept_excerpt_and_public_sensitivity
 }
 
 #[test]
+fn a_relation_item_is_never_outward_since_its_edge_may_come_from_confidential_evidence() {
+    let fx = Fixture::minimal();
+    let mut public = item(Some("public text"));
+    set_evidence(&mut public, "sensitivity", json!("public"));
+    let mut related = public.clone();
+    related["reason"] = json!("relation");
+    let result = check(
+        &fx,
+        &["--status", "200", "--revision", REV, "--use", "outward"],
+        &response(&[related, public]),
+    );
+    let uses: Vec<&str> = items(&result)
+        .iter()
+        .map(|i| i["use"].as_str().expect("use"))
+        .collect();
+    assert_eq!(uses, ["internal", "outward"]);
+    // The excerpt stays for the agent's own work.
+    assert_eq!(items(&result)[0]["excerpt"], "public text");
+}
+
+#[test]
+fn an_item_of_another_repository_than_the_request_is_dropped() {
+    let fx = Fixture::minimal();
+    let repo = json!({
+        "org": "example-org",
+        "provider_instance": "scm.example.invalid",
+        "repository": "repo-17"
+    });
+    fx.write(
+        "request.json",
+        &json!({"revision": REV, "repo": repo}).to_string(),
+    );
+    let args = ["--status", "200", "--request", "request.json"];
+    let altered = |key: &str| {
+        let mut one = item(Some(key));
+        let mut scope = one["evidence"]["scope"].clone();
+        scope[key] = json!("other");
+        set_evidence(&mut one, "scope", scope);
+        one
+    };
+    let body = response(&[
+        altered("org"),
+        item(Some("kept")),
+        altered("provider_instance"),
+        altered("repository"),
+    ]);
+    let result = check(&fx, &args, &body);
+    let kept: Vec<&str> = items(&result)
+        .iter()
+        .map(|i| i["excerpt"].as_str().expect("excerpt"))
+        .collect();
+    assert_eq!(kept, ["kept"]);
+    assert_eq!(codes(&result), ["kb_items_dropped"]);
+    let text = result.to_string();
+    assert!(!text.contains("other"));
+    // Only a revision: there is no repository to compare, so nothing is dropped for it.
+    let result = check200(&fx, &body);
+    assert_eq!(items(&result).len(), 4);
+}
+
+#[test]
 fn excerpts_share_one_budget_in_order_and_a_cut_excerpt_is_dropped_whole() {
     let fx = Fixture::minimal();
     fx.write(

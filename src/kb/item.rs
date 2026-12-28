@@ -58,10 +58,19 @@ pub struct Item {
     excerpt_withheld: Option<String>,
 }
 
-/// What the item must agree with.
+/// The repository a request is for, as `query-request/v1` names it.
+#[derive(Debug)]
+pub struct Repo {
+    pub org: String,
+    pub provider_instance: String,
+    pub repository: String,
+}
+
+/// What the item must agree with. `repo` is known only when the request file is given.
 pub struct Expect<'a> {
     pub revision: &'a str,
     pub as_of: Option<&'a str>,
+    pub repo: Option<&'a Repo>,
 }
 
 /// Why the item was not kept; only the caller's flag says so, never which item or why.
@@ -77,6 +86,9 @@ pub fn read(value: &Value, expect: &Expect<'_>, audience: Use) -> Result<Item, D
         .ok_or(Dropped)?;
     let object = read_object(evidence.get("object"), expect.revision)?;
     check_provenance(evidence, &object.kind)?;
+    if let Some(repo) = expect.repo {
+        check_scope(evidence, repo)?;
+    }
     let recorded_at = timestamp(evidence.get("recorded_at"))?;
     if expect
         .as_of
@@ -90,14 +102,15 @@ pub fn read(value: &Value, expect: &Expect<'_>, audience: Use) -> Result<Item, D
         Some(Value::String(text)) => (sensitivity != RESTRICTED).then(|| text.clone()),
         Some(_) => return Err(Dropped),
     };
+    let reason = name_or_other(value.get("reason"))?;
     Ok(Item {
-        audience: tag(audience, excerpt.is_some(), sensitivity),
+        audience: tag(audience, excerpt.is_some(), sensitivity, &reason),
         evidence_id: evidence_id(evidence.get("evidence_id"))?,
         object,
         locator: locator(evidence.get("locator"))?,
         sensitivity,
         recorded_at,
-        reason: name_or_other(value.get("reason"))?,
+        reason,
         excerpt,
         excerpt_withheld: match value.get("excerpt_withheld") {
             None => None,
@@ -121,12 +134,27 @@ impl Item {
 }
 
 /// Outward only when the outward query returned the item with its excerpt and the item is
-/// `public`: text of anything less open may not go to every reader of a pull request.
-fn tag(audience: Use, has_excerpt: bool, sensitivity: &str) -> &'static str {
-    match (audience, has_excerpt, sensitivity) {
-        (Use::Outward, true, "public") => "outward",
+/// `public`: text of anything less open may not go to every reader of a pull request. A
+/// `relation` item is never outward: it is the evidence a link points to, and the link itself
+/// may come from evidence that is not public.
+fn tag(audience: Use, has_excerpt: bool, sensitivity: &str, reason: &str) -> &'static str {
+    match (audience, has_excerpt, sensitivity, reason) {
+        (_, _, _, "relation") => "internal",
+        (Use::Outward, true, "public", _) => "outward",
         _ => "internal",
     }
+}
+
+/// The item belongs to the repository the request named: an answer for another repository is
+/// an isolation failure of the service, so the item is dropped.
+fn check_scope(evidence: &Value, repo: &Repo) -> Result<(), Dropped> {
+    let scope = evidence.get("scope").ok_or(Dropped)?;
+    let same = |key: &str, want: &str| scope.get(key).and_then(Value::as_str) == Some(want);
+    (same("org", &repo.org)
+        && same("provider_instance", &repo.provider_instance)
+        && same("repository", &repo.repository))
+    .then_some(())
+    .ok_or(Dropped)
 }
 
 /// What `evidence/v1` requires besides the fields that are kept: its schema tag and the

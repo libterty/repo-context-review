@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::Failure;
 use crate::cli::KbCheck;
 use crate::kb::check::{self, Asked, DEFAULT_EXCERPT_CHARS, MAX_BODY, MAX_EXCERPT_CHARS};
-use crate::kb::item::is_timestamp;
+use crate::kb::item::{Repo, is_timestamp};
 use crate::output;
 
 /// The most bytes of a request file.
@@ -50,6 +50,7 @@ fn asked(args: &KbCheck) -> Result<Asked, Failure> {
     let mut asked = Asked {
         revision: args.revision.clone().unwrap_or_default(),
         as_of: None,
+        repo: None,
         max_excerpt_chars: DEFAULT_EXCERPT_CHARS,
         audience: args.audience,
     };
@@ -59,7 +60,7 @@ fn asked(args: &KbCheck) -> Result<Asked, Failure> {
     Ok(asked)
 }
 
-/// What the answer must agree with: `revision` (required), `as_of` and `max_excerpt_chars`.
+/// What the answer must agree with: `revision` (required), `repo` (when it has one), `as_of` and `max_excerpt_chars`.
 fn read_request(path: &Path, asked: &mut Asked) -> Result<(), Failure> {
     let usage = |what: &str| Failure::Usage(format!("{}: {what}", path.display()));
     let file = std::fs::File::open(path).map_err(|err| usage(&format!("cannot read: {err}")))?;
@@ -73,6 +74,11 @@ fn read_request(path: &Path, asked: &mut Asked) -> Result<(), Failure> {
         .filter(|r| crate::draft::is_full_sha(r))
         .ok_or_else(|| usage("needs a `revision` that is a full SHA in lower case"))?
         .to_owned();
+    if let Some(repo) = request.get("repo") {
+        asked.repo = Some(read_repo(repo).ok_or_else(|| {
+            usage("has a `repo` without `org`, `provider_instance` and `repository`")
+        })?);
+    }
     if let Some(as_of) = request.get("as_of") {
         let text = as_of.as_str().filter(|t| is_timestamp(t));
         asked.as_of = Some(
@@ -89,4 +95,20 @@ fn read_request(path: &Path, asked: &mut Asked) -> Result<(), Failure> {
             .min(MAX_EXCERPT_CHARS);
     }
     Ok(())
+}
+
+/// The three names of a `repo`, each a non-empty string.
+fn read_repo(value: &Value) -> Option<Repo> {
+    let name = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+    };
+    Some(Repo {
+        org: name("org")?,
+        provider_instance: name("provider_instance")?,
+        repository: name("repository")?,
+    })
 }

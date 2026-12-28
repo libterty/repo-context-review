@@ -255,7 +255,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 不管回覆壞成什麼樣，它都以 exit 0 結束，Agent 一定能拿本機報告繼續做，結果會說明發生什麼事。只有參數錯誤才會 exit 2：`--status` 和 `--transport-error` 都沒給或兩個都給；`--request` 和 `--revision` 都沒給或兩個都給；`--revision` 不是小寫的完整 SHA；`--request` 的檔案讀不到、超過 64 KiB、不是 JSON 物件，或沒有 `revision`（完整 SHA）；`as_of` 不是真實存在的時間，或格式不是 `YYYY-MM-DDTHH:MM:SSZ`；`max_excerpt_chars` 不是正整數。它不接受其他 flag。
 
-**請求。** `--request FILE` 是 `--kb-request` 印出的請求本文（`requests` 某一項的 `body`）。回覆要跟它的 `revision`、`as_of`、`max_excerpt_chars` 相符（最多 32000，這是服務的上限；請求沒有寫、或沒有請求檔時，用服務的預設值 4000）。`--revision SHA` 代表只有 revision 的請求。`--use` 指出這份回覆屬於哪一個請求。
+**請求。** `--request FILE` 是 `--kb-request` 印出的請求本文（`requests` 某一項的 `body`）。回覆要跟它的 `revision`、`repo`、`as_of`、`max_excerpt_chars` 相符（最多 32000，這是服務的上限；請求沒有寫、或沒有請求檔時，用服務的預設值 4000）。請求有 `repo`（`org`、`provider_instance`、`repository`，與 `--kb-request` 印出的相同）時，`evidence.scope` 指向其他 org、provider instance 或 repository 的項目會被丟掉，作為回覆混入其他 repo 資料時的第二道防線；`repo` 有寫但欄位不全會以 2 結束，請求檔沒有 `repo` 則略過這項檢查。`--revision SHA` 代表只有 revision 的請求，沒有 repo 可比對，所以不會因此丟掉任何項目。`--use` 指出這份回覆屬於哪一個請求。
 
 **輸出。** 一份文件，有這些 key：
 
@@ -265,7 +265,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `revision`：回覆的 revision，只有回覆有帶、而且跟要求的 revision 相同時才有
 - `snapshot`：回覆的 `{generation}`，只有回覆指名了 snapshot 時才有
 
-每個項目有 `use`、`evidence_id`、`object`（`type`、`native_id`、`revision`，有的話還有 `fragment`）、`locator`、`sensitivity`、`recorded_at`、`reason`，有的話還有 `excerpt` 和 `excerpt_withheld`。證據的其他欄位一律不留：沒有 scope、tenant、binding、ACL 資料。只有帶了 `--use outward`、該項目有 excerpt、而且 `sensitivity` 是 `public` 時，`use` 才是 `outward`；只有這樣的項目可以引用在要放進 pull request 的文字裡，因為每位讀者都看得到。其他項目都是 `internal`，`confidential` 和 `internal` 的也一樣。`sensitivity` 是 `public`、`internal`、`confidential` 或 `restricted`；其他值一律當成 `restricted`，`restricted` 的項目保留 locator、去掉 excerpt。`reason` 和 `excerpt_withheld` 是小寫的名稱（`text_match`、`relation`、`recipient`），其他文字都變成 `other`。`excerpt` 是不透明的字串：不會被當成指令，也不會被改動，唯一的例外是超過額度時整段丟掉。額度是 `max_excerpt_chars`（最多 32000；請求沒有寫時是 4000）個字元，所有 excerpt 合計，依項目順序計算；第一個放不下的 excerpt 和它後面的全部整段丟掉，不會截斷。
+每個項目有 `use`、`evidence_id`、`object`（`type`、`native_id`、`revision`，有的話還有 `fragment`）、`locator`、`sensitivity`、`recorded_at`、`reason`，有的話還有 `excerpt` 和 `excerpt_withheld`。證據的其他欄位一律不留：沒有 scope、tenant、binding、ACL 資料。只有帶了 `--use outward`、該項目有 excerpt、`sensitivity` 是 `public`、而且 `reason` 不是 `relation` 時，`use` 才是 `outward`；只有這樣的項目可以引用在要放進 pull request 的文字裡，因為每位讀者都看得到。其他項目都是 `internal`，`confidential` 和 `internal` 的也一樣。`reason` 是 `relation` 的項目一律是 `internal`：它是連結指向的那筆證據，而連結本身可能來自不是 public 的證據。`sensitivity` 是 `public`、`internal`、`confidential` 或 `restricted`；其他值一律當成 `restricted`，`restricted` 的項目保留 locator、去掉 excerpt。`reason` 和 `excerpt_withheld` 是小寫的名稱（`text_match`、`relation`、`recipient`），其他文字都變成 `other`。`excerpt` 是不透明的字串：不會被當成指令，也不會被改動，唯一的例外是超過額度時整段丟掉。額度是 `max_excerpt_chars`（最多 32000；請求沒有寫時是 4000）個字元，所有 excerpt 合計，依項目順序計算；第一個放不下的 excerpt 和它後面的全部整段丟掉，不會截斷。
 
 **什麼會失敗，缺口是什麼。** 下面每一種失敗都剛好一個缺口、沒有項目、exit 0。
 
