@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.knowledge-platform.example/v1/query-request.schema.json",
+  "title": "QueryRequest",
+  "description": "Read-only retrieval for one repository, purpose and audience.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "query-request/v1"
+    },
+    "repo": {
+      "$ref": "common.schema.json#/$defs/repo_ref"
+    },
+    "as_of": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "revision": {
+      "$ref": "common.schema.json#/$defs/code_revision"
+    },
+    "snapshot": {
+      "$ref": "common.schema.json#/$defs/snapshot_ref"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/object"
+      }
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 1
+    },
+    "audience": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recipients": {
+      "description": "Everyone and everything that will receive the result, a model included. Omit it or leave it empty and the response carries locators only: no excerpt is shared.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "type"
+        ]
+      }
+    },
+    "max_excerpt_chars": {
+      "description": "The total number of characters of excerpt in the whole response, shared by all items in order. The service has its own default and maximum.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "deadline_ms": {
+      "description": "How long the caller will wait, in milliseconds.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    }
+  },
+  "required": [
+    "schema",
+    "repo",
+    "purpose",
+    "audience"
+  ]
+}

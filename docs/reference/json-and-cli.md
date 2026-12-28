@@ -161,9 +161,10 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--ascii` | `diagram` only. Draw with ASCII characters instead of box-drawing characters |
 | `--kind` | `check-draft` only, and required there. Since 1.6.0. `summary` or `review`: which body FILE is |
 | `--profile` | `review` only. Since 1.4.0. A profile file, relative to the current directory. Only this file is read for `profile_rules` and no profile is looked up by remote. It must be a regular file (not a symlink) of at most 512 KiB in UTF-8, or the run exits 1. It is read only when the review has a changed file |
+| `--kb-request` | `map`, `trace`, `review` only. Prints the knowledge base request instead of the report; see [`--kb-request`](#--kb-request). With any other command it exits 2 |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base` and a file; any other flag exits 2, and `--kind` with any other command exits 2.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base` and a file; any other flag exits 2, and `--kind` with any other command exits 2.
 
 | Limit | Value |
 |---|---|
@@ -189,6 +190,48 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | 2 | Invalid arguments. A message goes to stderr and nothing to stdout |
 
 A term you give that is over 200 characters exits 2. An inferred term over 200 characters is dropped and counted in `coverage.long_terms_skipped`.
+
+### `--kb-request`
+
+`map`, `trace` and `review` accept `--kb-request`. It prints one JSON document instead of the report: the requests that the transport script sends to a knowledge base service. The binary reads a local config file and Git, and nothing else. It opens no connection and never reads the token file, so the network code lives in the script, not here. Without a config file it prints `{"enabled": false}`, and every command without the flag prints what it printed before.
+
+**Config.** Two fixed places: the user's `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json` (a relative or empty `XDG_CONFIG_HOME` is ignored) and the administrator's `/etc/repo-context-review/kb.json`. No environment variable and no file of the reviewed repository names an endpoint or a credential. A config is refused, and the client stays off with `reason` `config_rejected`, when:
+
+- it is a symlink or not a regular file;
+- its owner is neither root nor the owner of the home directory, or group or others can write it or its directory;
+- its resolved path is inside the reviewed repository or inside a project install of the skill (`.claude/skills/repo-context-review`, `.agents/skills/repo-context-review`);
+- the endpoint is not `https` (plain `http` is allowed for `localhost`, `127.0.0.0/8` and `::1`), has a user name or password, a query or a fragment;
+- `token_file` is not an absolute path to a regular file that only its owner can access, or is inside any Git repository;
+- a key is unknown or a value is out of range.
+
+The administrator's file takes `{"disabled": true}`, which switches the client off (`reason` `admin_disabled`), and `{"allowed_endpoints": [...]}`, exact endpoint strings, outside which it stays off (`reason` `endpoint_not_allowed`). The user's file cannot override either. An administrator's file that fails the same trust rules also switches the client off. Windows is not supported: a config there is always refused.
+
+The user's file has these keys, and no others:
+
+- `endpoint`: the base URL of the service
+- `token_file`: the absolute path of the file that holds the token. Only its mode and place are checked
+- `repos`: an object from a remote URL exactly as `git config` has it, to `{org, provider_instance, repository}`
+- `recipients_model`: the `{provider, region}` of the model that receives the result. It is the only recipient sent
+- `audiences`: `{internal, outward}`. `internal` is the audience of the agent's own queries, usually `self`. `outward`, optional, is the audience of the query for text that goes into a pull request
+- `deadline_ms`: optional, 1 to 60000, default 5000
+- `max_excerpt_chars`: optional, 1 to 32000. Left out, the service's default applies
+
+**Output when the client is on.** `enabled` (true), `endpoint`, `token_file` (the path), `deadline_ms`, `requests` and `gaps`. Each item of `requests` is `{use, body}`: `use` is `internal`, and for `review` also `outward` when the config has an outward audience; `body` is a `query-request/v1` document. When the client is off, the output is `{"enabled": false}`, with `reason` and `detail` added when a config exists but is not used.
+
+**What a request holds.** Everything comes from the config and from Git, never from the agent's words: the repository (the config entry for a remote of this checkout), the revision, the audience, the recipient and the limits. `objects` are changed file paths and names that exist at that revision, at most 50. Never sent: the head commit's SHA, a name that only the head has, and paths the review skips (`.env*`, keys).
+
+- `map`: `revision` is the head (`--head`, else `HEAD`). `objects`: none. The request has a fixed text about modules and ownership
+- `trace`: `revision` is the head (`--head`, else `HEAD`). `objects`: the name and each `--term` that `git grep` finds at that revision, as `symbol`
+- `review --base`: `revision` is the merge base. `objects`: changed files that exist at the merge base as `file`; the declarations on their changed lines there, and each `--term` found there, as `symbol`
+- `review --staged`, `--worktree`: `revision` is `HEAD`. `objects`: same as above, for the changes against `HEAD`
+
+A revision is sent only when it is contained in a remote-tracking ref of a remote that the config maps, as of the last fetch or push; this is checked from local refs only. Otherwise `requests` is empty and `gaps` says why. Each gap is `{code, message}`:
+
+- `kb_not_synced`: the revision is not in a mapped remote's tracking refs. Push or fetch, then ask again
+- `kb_repo_not_mapped`: no remote of the checkout is in `repos`
+- `kb_repo_ambiguous`: the mapped remotes stand for different repositories
+- `kb_nothing_to_query`: no file or name exists at that revision
+- `kb_objects_truncated`: more than 50 objects; only the first 50 are in the request
 
 ### `diagram`
 

@@ -26,7 +26,7 @@ use command::{git_error, guard_command, os_args, output_of, spawn_piped};
 pub use objects::{Object, ObjectStream};
 pub use parse::{
     Edits, REMOTE_URL_KEYS, Revert, Span, UNMERGED, parse_hunks, parse_inventory,
-    parse_remote_urls, parse_reverts, split_nul,
+    parse_remote_entries, parse_remote_urls, parse_reverts, split_nul,
 };
 
 /// Calls git inside one repository root, or in the current directory for the first lookup.
@@ -154,6 +154,39 @@ impl Git {
             Some(1) if output.stdout.is_empty() => Ok(Vec::new()),
             _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
         }
+    }
+
+    /// Every `(name, URL)` of `remote.<name>.url` and `remote.<name>.pushurl`, as configured.
+    pub fn remote_entries(&self) -> Result<Vec<(String, String)>, String> {
+        let args = os_args(&["config", "-z", "--get-regexp", REMOTE_URL_KEYS]);
+        let output = output_of(command(self.dir.as_deref(), &args))?;
+        match output.status.code() {
+            Some(0) => Ok(parse_remote_entries(&output.stdout)),
+            Some(1) if output.stdout.is_empty() => Ok(Vec::new()),
+            _ => Err(git_error(&String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+
+    /// Whether `commit` is an ancestor of, or the same as, a remote-tracking ref of one of the
+    /// `remotes`, as of the last fetch or push. Reads local refs only. A name with a pattern
+    /// character cannot be a remote name and counts as none.
+    pub fn in_remote_tracking(&self, commit: &str, remotes: &[&str]) -> Result<bool, String> {
+        for remote in remotes {
+            if remote.contains(['*', '?', '[', '\\']) {
+                continue;
+            }
+            let out = self.run(&os_args(&[
+                "for-each-ref",
+                "--count=1",
+                "--format=%(refname)",
+                &format!("--contains={commit}"),
+                &format!("refs/remotes/{remote}/"),
+            ]))?;
+            if !out.trim_ascii().is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether a file in the tree of `commit` contains the fixed string `text`.

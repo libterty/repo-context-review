@@ -87,6 +87,10 @@ pub struct Cli {
     /// `check-draft` only: which body FILE is.
     #[arg(long, value_enum, value_name = "KIND")]
     kind: Option<DraftKind>,
+    /// `map`, `trace`, `review`: print the knowledge base request for this inspection instead of
+    /// the report. Reads the trusted knowledge base config; never contacts the network.
+    #[arg(long)]
+    kb_request: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +124,8 @@ pub struct Inspect {
     pub terms: Vec<String>,
     /// `--profile`: the one profile to read; `None` means find profiles by remote.
     pub profile: Option<PathBuf>,
+    /// `--kb-request`: print the knowledge base request instead of the report.
+    pub kb_request: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -213,6 +219,7 @@ impl Cli {
             || !self.focus.is_empty()
             || !self.ticket.is_empty()
             || self.plan.is_some()
+            || self.kb_request
             || profile.is_some();
         if self.mode == Mode::CheckDraft {
             let others = scans || self.ascii || self.limit.is_some();
@@ -287,6 +294,7 @@ impl Cli {
             plan: self.plan.unwrap_or_default(),
             terms: name.into_iter().chain(self.term).collect(),
             profile,
+            kb_request: self.kb_request,
         }))
     }
 }
@@ -616,6 +624,27 @@ mod tests {
         assert!(
             usage_message(&["review", "--staged", "--term", &long, "--ticket", "ftp://x"])
                 .contains("Search terms")
+        );
+    }
+
+    #[test]
+    fn kb_request_applies_to_map_trace_and_review_only() {
+        assert!(!inspect(&["map"]).kb_request);
+        assert!(inspect(&["map", "--kb-request"]).kb_request);
+        assert!(inspect(&["trace", "x", "--kb-request"]).kb_request);
+        assert!(inspect(&["review", "--base", "main", "--kb-request"]).kb_request);
+        assert!(inspect(&["review", "--staged", "--kb-request"]).kb_request);
+        assert!(
+            usage_message(&["install", "user", "--kb-request"])
+                .contains("Do not combine install with inspection arguments.")
+        );
+        assert!(
+            usage_message(&["diagram", "--kb-request"])
+                .contains("Do not combine diagram with inspection arguments.")
+        );
+        assert!(
+            usage_message(&["check-draft", "--kind", "summary", "--kb-request"])
+                .contains("check-draft takes only")
         );
     }
 }

@@ -276,10 +276,10 @@ fn add_search(
 }
 
 /// What a review compares: the base commit, the arguments that select the diff, the changed paths.
-struct Located {
-    old: String,
-    diff: Vec<OsString>,
-    changed: Vec<RepoPath>,
+pub(super) struct Located {
+    pub(super) old: String,
+    pub(super) diff: Vec<OsString>,
+    pub(super) changed: Vec<RepoPath>,
 }
 
 impl Located {
@@ -295,7 +295,7 @@ impl Located {
 
 /// Resolves the review's base and lists the changed paths, reporting them (and the tickets)
 /// as it goes. Two or no merge bases is a usage error.
-fn locate_changes(
+pub(super) fn locate_changes(
     git: &Git,
     inspect: &Inspect,
     head: &str,

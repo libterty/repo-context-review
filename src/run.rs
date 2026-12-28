@@ -19,6 +19,7 @@ use crate::profile_rules;
 use crate::profiles;
 
 mod changes;
+mod kb;
 mod report;
 mod search;
 
@@ -138,6 +139,9 @@ fn write_stdout(text: &str, code: u8) -> ExitCode {
 
 fn inspect_repository(inspect: &Inspect) -> Result<String, Failure> {
     let git = Git::at(Git::toplevel()?);
+    if inspect.kb_request {
+        return kb::request_json(&git, inspect);
+    }
     let report = build_report(&git, inspect)?;
     output::to_json(&report).map_err(|err| Failure::Runtime(format!("Cannot encode output: {err}")))
 }

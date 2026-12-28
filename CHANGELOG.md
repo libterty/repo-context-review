@@ -8,6 +8,10 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+### Added
+
+- `map`, `trace` and `review` accept `--kb-request`, which prints the request for an optional knowledge base service instead of the report. It reads a trusted local config (`${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`, limited by an administrator's `/etc/repo-context-review/kb.json`) and Git only. It opens no connection and never reads the token file. Without a config it prints `{"enabled": false}`, and every command without the flag prints what it printed before. A request names the merge base, never the head, and only when a remote-tracking ref already contains it; otherwise it reports a `kb_not_synced` gap. See [`--kb-request`](docs/reference/json-and-cli.md#--kb-request).
+
 ## [1.8.0] - 2026-12-26
 
 ### Added

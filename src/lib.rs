@@ -8,6 +8,7 @@ pub mod diagram;
 pub mod draft;
 pub mod git;
 pub mod install;
+pub mod kb;
 pub mod output;
 pub mod paths;
 pub mod profile_rules;
