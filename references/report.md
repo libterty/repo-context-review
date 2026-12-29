@@ -46,6 +46,17 @@ Order findings by these labels, highest first. Only supported regressions introd
 
 For a security finding, follow [the security checklist](security.md): the label is your assessment of this change's impact, separate from any advisory or scanner severity you cite.
 
+The label follows the impact. These do not lower it:
+
+- **You named the failure.** A failure you can describe with its trigger and file:line is a finding, not a decision question or a harmless side effect. Give it the label its impact warrants, `P2` if the impact is small. Deleting or overwriting user content that existed before the change or the run is data loss, `P0` or `P1` by how much is lost; removing something the user can trivially recreate, such as an empty directory, is `P2`.
+- **The trigger is unusual input from the untrusted side.** When the input comes across a trust boundary (a request, an uploaded file, fixture or repository content the tool reads, a model or service response), its author can arrange it. "Needs a specially crafted input" does not lower the label of a leak or bypass it triggers.
+- **The window is short.** A race on an access-control path that can return data that must already be hidden, revoked or fenced keeps its label however short the window.
+- **There is no measurement.** An effect that follows from the code needs no benchmark. A read into memory whose size grows with the input or the data (a whole response, a table, a user-supplied file) and has no bound is a finding; name the missing bound. A fixed small file, such as a manifest, is not.
+
+If you cannot tell whether the trigger is reachable, report the finding as unconfirmed and name the missing evidence. Do not drop it.
+
+A lost diagnostic, such as an error reduced to a generic code or a cause left out of logs and stored state, is a `P2` finding only when nothing kept afterwards can tell the cause. Otherwise leave it out.
+
 ## Decision questions
 
 Some choices in a change are the author's call: a default, a limit or timeout, a permission or access scope, what happens on failure (retry, fallback, fail open or closed, what gets dropped), or a new dependency. When the diff adds or changes one and the ticket, ADR or PR description gives no reason for it, decide whether to ask. The test: would someone responsible for the outcome reasonably reconsider the choice if they understood its consequences? Ask only when the answer is yes. The code can be correct as written.
@@ -377,6 +388,17 @@ finding 依下表由高到低排列。只有本次引入或惡化、有證據支
 | `P2` | 可以考慮 | 品質或可維護性問題，目前行為沒錯 |
 
 資安 finding 依[資安查核表](security.md)處理：標籤是你對本次變更影響的判斷，跟引用的公告或掃描嚴重度分開寫。
+
+標籤看影響決定。下列情況都不能降低標籤：
+
+- **你已經講得出失效方式。** 講得出觸發條件和 file:line 的失效，就是 finding，不是決策提問，也不是無害的副作用。依影響給標籤，影響小就給 `P2`。刪掉或覆寫變更或執行之前就存在的使用者內容，算資料遺失，依遺失多少給 `P0` 或 `P1`；刪掉使用者隨手就能重建的東西，例如空資料夾，給 `P2`。
+- **觸發條件是來自不受信任那一側的特殊輸入。** 輸入跨過信任邊界進來時（請求、上傳的檔案、工具讀的 fixture 或 repo 內容、模型或外部服務的回應），寫它的人可以刻意安排。它觸發的洩漏或繞過，不能因為「需要特別構造的輸入」就降級。
+- **時間窗很短。** 存取控制路徑上的 race，如果可能回傳應該已經隱藏、撤銷或封鎖的資料，不管時間窗多短，標籤都不變。
+- **沒有量測數據。** 從程式碼就看得出的影響，不需要 benchmark。讀進記憶體的資料量會隨輸入或資料增加（整個回應、一整張資料表、使用者提供的檔案），又沒有上限，就是 finding，寫出缺的是哪個上限。固定的小檔案，例如 manifest，不算。
+
+判斷不了觸發條件到不到得了時，把 finding 列為待確認，寫出缺哪份證據，不要直接刪掉。
+
+診斷資訊遺失，例如錯誤被簡化成籠統的代碼，或原因沒留在日誌和儲存的狀態裡，只有在事後留下的資訊都無法看出原因時，才列為 `P2` finding。其他情況不列。
 
 ## 決策提問
 
