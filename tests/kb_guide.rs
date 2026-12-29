@@ -29,13 +29,21 @@ fn knowledge_base_guide_covers_setup_and_removal_in_both_languages() {
             "\"disabled\": true",
             "\"allowed_endpoints\"",
             "{\"enabled\": false}",
-            "git remote set-head origin --auto",
+            "git remote set-head <remote> --auto",
+            "NFSHomeDirectory",
+            "getent passwd",
+            "env -u XDG_CONFIG_HOME",
+            "admin_disabled",
+            "/tmp/repo-context-review-kb.*",
             "--kb-request",
             "bin/repo-context-review-kb",
             "`bash <script>`",
             "references/kb.md",
         ] {
             assert!(text.contains(needle), "{file} lacks {needle}");
+        }
+        for wrong in ["set-head origin", "get-url origin"] {
+            assert!(!text.contains(wrong), "{file} hardcodes {wrong}");
         }
     }
 }

@@ -23,23 +23,35 @@ diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以
 
 ## 設定
 
-1. 建立設定資料夾，群組和其他人都不能寫入。
+1. 先查出密碼資料庫裡登記的家目錄。腳本只讀這個資料夾底下的 `~/.config/repo-context-review/kb.json`：它不看 `HOME` 和 `XDG_CONFIG_HOME`，這個資料夾不存在或不是你的，就不讀使用者的設定檔。通常它和 `$HOME` 一樣。
 
    ```bash
-   mkdir -p ~/.config/repo-context-review
-   chmod 700 ~/.config/repo-context-review
+   # macOS
+   home=$(dscl /Search -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
+   # Linux
+   home=$(getent passwd "$(id -un)" | cut -d: -f6)
+   echo "$home"
    ```
 
-2. 把 token 存進只有自己能讀的檔案。貼上 token 後按 Enter，再按 Ctrl-D。
+   下面的指令都用 `$home`，開新的 shell 要重新設定一次。
+
+2. 建立設定資料夾，群組和其他人都不能寫入。
 
    ```bash
-   (umask 077; cat > ~/.config/repo-context-review/token)
-   chmod 600 ~/.config/repo-context-review/token
+   mkdir -p "$home/.config/repo-context-review"
+   chmod 700 "$home/.config/repo-context-review"
+   ```
+
+3. 把 token 存進只有自己能讀的檔案。貼上 token 後按 Enter，再按 Ctrl-D。
+
+   ```bash
+   (umask 077; cat > "$home/.config/repo-context-review/token")
+   chmod 600 "$home/.config/repo-context-review/token"
    ```
 
    token 檔和設定檔都要放在所有 Git repo 之外。家目錄本身是 dotfiles repo 的話，放在那裡會被拒絕，要改放到不在任何 Git 工作目錄裡的資料夾。
 
-3. 寫好 `~/.config/repo-context-review/kb.json`，填入管理者給的每個值，再執行 `chmod 600 ~/.config/repo-context-review/kb.json`。`repos` 的 key 是 remote 網址，要和 `git remote get-url origin` 印出來的一字不差。
+4. 寫好 `$home/.config/repo-context-review/kb.json`，填入管理者給的每個值，再執行 `chmod 600 "$home/.config/repo-context-review/kb.json"`。`repos` 的 key 是 remote 網址，要和 `git remote get-url <remote>` 印出來的一字不差；`<remote>` 是指向這個 repo 的 remote，例如 `origin` 或 `upstream`。
 
    ```json
    {
@@ -57,20 +69,20 @@ diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以
    }
    ```
 
-   `token_file` 要寫絕對路徑。`audiences.outward`、`deadline_ms`（1 到 60000，預設 5000）和 `max_excerpt_chars`（1 到 32000）可以不寫。多了其他 key，整個檔案都會被拒絕。腳本一律讀密碼資料庫裡那個家目錄的 `~/.config/repo-context-review/kb.json`，不看 `XDG_CONFIG_HOME`。
+   `token_file` 要寫絕對路徑，也就是把 `$home/.config/repo-context-review/token` 展開後的完整路徑。`audiences.outward`、`deadline_ms`（1 到 60000，預設 5000）和 `max_excerpt_chars`（1 到 32000）可以不寫。多了其他 key，整個檔案都會被拒絕。
 
-4. 在每個 repo 確認 Git 知道預設分支。clone 下來的 repo 已經設好；用 `git remote add` 加的 remote 沒有。
+5. 在每個 repo 確認 Git 知道 `repos` 裡那個 remote 的預設分支。clone 下來的 repo 已經替 `origin` 設好；用 `git remote add` 加的 remote 沒有。
 
    ```bash
-   git remote set-head origin --auto
+   git remote set-head <remote> --auto
    ```
 
 ## 確認可以運作
 
-在 repo 根目錄先請 binary 印出查詢計畫，再執行腳本。
+在 repo 根目錄先請 binary 印出查詢計畫，再執行腳本。binary 自己跑的時候會從 `$XDG_CONFIG_HOME` 或 `$HOME` 找設定檔，所以第一個指令要給它和腳本一樣的家目錄。
 
 ```bash
-~/.claude/skills/repo-context-review/bin/repo-context-review map --kb-request
+env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/repo-context-review map --kb-request
 ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
 ```
 
@@ -113,8 +125,8 @@ diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以
 
 | 缺口 | 怎麼處理 |
 |---|---|
-| `kb_not_synced` | fetch、執行 `git remote set-head origin --auto`，或把 commit 推到預設分支，再審一次。 |
-| `kb_repo_not_mapped`、`kb_repo_ambiguous` | 比對 `repos` 的 key 和 `git remote get-url origin`。 |
+| `kb_not_synced` | fetch、對 `repos` 裡的 remote 執行 `git remote set-head <remote> --auto`，或把 commit 推到預設分支，再審一次。 |
+| `kb_repo_not_mapped`、`kb_repo_ambiguous` | 比對 `repos` 的 key 和 `git remote -v`。 |
 | `kb_token_rejected` | 確認 token 檔是你的、權限 600、只有一行 token。 |
 | `kb_endpoint_rejected` | 改用 `https` 的 endpoint。 |
 | `kb_unavailable` | 服務沒有及時回應。目前還不支援 proxy 和私有憑證機構。 |
@@ -122,20 +134,20 @@ diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以
 
 ## 關閉與移除
 
-1. 刪掉設定檔，下一次執行就會關閉。
+1. 刪掉設定檔，位置在[設定](#設定)第 1 步查到的家目錄底下。下一次執行就會關閉。
 
    ```bash
-   rm ~/.config/repo-context-review/kb.json
+   rm "$home/.config/repo-context-review/kb.json"
    ```
 
 2. 刪掉 token 檔，並請管理者撤銷這個 token。
 
    ```bash
-   rm ~/.config/repo-context-review/token
+   rm "$home/.config/repo-context-review/token"
    ```
 
 3. 管理者要替所有使用者關閉，就在 `/etc/repo-context-review/kb.json` 寫 `{"disabled": true}`，或連同使用者的檔案一起刪掉這個檔案。
-4. 在 repo 根目錄確認腳本印出 `{"enabled": false}`：
+4. 在 repo 根目錄確認腳本印出 `"enabled": false`：沒有設定檔時是 `{"enabled": false}`；管理者的檔案關掉了整個功能時，會多一個 `reason`，值是 `admin_disabled`。
 
    ```bash
    ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
@@ -143,4 +155,8 @@ diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以
 
 5. 腳本會留在每個 skill 的 `bin/` 裡，`install user` 和升級也會把它放回去。沒有設定檔，它什麼都不會連。移除 skill 資料夾，它就跟著其他檔案一起移除。
 
-除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，Agent 也會在每次執行結束時刪掉存下的輸出。執行中途被打斷的話，把留下的 `/tmp/repo-context-review-kb-out.*` 檔案刪掉。
+除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，Agent 也會在每次執行結束時刪掉存下的輸出。執行中途被打斷的話，這兩樣都可能留下來，腳本的資料夾裡還可能有服務回傳的原始內容。用這個指令刪掉：
+
+```bash
+rm -rf /tmp/repo-context-review-kb-out.* /tmp/repo-context-review-kb.*
+```

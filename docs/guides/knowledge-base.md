@@ -23,23 +23,35 @@ It never sends the diff, the head commit's SHA, your working tree, a name that o
 
 ## Set it up
 
-1. Create the config folder. Group and others must not be able to write it.
+1. Find your home folder as the password database lists it. The script reads `~/.config/repo-context-review/kb.json` only under that folder: it ignores `HOME` and `XDG_CONFIG_HOME`, and reads no user config when that folder is missing or not yours. Usually it is the same as `$HOME`.
 
    ```bash
-   mkdir -p ~/.config/repo-context-review
-   chmod 700 ~/.config/repo-context-review
+   # macOS
+   home=$(dscl /Search -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
+   # Linux
+   home=$(getent passwd "$(id -un)" | cut -d: -f6)
+   echo "$home"
    ```
 
-2. Save the token in a file only you can read. Paste the token, press Enter, then Ctrl-D.
+   The commands below use `$home`; set it again in a new shell.
+
+2. Create the config folder. Group and others must not be able to write it.
 
    ```bash
-   (umask 077; cat > ~/.config/repo-context-review/token)
-   chmod 600 ~/.config/repo-context-review/token
+   mkdir -p "$home/.config/repo-context-review"
+   chmod 700 "$home/.config/repo-context-review"
+   ```
+
+3. Save the token in a file only you can read. Paste the token, press Enter, then Ctrl-D.
+
+   ```bash
+   (umask 077; cat > "$home/.config/repo-context-review/token")
+   chmod 600 "$home/.config/repo-context-review/token"
    ```
 
    Keep the token file and the config outside every Git repository. If your home folder is a dotfiles repository, both are refused there; put them in a folder that no Git work tree contains.
 
-3. Write `~/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 ~/.config/repo-context-review/kb.json`. The keys of `repos` are remote URLs exactly as `git remote get-url origin` prints them.
+4. Write `$home/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 "$home/.config/repo-context-review/kb.json"`. The keys of `repos` are remote URLs exactly as `git remote get-url <remote>` prints them, where `<remote>` is the remote of the repository, such as `origin` or `upstream`.
 
    ```json
    {
@@ -57,20 +69,20 @@ It never sends the diff, the head commit's SHA, your working tree, a name that o
    }
    ```
 
-   `token_file` is an absolute path. `audiences.outward`, `deadline_ms` (1 to 60000, default 5000) and `max_excerpt_chars` (1 to 32000) are optional. Any other key makes the whole file refused. The script always reads `~/.config/repo-context-review/kb.json` of your home folder in the password database; it does not follow `XDG_CONFIG_HOME`.
+   `token_file` is an absolute path, such as `$home/.config/repo-context-review/token` written out. `audiences.outward`, `deadline_ms` (1 to 60000, default 5000) and `max_excerpt_chars` (1 to 32000) are optional. Any other key makes the whole file refused.
 
-4. In each repository, make sure Git knows the default branch. A clone sets it; a remote added with `git remote add` does not.
+5. In each repository, make sure Git knows the default branch of the remote whose URL is a key in `repos`. A clone sets it for `origin`; a remote added with `git remote add` does not.
 
    ```bash
-   git remote set-head origin --auto
+   git remote set-head <remote> --auto
    ```
 
 ## Check that it works
 
-From the repository root, ask the binary for the plan, then run the script.
+From the repository root, ask the binary for the plan, then run the script. The binary on its own reads the config under `$XDG_CONFIG_HOME` or `$HOME`, so the first command gives it the same home as the script does.
 
 ```bash
-~/.claude/skills/repo-context-review/bin/repo-context-review map --kb-request
+env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/repo-context-review map --kb-request
 ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
 ```
 
@@ -113,8 +125,8 @@ When it is on but nothing came back, the output has gaps instead:
 
 | Gap | What to do |
 |---|---|
-| `kb_not_synced` | Fetch, run `git remote set-head origin --auto`, or push the commit to the default branch, then review again. |
-| `kb_repo_not_mapped`, `kb_repo_ambiguous` | Compare the keys of `repos` with `git remote get-url origin`. |
+| `kb_not_synced` | Fetch, run `git remote set-head <remote> --auto` for the remote in `repos`, or push the commit to the default branch, then review again. |
+| `kb_repo_not_mapped`, `kb_repo_ambiguous` | Compare the keys of `repos` with `git remote -v`. |
 | `kb_token_rejected` | Check that the token file is yours, mode 600, with one token on one line. |
 | `kb_endpoint_rejected` | Use an `https` endpoint. |
 | `kb_unavailable` | The service did not answer in time. A proxy or a private CA is not supported yet. |
@@ -122,20 +134,20 @@ When it is on but nothing came back, the output has gaps instead:
 
 ## Turn it off and remove it
 
-1. Delete your config. The client is off from the next run.
+1. Delete your config, under the home folder from step 1 of [Set it up](#set-it-up). The client is off from the next run.
 
    ```bash
-   rm ~/.config/repo-context-review/kb.json
+   rm "$home/.config/repo-context-review/kb.json"
    ```
 
 2. Delete the token file, and ask the administrator to revoke the token.
 
    ```bash
-   rm ~/.config/repo-context-review/token
+   rm "$home/.config/repo-context-review/token"
    ```
 
 3. An administrator switches it off for every user with `{"disabled": true}` in `/etc/repo-context-review/kb.json`, or by deleting that file along with the users' files.
-4. Confirm from a repository root that the script prints `{"enabled": false}`:
+4. Confirm from a repository root that the script prints `"enabled": false`: `{"enabled": false}` when no config is left, or with `reason` `admin_disabled` when the administrator's file switched it off.
 
    ```bash
    ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
@@ -143,4 +155,8 @@ When it is on but nothing came back, the output has gaps instead:
 
 5. The script stays in each skill's `bin/`, and `install user` and the upgrade put it back. Without a config it connects to nothing. Removing the skill folders removes it with everything else.
 
-Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved output at the end of each run. After an interrupted run, remove any leftover `/tmp/repo-context-review-kb-out.*` file.
+Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved output at the end of each run. An interrupted run can leave both behind, and the script's folder can hold raw answers from the service. Remove them:
+
+```bash
+rm -rf /tmp/repo-context-review-kb-out.* /tmp/repo-context-review-kb.*
+```
