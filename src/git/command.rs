@@ -197,9 +197,11 @@ pub(super) fn run_command(mut cmd: Command) -> Result<Vec<u8>, String> {
     Err(format!("Git failed: {shown}"))
 }
 
-/// Variables that point Git at another repository. A caller asking which repository holds a
-/// path must not inherit them, for example from a hook or `git rebase --exec`.
-const REDIRECTS: [&str; 7] = [
+/// Variables that point Git at another repository, or hide one. A caller asking which repository
+/// holds a path must not inherit them, for example from a hook, `git rebase --exec` or an
+/// environment the reviewed repository shaped: a ceiling could make a checkout look like none.
+const REDIRECTS: [&str; 8] = [
+    "GIT_CEILING_DIRECTORIES",
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",

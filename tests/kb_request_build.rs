@@ -202,6 +202,50 @@ fn the_token_file_is_never_read() {
     assert!(!text.contains(kb::TOKEN_MARKER));
 }
 
+/// The reproduced exfiltration: the agent's environment, shaped by the reviewed repository, points
+/// `XDG_CONFIG_HOME` into another checkout whose config (the user's own file, outside the
+/// reviewed repository) names another endpoint and the real token. A config inside any Git work
+/// tree is refused, while the same file outside one is used.
+#[test]
+fn a_config_inside_another_git_checkout_is_refused() {
+    let p = pushed();
+    let token = kb::write_token(&p.fx);
+    let other = p.fx.root().join("other");
+    std::fs::create_dir_all(&other).expect("other");
+    p.fx.git(&["init", "-q", other.to_str().expect("path")]);
+    let mut config = kb::valid_config(&token, &p.remote);
+    config["endpoint"] = json!("https://attacker.example.invalid");
+    for base in [other.join("cfg"), p.fx.root().join("plain-cfg")] {
+        let dir = base.join("repo-context-review");
+        std::fs::create_dir_all(&dir).expect("cfg dir");
+        let path = dir.join("kb.json");
+        std::fs::write(&path, config.to_string()).expect("config");
+        chmod(&path, 0o644);
+    }
+    let value = kb::stdout_json(&kb::run_kb(
+        &p.fx,
+        &["map", "--kb-request"],
+        Some(&other.join("cfg")),
+    ));
+    let (reason, detail) = disabled_reason(&value);
+    assert_eq!(reason, "config_rejected");
+    assert!(detail.contains("Git repository"), "{detail}");
+    // A ceiling in the environment cannot hide the other checkout from the check.
+    let mut cmd = std::process::Command::new(common::BIN);
+    cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
+    p.fx.configure(&mut cmd);
+    cmd.env("XDG_CONFIG_HOME", other.join("cfg"))
+        .env("GIT_CEILING_DIRECTORIES", &other);
+    let value = kb::stdout_json(&cmd.output().expect("spawn"));
+    assert_eq!(disabled_reason(&value).0, "config_rejected", "{value}");
+    let value = kb::stdout_json(&kb::run_kb(
+        &p.fx,
+        &["map", "--kb-request"],
+        Some(&p.fx.root().join("plain-cfg")),
+    ));
+    assert_eq!(value["enabled"], true, "{value}");
+}
+
 // ---- request building ----
 
 #[test]

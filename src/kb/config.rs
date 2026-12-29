@@ -5,7 +5,8 @@
 //! `/etc/repo-context-review/kb.json`. No environment variable names an endpoint or a
 //! credential, and nothing is read from the reviewed repository: a config inside the
 //! repository, or inside a project install of the skill, is refused. A file that is a symlink,
-//! has another owner than the user or root, or that group or others can write is refused too.
+//! has another owner than the user or root, or that group or others can write is refused too,
+//! and so is a config or token file inside any Git work tree.
 //! The token file is only checked with `stat`; its contents are never read here.
 //!
 //! The administrator's file can switch the client off (`disabled`) and limit the endpoints
@@ -252,6 +253,7 @@ fn read_trusted(path: &Path, trust: &Trust) -> Result<Option<String>, String> {
         .canonicalize()
         .map_err(|err| format!("cannot resolve {shown}: {err}"))?;
     check_placement(&canonical, trust)?;
+    outside_git(&canonical, &format!("config {shown}"))?;
     if meta.len() > MAX_CONFIG_BYTES {
         return Err(format!("{shown} is larger than {MAX_CONFIG_BYTES} bytes"));
     }
@@ -359,13 +361,18 @@ fn check_token(path: &Path, trust: &Trust) -> Result<(), String> {
             "token_file {shown} is inside the reviewed repository"
         ));
     }
-    let dir = canonical.parent().unwrap_or(&canonical);
+    outside_git(&canonical, &format!("token_file {shown}"))
+}
+
+/// Refuses a file inside any Git work tree: another checkout can be pointed at through the
+/// environment (`XDG_CONFIG_HOME`, `HOME`), and what a repository holds is not the user's to
+/// trust. `canonical` is the resolved path of the file.
+fn outside_git(canonical: &Path, what: &str) -> Result<(), String> {
+    let dir = canonical.parent().unwrap_or(canonical);
     match Git::work_tree_of(dir) {
         Ok(None) => Ok(()),
-        Ok(Some(_)) => Err(format!("token_file {shown} is inside a Git repository")),
-        Err(err) => Err(format!(
-            "token_file {shown}: cannot check for a repository: {err}"
-        )),
+        Ok(Some(_)) => Err(format!("{what} is inside a Git repository")),
+        Err(err) => Err(format!("{what}: cannot check for a repository: {err}")),
     }
 }
 
@@ -870,6 +877,43 @@ mod tests {
         chmod(&real, 0o600);
         symlink(&real, &s.token).expect("symlink");
         assert!(rejected(&s.load()).contains("symlink"));
+    }
+
+    /// Makes `dir` the top of a Git repository with files alone, so the tests start no process.
+    fn fake_git_repo(dir: &Path) {
+        let git = dir.join(".git");
+        for sub in ["objects", "refs/heads"] {
+            std::fs::create_dir_all(git.join(sub)).expect("git dir");
+        }
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+    }
+
+    #[test]
+    fn a_config_inside_any_git_repository_is_refused() {
+        let s = setup();
+        s.put_user(&s.valid().to_string());
+        enabled(s.load());
+        // The user's file in another checkout, for example one an attacker's XDG_CONFIG_HOME
+        // points at.
+        fake_git_repo(&s.base().join("cfg"));
+        assert!(rejected(&s.load()).contains("Git repository"));
+    }
+
+    #[test]
+    fn an_admin_config_inside_a_git_repository_is_refused() {
+        let s = setup();
+        s.put_user(&s.valid().to_string());
+        let etc = s.base().join("etc");
+        std::fs::create_dir(&etc).expect("etc");
+        chmod(&etc, 0o755);
+        fake_git_repo(&etc);
+        let admin = etc.join("kb.json");
+        s.put(&admin, "{}");
+        let locations = Locations {
+            admin,
+            ..s.locations()
+        };
+        assert!(rejected(&load(&locations, &s.repo)).contains("Git repository"));
     }
 
     #[test]

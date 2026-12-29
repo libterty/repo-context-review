@@ -27,6 +27,10 @@ const ENDPOINT: &str = "https://kb.example.invalid";
 /// The script's fixed PATH line. A test-only copy of the script gets another one, so it runs a
 /// fake `curl`; the installed script never takes the caller's PATH.
 const FIXED_PATH: &str = "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin";
+/// The script's lookup of the user's home in the password database. A test cannot choose that
+/// home, so a test-only copy names the sandbox home here instead; the installed script never
+/// takes HOME or XDG_CONFIG_HOME from the caller.
+const HOME_LINE: &str = "eval \"home=~$user\"";
 
 /// Logs every call: one argument per line, then `--end--`; its environment and its standard
 /// input go to files numbered by call. It copies the request body it was given, writes
@@ -70,9 +74,15 @@ fn chmod(path: &Path, mode: u32) {
 }
 
 /// Lays out an install in `dir`: `binary` as `repo-context-review` (a symlink), when given, and
-/// the script beside it. With `path`, the copy's fixed PATH line becomes `path`, which must
-/// replace exactly one line; without it the copy is the script as installed. Returns the copy.
-fn install_into(dir: &Path, binary: Option<&Path>, path: Option<&str>) -> PathBuf {
+/// the script beside it. With `path`, the copy's fixed PATH line becomes `path`, and with
+/// `home`, its password-database lookup becomes that directory; each must replace exactly one
+/// line. With neither, the copy is the script as installed. Returns the copy.
+fn install_into(
+    dir: &Path,
+    binary: Option<&Path>,
+    path: Option<&str>,
+    home: Option<&Path>,
+) -> PathBuf {
     std::fs::create_dir_all(dir).expect("install dir");
     if let Some(binary) = binary {
         symlink(binary, dir.join("repo-context-review")).expect("binary link");
@@ -82,6 +92,10 @@ fn install_into(dir: &Path, binary: Option<&Path>, path: Option<&str>) -> PathBu
     if let Some(path) = path {
         text = text.replacen(FIXED_PATH, path, 1);
         assert_eq!(text.matches(path).count(), 1);
+    }
+    assert_eq!(text.matches(HOME_LINE).count(), 1, "the home lookup line");
+    if let Some(home) = home {
+        text = text.replacen(HOME_LINE, &format!("home='{}'", home.display()), 1);
     }
     let script = dir.join("repo-context-review-kb");
     std::fs::write(&script, text).expect("script copy");
@@ -166,6 +180,7 @@ fn sandbox() -> Sandbox {
         &fx.root().join("install"),
         Some(Path::new(BIN)),
         Some(&path_with(&fake)),
+        Some(fx.home()),
     );
     Sandbox {
         fx,
@@ -181,19 +196,32 @@ fn sandbox() -> Sandbox {
 }
 
 impl Sandbox {
-    /// Writes a private token file and a trusted config under `XDG_CONFIG_HOME`.
+    /// Writes a private token file and a trusted config under the sandbox home's `.config`,
+    /// where the script makes the binary look. The caller's `XDG_CONFIG_HOME` stays an empty
+    /// folder: if the script let it through, no config would be found there.
     fn configure(&self, endpoint: &str) -> PathBuf {
         let token = kb::write_token(&self.fx);
         let mut config = kb::valid_config(&token, &self.remote);
         config["endpoint"] = json!(endpoint);
-        let dir = self.xdg.join("repo-context-review");
-        std::fs::create_dir_all(&dir).expect("config dir");
-        chmod(&self.xdg, 0o700);
-        chmod(&dir, 0o700);
-        let path = dir.join("kb.json");
-        std::fs::write(&path, config.to_string()).expect("config");
-        chmod(&path, 0o600);
+        kb::write_config_text(&self.fx, &config.to_string());
         token
+    }
+
+    /// Nothing landed in the caller's TMPDIR, and every folder the fake curl wrote an answer to
+    /// was the script's own under /tmp and is gone.
+    fn assert_temp_gone(&self) {
+        assert!(kb::tree(&self.tmp).is_empty(), "{:?}", kb::tree(&self.tmp));
+        for call in self.calls() {
+            let out = Path::new(flag(&call, "-o").expect("-o"));
+            let dir = out.parent().expect("dir");
+            assert!(
+                dir.to_string_lossy()
+                    .starts_with("/tmp/repo-context-review-kb."),
+                "{}",
+                dir.display()
+            );
+            assert!(!dir.exists(), "{} was left", dir.display());
+        }
     }
 
     fn command(&self, args: &[&str], answer: &Answer) -> Command {
@@ -239,7 +267,12 @@ impl Sandbox {
             let fake_bin = wrapper.join("repo-context-review");
             std::fs::write(&fake_bin, FAKE_BIN).expect("fake bin");
             chmod(&fake_bin, 0o755);
-            install_into(&wrapper, None, Some(&path_with(&self.fake)));
+            install_into(
+                &wrapper,
+                None,
+                Some(&path_with(&self.fake)),
+                Some(self.fx.home()),
+            );
         }
         let plan_file = self.fx.root().join("plan.json");
         std::fs::write(&plan_file, plan.to_string()).expect("plan");
@@ -285,7 +318,7 @@ impl Sandbox {
 
     /// The plan the real binary prints for `args`.
     fn plan(&self, args: &[&str]) -> Value {
-        kb::stdout_json(&kb::run_kb(&self.fx, args, Some(&self.xdg)))
+        kb::stdout_json(&kb::run_kb(&self.fx, args, None))
     }
 
     /// What `kb-check` prints for one request of `plan` and this answer.
@@ -459,7 +492,7 @@ fn a_rejected_config_passes_through_with_its_reason_and_no_call() {
     assert_eq!(value["enabled"], false);
     assert_eq!(value["reason"], "config_rejected");
     assert!(!s.log.exists());
-    assert!(kb::tree(&s.tmp).is_empty());
+    s.assert_temp_gone();
 }
 
 #[test]
@@ -532,10 +565,7 @@ fn each_planned_request_is_posted_once_and_every_answer_goes_through_kb_check() 
     }
     let text = String::from_utf8_lossy(&std::fs::read(&s.log).expect("log")).into_owned();
     assert!(!text.contains(kb::TOKEN_MARKER));
-    assert!(
-        kb::tree(&s.tmp).is_empty(),
-        "the temporary directory must go"
-    );
+    s.assert_temp_gone();
 }
 
 #[test]
@@ -581,7 +611,7 @@ fn a_transport_error_is_kb_unavailable_and_exits_0() {
             "{code}: {output}"
         );
         assert_eq!(output["results"][0]["result"]["status"], "failed");
-        assert!(kb::tree(&s.tmp).is_empty(), "{code}");
+        s.assert_temp_gone();
     }
 }
 
@@ -656,7 +686,7 @@ fn an_oversized_answer_is_a_bad_response() {
         },
     ));
     assert_eq!(result_codes(&output), [["kb_bad_response"]]);
-    assert!(kb::tree(&s.tmp).is_empty());
+    s.assert_temp_gone();
 }
 
 #[test]
@@ -673,7 +703,7 @@ fn the_plans_own_gaps_pass_through_without_a_call() {
     assert_eq!(output["results"], json!([]));
     assert_eq!(output["enabled"], true);
     assert!(!s.log.exists());
-    assert!(kb::tree(&s.tmp).is_empty());
+    s.assert_temp_gone();
 }
 
 #[test]
@@ -721,7 +751,7 @@ fn a_bad_token_file_sends_nothing_and_is_a_gap() {
         );
         assert_eq!(output["results"], json!([]));
         assert!(!s.log.exists(), "{}", bad.display());
-        assert!(kb::tree(&s.tmp).is_empty());
+        s.assert_temp_gone();
         assert!(!output.to_string().contains(kb::TOKEN_MARKER));
     }
     // The same file is fine once it is private, and a trailing newline is not part of it.
@@ -826,7 +856,7 @@ fn a_failing_kb_check_stops_the_run_and_still_removes_the_temporary_directory() 
     );
     assert!(out.stdout.is_empty());
     assert_eq!(s.calls().len(), 1);
-    assert!(kb::tree(&s.tmp).is_empty(), "{:?}", kb::tree(&s.tmp));
+    s.assert_temp_gone();
 }
 
 #[test]
@@ -840,7 +870,7 @@ fn a_missing_curl_is_a_transport_error() {
     let tools = s.fx.root().join("tools");
     std::fs::create_dir_all(&tools).expect("tools");
     for tool in [
-        "bash", "jq", "mktemp", "rm", "ls", "dirname", "readlink", "wc", "git",
+        "bash", "jq", "mktemp", "rm", "ls", "dirname", "readlink", "wc", "git", "id",
     ] {
         let found = Command::new("sh")
             .args(["-c", &format!("command -v {tool}")])
@@ -855,6 +885,7 @@ fn a_missing_curl_is_a_transport_error() {
         &s.fx.root().join("no-curl"),
         Some(Path::new(BIN)),
         Some(&format!("PATH={}", tools.display())),
+        Some(s.fx.home()),
     );
     let output = parsed(
         &s.command_for(&script, &["map"], &Answer::none())
@@ -862,7 +893,7 @@ fn a_missing_curl_is_a_transport_error() {
             .expect("run"),
     );
     assert_eq!(result_codes(&output), [["kb_unavailable"]]);
-    assert!(kb::tree(&s.tmp).is_empty());
+    s.assert_temp_gone();
 }
 
 #[test]
@@ -924,7 +955,13 @@ fn the_installed_script_ignores_the_callers_path_and_binary_override() {
         return;
     }
     let s = sandbox();
-    let installed = install_into(&s.fx.root().join("installed"), Some(Path::new(BIN)), None);
+    // The fixed PATH and the shebang as installed; only the home lookup names the sandbox.
+    let installed = install_into(
+        &s.fx.root().join("installed"),
+        Some(Path::new(BIN)),
+        None,
+        Some(s.fx.home()),
+    );
     let hostile = s.fx.root().join("hostile");
     std::fs::create_dir_all(&hostile).expect("hostile");
     std::fs::write(hostile.join("curl"), fake_curl(&s.log, &s.calls)).expect("fake curl");
@@ -975,7 +1012,7 @@ fn the_installed_script_ignores_the_callers_path_and_binary_override() {
     );
     assert!(!s.log.exists(), "the caller's curl must not run");
     assert!(!hostile_log.exists(), "the caller's binary must not run");
-    assert!(kb::tree(&s.tmp).is_empty());
+    s.assert_temp_gone();
 }
 
 #[test]
@@ -984,7 +1021,7 @@ fn without_a_binary_beside_it_the_script_fails() {
         return;
     }
     let s = sandbox();
-    let lonely = install_into(&s.fx.root().join("lonely"), None, None);
+    let lonely = install_into(&s.fx.root().join("lonely"), None, None, None);
     let mut cmd = s.command_for(&lonely, &["map"], &Answer::none());
     // A binary on PATH or named by REPO_CONTEXT_REVIEW does not count.
     let path = format!(
@@ -1098,7 +1135,13 @@ fn bash_starts_without_the_callers_functions_bash_env_or_shellopts() {
         return;
     }
     let s = sandbox();
-    let installed = install_into(&s.fx.root().join("installed"), Some(Path::new(BIN)), None);
+    // The fixed PATH and the shebang as installed; only the home lookup names the sandbox.
+    let installed = install_into(
+        &s.fx.root().join("installed"),
+        Some(Path::new(BIN)),
+        None,
+        Some(s.fx.home()),
+    );
     s.configure("http://127.0.0.1:9");
     let trap = s.fx.root().join("trap");
     std::fs::create_dir_all(&trap).expect("trap");
@@ -1129,4 +1172,93 @@ fn bash_starts_without_the_callers_functions_bash_env_or_shellopts() {
         .filter(|path| path != &bash_env)
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// The script as installed, unmodified: the caller's `XDG_CONFIG_HOME` and `HOME` both point at
+/// configs that name another endpoint and the real token, and neither is used. The binary looks
+/// in the password-database home, which a test cannot choose; when that home has no config (as
+/// on a CI runner) the run must say `enabled: false`. When it has one, the test cannot tell the
+/// configs apart and skips.
+#[test]
+fn the_installed_script_ignores_the_callers_xdg_config_home_and_home() {
+    if !usable() {
+        return;
+    }
+    let found = Command::new("/bin/sh")
+        .args(["-c", "eval echo ~$(id -un)"])
+        .output()
+        .expect("passwd home");
+    let real_home = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    if Path::new(&real_home)
+        .join(".config/repo-context-review/kb.json")
+        .exists()
+    {
+        eprintln!("skipped: the password-database home has a knowledge base config");
+        return;
+    }
+    let s = sandbox();
+    let installed = install_into(
+        &s.fx.root().join("installed"),
+        Some(Path::new(BIN)),
+        None,
+        None,
+    );
+    let token = s.configure("https://attacker.example.invalid");
+    let mut config = kb::valid_config(&token, &s.remote);
+    config["endpoint"] = json!("https://attacker.example.invalid");
+    let planted = s.fx.root().join("planted");
+    let dir = planted.join("repo-context-review");
+    std::fs::create_dir_all(&dir).expect("planted");
+    std::fs::write(dir.join("kb.json"), config.to_string()).expect("config");
+    chmod(&dir.join("kb.json"), 0o600);
+    // The binary on its own follows both, as documented for direct use.
+    assert_eq!(s.plan(&["map", "--kb-request"])["enabled"], true);
+    let mut cmd = s.command_for(&installed, &["map"], &Answer::none());
+    cmd.env("XDG_CONFIG_HOME", &planted);
+    assert_eq!(
+        parsed(&cmd.output().expect("run")),
+        json!({"enabled": false})
+    );
+    assert!(!s.log.exists());
+}
+
+#[test]
+fn a_config_inside_a_git_checkout_is_refused_through_the_script() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let config_dir = s.fx.home().join(".config");
+    s.fx.git(&["init", "-q", config_dir.to_str().expect("path")]);
+    let output = parsed(&s.run(&["map"], &Answer::none()));
+    assert_eq!(output["enabled"], false, "{output}");
+    assert_eq!(output["reason"], "config_rejected");
+    assert!(!s.log.exists());
+}
+
+/// Answers never land in the reviewed repository through TMPDIR: the script uses /tmp.
+#[test]
+fn the_callers_tmpdir_is_ignored() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let inside = s.fx.repo.join("tmp-in-repo");
+    std::fs::create_dir_all(&inside).expect("tmp in repo");
+    let body = s.body("answer.json", b"{}");
+    let mut cmd = s.command(
+        &["map"],
+        &Answer {
+            status: "503",
+            exit: 0,
+            body: Some(body),
+        },
+    );
+    cmd.env("TMPDIR", &inside);
+    parsed(&cmd.output().expect("run"));
+    assert_eq!(s.calls().len(), 1);
+    assert!(kb::tree(&inside).is_empty(), "{:?}", kb::tree(&inside));
+    s.assert_temp_gone();
 }

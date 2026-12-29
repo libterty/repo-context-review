@@ -20,12 +20,14 @@
 # Run it by its path. The reviewed repository can shape the agent's environment (.envrc, agent
 # settings), so nothing from the caller's environment decides what runs: bash starts in
 # privileged mode (-p: no exported functions, BASH_ENV, ENV or SHELLOPTS), the binary is the one
-# beside this script, the tools come from the fixed system directories below, jq runs without
-# HOME (no ~/.jq), and curl runs with an empty environment apart from this PATH.
+# beside this script, the tools come from the fixed system directories below, the binary looks
+# for its config under the password-database home (never the caller's HOME or XDG_CONFIG_HOME),
+# jq runs without HOME (no ~/.jq), curl runs with an empty environment apart from this PATH,
+# and temporary files go under /tmp, never the caller's TMPDIR.
 # shellcheck disable=SC2016 # $name in a jq program is a jq variable, not a shell one
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
 export PATH
-unset CURL_HOME BASH_ENV ENV CDPATH GLOBIGNORE
+unset CURL_HOME BASH_ENV ENV CDPATH GLOBIGNORE EXECIGNORE BASH_COMPAT
 set +xv
 set -euo pipefail
 umask 077
@@ -62,6 +64,23 @@ done
 dir=$(cd "$(dirname "$self")" && pwd -P) || fail "cannot find the script's folder"
 bin=$dir/repo-context-review
 [ -f "$bin" ] && [ -x "$bin" ] || fail "no repo-context-review binary beside this script in $dir"
+
+# The binary reads the user's config from $XDG_CONFIG_HOME or $HOME, which the caller's
+# environment could point at a config naming another endpoint. It gets the home directory of
+# this user from the password database (~name looks it up; plain ~ would read $HOME) and no
+# XDG_CONFIG_HOME. The rest of its environment stays: Git needs it.
+user=$(id -un) || fail "cannot tell the user name"
+[[ "$user" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || fail "unexpected user name"
+home=""
+eval "home=~$user"
+case "$home" in
+  /*) ;;
+  *) fail "cannot find the home directory of $user" ;;
+esac
+[ -d "$home" ] && [ -O "$home" ] || fail "the home directory of $user is not a folder $user owns"
+HOME=$home
+export HOME
+unset XDG_CONFIG_HOME
 
 # A usage error of the binary keeps its exit code; its message is already on stderr.
 status=0
@@ -157,7 +176,8 @@ tmp=""
 trap '[ -z "$tmp" ] || rm -rf -- "$tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/repo-context-review-kb.XXXXXX") || fail "cannot create a temporary directory"
+# Under /tmp, not the caller's TMPDIR, so an answer never lands in the reviewed repository.
+tmp=$(mktemp -d /tmp/repo-context-review-kb.XXXXXX) || fail "cannot create a temporary directory"
 
 # POSTs request file $1 and writes the answer to $2; prints the HTTP status and returns curl's
 # exit code. The Authorization header reaches curl as config on standard input from the printf

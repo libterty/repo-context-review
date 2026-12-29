@@ -200,11 +200,11 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 自 1.9.0 起。`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本（[`repo-context-review-kb`](#repo-context-review-kb)）裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
 
-**設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
+**設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。直接執行 binary 時會依 `XDG_CONFIG_HOME` 和 `HOME` 找；透過 [`repo-context-review-kb`](#repo-context-review-kb) 執行時，使用者的檔案一律是密碼資料庫裡家目錄下的 `~/.config/repo-context-review/kb.json`，不理會 `XDG_CONFIG_HOME`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
 
 - 是 symlink，或不是一般檔案；
 - 擁有者不是 root 也不是家目錄的擁有者，或群組、其他人可以寫入它或它所在的目錄；
-- 解析後的路徑在受審 repo 內，或在 skill 的專案安裝目錄內（`.claude/skills/repo-context-review`、`.agents/skills/repo-context-review`）；
+- 解析後的路徑在受審 repo 內、在 skill 的專案安裝目錄內（`.claude/skills/repo-context-review`、`.agents/skills/repo-context-review`），或在任何 Git work tree 內（環境變數可能指向另一個 checkout；環境裡的 `GIT_CEILING_DIRECTORIES` 也藏不住它）；
 - endpoint 不是 `https`（`localhost`、`127.0.0.0/8`、`::1` 可以用純 `http`），或帶有帳號密碼、query、fragment；
 - `token_file` 不是只有擁有者能存取的一般檔案的絕對路徑，或位在任何 Git repo 內；
 - 有不認得的 key，或值超出範圍。
@@ -308,7 +308,7 @@ repo-context-review-kb review --base main
 
 請用路徑直接執行，不要寫成 `bash repo-context-review-kb`：腳本第一行是 `#!/bin/bash -p`，bash 會以 privileged mode 啟動，呼叫端匯出的函式（`BASH_FUNC_curl%%` 可以蓋掉 `curl`，拿到 token）、`BASH_ENV`、`ENV` 和 `SHELLOPTS`（`xtrace` 會把 token 印出來）都不會生效。`bash <腳本>` 會跳過第一行，這層保護也跟著不見，除非寫成 `bash -p <腳本>`。
 
-它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 只用腳本旁邊的 `repo-context-review`（腳本是 symlink 時，先追到它指向的檔案）；找不到就以 1 結束。endpoint、token 檔和請求只取自這份輸出。跟另外兩支腳本不同，它不理會 `REPO_CONTEXT_REVIEW`，也不理會 PATH：受審 repo 能影響 agent 的環境（例如 `.envrc` 或 agent 設定），換掉的 binary 可以印出指向別的 endpoint 的計畫，繞過管理者的 `allowed_endpoints`；換掉的 `curl` 則會拿到 token。所以腳本在執行任何指令之前，先把 `PATH` 設成 `/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin`，清掉 `CURL_HOME`、`BASH_ENV`、`ENV`、`CDPATH`、`GLOBIGNORE`，並關掉追蹤輸出。`jq` 以 `HOME=/nonexistent` 執行，`~/.jq` 無法改寫它的內建函式；`curl` 執行時除了這個 `PATH` 之外沒有任何環境變數，`SSL_CERT_FILE`、`CURL_CA_BUNDLE`、`SSLKEYLOGFILE`、`HOSTALIASES`、`LOCALDOMAIN`、`RES_OPTIONS` 和 proxy 變數都傳不進去。因此 `curl` 只信任系統的憑證庫，目前還不支援私有 CA。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
+它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 只用腳本旁邊的 `repo-context-review`（腳本是 symlink 時，先追到它指向的檔案）；找不到就以 1 結束。endpoint、token 檔和請求只取自這份輸出。跟另外兩支腳本不同，它不理會 `REPO_CONTEXT_REVIEW`，也不理會 PATH：受審 repo 能影響 agent 的環境（例如 `.envrc` 或 agent 設定），換掉的 binary 可以印出指向別的 endpoint 的計畫，繞過管理者的 `allowed_endpoints`；換掉的 `curl` 則會拿到 token。所以腳本在執行任何指令之前，先把 `PATH` 設成 `/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin`，清掉 `CURL_HOME`、`BASH_ENV`、`ENV`、`CDPATH`、`GLOBIGNORE`、`EXECIGNORE`、`BASH_COMPAT`，並關掉追蹤輸出。執行 binary 時（`--kb-request` 和每一次 `kb-check`），`HOME` 設成密碼資料庫裡這個使用者的家目錄（用 `~名稱` 查，不看 `$HOME`；查不到絕對路徑、或不是使用者擁有的資料夾時以 1 結束），並拿掉 `XDG_CONFIG_HOME`，呼叫端就無法讓 binary 去讀別的設定檔；binary 其他的環境變數保留，因為 Git 需要。暫存檔一律放在 `/tmp`，不用呼叫端的 `TMPDIR`，回覆不會落到受審 repo 裡。`jq` 以 `HOME=/nonexistent` 執行，`~/.jq` 無法改寫它的內建函式；`curl` 執行時除了這個 `PATH` 之外沒有任何環境變數，`SSL_CERT_FILE`、`CURL_CA_BUNDLE`、`SSLKEYLOGFILE`、`HOSTALIASES`、`LOCALDOMAIN`、`RES_OPTIONS` 和 proxy 變數都傳不進去。因此 `curl` 只信任系統的憑證庫，目前還不支援私有 CA。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
 
 **關閉時。** 計畫寫 `"enabled": false` 時，腳本原樣印出 binary 的輸出，以 0 結束。不會啟動 `curl`、不讀 token，也不建立暫存檔。計畫裡沒有請求（只有 `gaps`，例如 `kb_not_synced`）時，照下面的格式印出缺口，`results` 是空的，什麼都不送。
 
