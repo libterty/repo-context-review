@@ -2,7 +2,7 @@
 
 This guide covers the map, trace and review reports and the PR comment drafts that follow a review. The first section applies to both. The sections after it add rules for PR comments only.
 
-The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review always ends with two drafts, even when it has no findings: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. For a GitHub PR, both go on the PR in the same run by default: the PR summary as a comment, then the code review as a submitted review ([Publish the summary and the review](#publish-the-summary-and-the-review)). They stay in the reply only when the user asks for that. Never post anything else from a review, such as a summary you wrote yourself.
+The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review always ends with two drafts, even when it has no findings: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. For a GitHub PR, both go on the PR in the same run by default: the PR summary as a comment, then the code review as a submitted review ([Publish the summary and the review](#publish-the-summary-and-the-review)). They stay in the reply only when the user asks for that, or while the knowledge base is enabled and the user has not asked to post ([knowledge base evidence](kb.md#drafts-and-posting)). Never post anything else from a review, such as a summary you wrote yourself.
 
 ## Rules for reports and comments
 
@@ -195,6 +195,7 @@ Say in your reply whether you checked the rendered diagram, and how, such as "ch
 After a review of a GitHub PR, publish both bodies in the same run, without waiting to be asked: the PR summary as a PR comment, then the code review as a submitted review with its inline comments. Do this when there are no findings too. Print both bodies in your reply as well.
 
 - Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
+- While the knowledge base is enabled, post nothing until the user asks, and end with `Not posted: knowledge base enabled; ask to post to publish.` When the user asks, follow [Drafts and posting](kb.md#drafts-and-posting): write the bodies in plain Markdown, and each `check-draft` below adds `--kb <saved output>` before the body file.
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
 - Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the full reviewed head SHA and `--base` set to the full SHA of the merge base the review links old content to (`old` in the review JSON). It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again. It also prints `Warning: not found at …` for each backticked name that neither commit contains. Warnings do not block posting, but check each warned name: fix a misspelled or invented name, and keep it only when you have confirmed where it comes from.
 - When the score line has `(5/5 once CI passes)`, read the check runs on the reviewed commit once more after both bodies pass `check-draft`, as in the [CI passed](report.md#confidence-score) merge check:
@@ -298,12 +299,13 @@ What the drafts do with them:
 8. On the rendered page, does every `<details>` section open with its lists, tables and diagram rendered, not shown as raw Markdown?
 9. Does any inline comment or finding repeat an open thread, or raise a settled one again without saying what got worse?
 10. Does every file, type, function and domain concept go by the name the repository uses at the reviewed commit, or at the base for a name the change removes or renames, not a word you made up?
+11. With the knowledge base enabled, does any draft repeat, link or name a knowledge base item, or use HTML beyond the bare layout tags, such as `<a href>` in `<summary>` ([Drafts and posting](kb.md#drafts-and-posting))?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
 這份指引適用於 map、trace、review 的報告，以及審查後附上的 PR comment 草稿。第一節兩者都適用，後面幾節是 PR comment 另外要守的規則。
 
-審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面一定附上兩份草稿，沒有問題也一樣：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。審查 GitHub 上的 PR 時，預設在同一次執行裡把兩份都發到 PR 上：PR summary 發成 comment，接著把 code review 送出成 review（見[發出 summary 和 review](#發出-summary-和-review)）。只有使用者要求時，才只留在回覆裡。審查結果不要用其他形式發到 PR 上，例如自己另外寫的摘要。
+審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面一定附上兩份草稿，沒有問題也一樣：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。審查 GitHub 上的 PR 時，預設在同一次執行裡把兩份都發到 PR 上：PR summary 發成 comment，接著把 code review 送出成 review（見[發出 summary 和 review](#發出-summary-和-review)）。只有使用者要求時，或知識庫啟用、使用者還沒要求發出時，才只留在回覆裡（見[使用知識庫證據](kb.md#草稿與發出)）。審查結果不要用其他形式發到 PR 上，例如自己另外寫的摘要。
 
 ## 報告和 comment 共用的規則
 
@@ -498,6 +500,7 @@ review 發出後，檢查畫出來的圖。
 審查 GitHub 上的 PR 後，不用等使用者要求，就在同一次執行裡把兩份都發出：PR summary 發成 PR comment，接著把 code review 連同 inline comment 送出成 review。沒有問題時也一樣。兩份內容也都要印在回覆裡。
 
 - 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
+- 知識庫啟用時，使用者要求之前什麼都不發，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。` 使用者要求後，照[草稿與發出](kb.md#草稿與發出)做：本文用純 Markdown 寫，下面每次 `check-draft` 都在本文檔案前面加上 `--kb <存下的輸出>`。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
 - 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head 完整 SHA，`--base` 都帶審查時舊內容連結用的 merge base 完整 SHA（review JSON 的 `old`）。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。兩個 commit 都找不到的 backtick 名稱，它會各印一行 `Warning: not found at …`。Warning 不會擋住發文，但每個被警告的名稱都要查過：拼錯或不存在的名稱要改掉，確認過出處的才保留。
 - 分數那一行有 `(5/5 once CI passes)` 時，兩份本文都通過 `check-draft` 之後，照[CI 通過](report.md#confidence-score-1)那項合併前檢查，再讀一次審查的 commit 上的 check run：
@@ -601,6 +604,7 @@ gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --paginate --jq '
 8. 在 PR 頁面上，每個 `<details>` 區塊打開後，條列、表格和圖都有正常顯示，而不是原始的 Markdown 嗎？
 9. 有沒有 inline comment 或 finding 重複了還沒解決的討論串，或重提已經處理的問題卻沒寫出哪裡變糟？
 10. 每個檔案、型別、函式和領域概念，用的都是審查的 commit 上 repo 裡的名字（PR 刪掉或改名的名字看 base 上的），不是自己造的詞嗎？
+11. 知識庫啟用時，有沒有草稿重複、連到或寫出知識庫項目，或用了不帶屬性的排版標籤以外的 HTML，例如 `<summary>` 裡的 `<a href>`（見[草稿與發出](kb.md#草稿與發出)）？
 
 ## 範例
 

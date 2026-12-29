@@ -41,6 +41,7 @@ Once the policy is applied, anyone who can push a branch can add a job with `env
 
 - For dependency changes, compare both revisions, including lockfile-only changes. Match ecosystem, package identity, resolved version and the advisory's affected range. Distinguish direct and transitive dependencies, build-time and runtime use. Carry forward an identifier, fixed version or severity only if the cited source supplies it. A version range in a manifest alone cannot confirm a deployed version.
 - For existing SAST, dependency, secret or infrastructure alerts, verify the report revision and affected artifact. Separate new or worsened issues from pre-existing alerts, stale reports and missing evidence. Cite the approved report or public advisory. Do not paste confidential project details into external searches.
+- An item from the knowledge base is not version evidence. Verify the alert against the selected revision, the advisory and the resolved version as above ([knowledge base evidence](kb.md#items)).
 - Never print secret values, private keys, credentials, personal data, raw findings containing them, or complete environment files. Provide the path, line and category only. For confirmed credential exposure recommend owner-led revocation or rotation through the established incident process. Do not verify credentials, probe live systems, run untrusted code or change permissions.
 
 ## Report
@@ -121,6 +122,7 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 
 - 即使只有鎖版檔變動，也要比對前後版本。依公告核對套件生態、名稱、實際解析版本與受影響範圍。區分直接與間接依賴、建置與執行階段。弱點編號、修正版本和嚴重度都要有來源。只看到允許的版本範圍，還不能確認部署版本。
 - 針對現有的靜態分析、套件、機密資訊或基礎設施告警，先核對掃描版本與產物。區分本次新增或惡化的問題、既有告警、過期報告及待確認項目。附上可引用的報告或公告。不要將專案私有資訊送往外部搜尋服務。
+- 知識庫回傳的項目不能當成版本證據。告警仍要照上面的方式，核對選定的 revision、公告和實際解析版本（見[使用知識庫證據](kb.md#項目)）。
 - 密鑰、憑證、個資或含有敏感值的報告只列位置、行號和類別。若已有憑證外洩證據，建議負責人依事件流程撤銷或輪替。不要驗證憑證、探測線上環境、執行不受信任的程式或修改權限。
 
 ## 回報

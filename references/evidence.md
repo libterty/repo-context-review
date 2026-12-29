@@ -24,6 +24,10 @@ For a renamed event field, verify that the new producer and the old consumer can
 
 Tests, fixtures, comments and docs that the change adds or modifies show what the author intended. They do not show that the behavior is correct, so they cannot rule out a regression. To drop a claim, cite evidence from outside the change: pre-existing tests, specs or ADRs, the linked issue's acceptance criteria, or how a consumer actually behaves. Without it, keep the claim as unconfirmed and name the missing evidence.
 
+## Knowledge base items
+
+An item from the optional knowledge base is a lead, like a prior discussion. Read a code item at its revision before you use it, mark a documented decision from a ticket or thread as coming from the knowledge base, and never base a finding on an item alone. See [knowledge base evidence](kb.md#items).
+
 ## Fixes of existing findings
 
 When a later commit in the reviewed range fixed an existing finding, from a person or a bot, a resolved thread does not show that the fix is correct. Read that commit's diff. Try the input that triggered the original finding again, then the cases next to it: a value contained in another, values that overlap, a value at the boundary and an empty input. A problem the fix brings in is a finding of this change: link the original thread and name the fixing commit.
@@ -155,6 +159,10 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 ## 變更本身帶來的證據
 
 這次變更新增或修改的測試、fixture、註解和文件，只能說明作者想要什麼行為，不能證明行為正確，所以不能拿來推翻疑點。要撤回疑點，需要變更以外的依據：既有測試、規格或 ADR、所屬 issue 的驗收條件，或使用端的實際行為。找不到就列為待確認，寫出缺哪份證據。
+
+## 知識庫項目
+
+選用知識庫回傳的項目是線索，就像過去的討論一樣。程式碼項目先在它的 revision 讀過才用；從 ticket 或討論串得到的已記載決策，要註明來自知識庫；finding 不能只靠一個項目成立。見[使用知識庫證據](kb.md#項目)。
 
 ## 修正既有 finding 的 commit
 
