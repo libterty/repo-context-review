@@ -45,7 +45,7 @@ Apply this when the change adds or changes a path that sends data out of the too
 - **Allow, not deny.** When the decision rests on a value that can gain new members, such as a reason, kind, type or schema version, a rule that blocks only known-unsafe values lets a new value out by default. Report it as a finding when the value comes from input the tool does not control, and recommend allowing known-safe values instead. When the tool defines every possible value itself, ask whether a new value should be blocked by default.
 - **What an exemption rests on.** An exemption that skips the check must depend on the data that goes out, such as an excerpt or link actually being public, not only on metadata such as a type, a revision or a flag the input sets. Report an exemption that metadata alone can grant as a finding.
 - **One normalization, two directions.** Normalizing (decoding `%2F`, folding case, resolving `..`) makes a block check match more, which is safe, but it makes an exemption match more too, which widens it. When one normalization feeds both, test each check with input the normalization changes, and report an exemption it widens as a finding.
-- **Order of the checks.** When several checks can reject the same input with different results (codes, gaps, messages), compare their order with the documented precedence. Report an input whose result differs from the documented one as a finding. When no precedence is documented, ask which result should win.
+- **Order of the checks.** When several checks can reject the same input with different results (codes, gaps, messages), compare their order with the documented precedence. Report an input whose result differs from the documented one as a finding. When no precedence is documented, ask which result should win, unless one order reveals what the recipient may not see (see [the signal is output](evidence.md#caps-truncation-and-gaps)) or causes another failure you can describe with its trigger and file:line; report that as [finding severity](report.md#finding-severity) says.
 
 ## Triage existing reports
 
@@ -136,7 +136,7 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 - **用允許清單，不用禁止清單。** 判斷依據的值可能多出新的種類時，例如原因、類型、種類或 schema 版本，只擋已知不安全值的規則，預設會放行新的值。值來自工具無法控制的輸入時，列為 finding，建議改成只允許已知安全的值。值全部由工具自己定義時，問新的值是否應該預設擋下。
 - **豁免的依據。** 讓資料略過檢查的豁免，必須取決於要送出去的資料本身，例如摘錄或連結確實是公開的，不能只看 metadata，例如類型、revision 或輸入自己設定的旗標。只靠 metadata 就能取得的豁免，列為 finding。
 - **同一個正規化，兩個方向。** 正規化（解碼 `%2F`、統一大小寫、解析 `..`）會讓禁止檢查比對到更多，這是安全的；但也會讓豁免比對到更多，等於放寬。同一個正規化同時用在兩邊時，用會被正規化改變的輸入分別測試兩個檢查，被放寬的豁免列為 finding。
-- **檢查的順序。** 有好幾個檢查都可能用不同結果（代碼、gap、訊息）拒絕同一個輸入時，拿它們的順序跟文件寫的優先順序比對。結果跟文件寫的不同的輸入，列為 finding。文件沒寫優先順序時，問哪個結果應該優先。
+- **檢查的順序。** 有好幾個檢查都可能用不同結果（代碼、gap、訊息）拒絕同一個輸入時，拿它們的順序跟文件寫的優先順序比對。結果跟文件寫的不同的輸入，列為 finding。文件沒寫優先順序時，問哪個結果應該優先；但如果某個順序會透露收件者不能看的資料（見[訊號也是輸出](evidence.md#上限截斷與-gap)），或造成其他講得出觸發條件和 file:line 的失效，就照 [Finding 嚴重度](report.md#finding-嚴重度)回報。
 
 ## 判讀既有報告
 
