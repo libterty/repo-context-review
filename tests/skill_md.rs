@@ -388,3 +388,114 @@ fn kb_md_gates_posts_on_both_checks_in_both_languages() {
         }
     }
 }
+
+/// The section of `half` after `heading`, up to the next `## ` heading when `whole` is false.
+fn section<'t>(half: &'t str, heading: &str, whole: bool) -> &'t str {
+    let rest = half
+        .split_once(heading)
+        .unwrap_or_else(|| panic!("lacks {heading}"))
+        .1;
+    if whole {
+        rest
+    } else {
+        rest.split("\n## ").next().expect("section body")
+    }
+}
+
+/// A PR or branch review saves every script output, from `review`, `trace` and `map`, in its own
+/// file, and checks both drafts against each one: `check-draft --kb` reads one file at a time, so
+/// an item from an unsaved run would never be compared.
+#[test]
+fn skill_md_checks_every_saved_output_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, body, needles) in [
+        (
+            "English",
+            section(english, "## Knowledge base", false),
+            [
+                "every script output",
+                "once per saved output",
+                "every new output",
+                "without `--kb`",
+            ],
+        ),
+        (
+            "Chinese",
+            section(chinese, "## 知識庫", false),
+            [
+                "每次腳本的輸出",
+                "每份存下的輸出各跑一次",
+                "每份新的輸出",
+                "不加 `--kb`",
+            ],
+        ),
+    ] {
+        for needle in needles {
+            assert!(body.contains(needle), "SKILL.md {language} lacks {needle}");
+        }
+    }
+}
+
+/// kb.md saves every output, checks once per saved file, checks without `--kb` in the unknown
+/// state, and says that an unmapped or unsynced repository is not posted.
+#[test]
+fn kb_md_checks_every_saved_output_in_both_languages() {
+    let (english, chinese) = KB_MD
+        .split_once("# 使用知識庫證據")
+        .expect("both language sections");
+    for (language, body, needles) in [
+        (
+            "English",
+            section(english, "## Run the script", true),
+            [
+                "save every script output",
+                "`trace` or `map`",
+                "in its own file",
+                "once per saved file",
+                "every new output",
+                "without `--kb`",
+                "is not posted",
+                "does not release them",
+            ],
+        ),
+        (
+            "Chinese",
+            section(chinese, "## 執行腳本", true),
+            [
+                "每次腳本的輸出都要存",
+                "`trace` 或 `map`",
+                "各自存進",
+                "每份存下的檔案各跑一次",
+                "每份新的輸出",
+                "不加 `--kb`",
+                "不會發出",
+                "不會讓已經暫停的草稿發出",
+            ],
+        ),
+    ] {
+        for needle in needles {
+            assert!(body.contains(needle), "kb.md {language} lacks {needle}");
+        }
+    }
+}
+
+const REPORT_MD: &str = include_str!("../references/report.md");
+
+/// The report writes the `Knowledge base:` line in the same three states as the table in kb.md.
+#[test]
+fn report_md_names_the_knowledge_base_states_in_both_languages() {
+    let (english, chinese) = REPORT_MD
+        .split_once("# 報告格式")
+        .expect("both language sections");
+    assert!(
+        english.contains("enabled, off with a `reason`, or unknown"),
+        "English half lacks the three states"
+    );
+    assert!(
+        chinese.contains("知識庫已啟用、關閉且有 `reason`，或狀態不明時"),
+        "Chinese half lacks the three states"
+    );
+}

@@ -12,7 +12,7 @@ Every map, trace and review report carries a diagram. A review also opens with a
 
 A review of an empty diff has no score, impact line or diagram. Say the diff is empty.
 
-When the knowledge base was enabled, refused or unknown, put its `Knowledge base:` line right after the coverage line, or at the end of a map or trace ([knowledge base evidence](kb.md#report)).
+When the knowledge base was enabled, off with a `reason`, or unknown, put its `Knowledge base:` line right after the coverage line, or at the end of a map or trace ([knowledge base evidence](kb.md#report)).
 
 ## Diagram
 
@@ -346,7 +346,7 @@ map、trace、review 的報告都要附一張圖。review 另外在最上方放 
 
 空 diff 的 review 不給分數、影響分級和圖，直接說 diff 是空的。
 
-知識庫啟用、設定檔被拒絕或狀態不明時，`知識庫：` 那一行緊接在查核範圍那一行後面；map 和 trace 放在最後（見[使用知識庫證據](kb.md#報告)）。
+知識庫已啟用、關閉且有 `reason`，或狀態不明時，`知識庫：` 那一行緊接在查核範圍那一行後面；map 和 trace 放在最後（見[使用知識庫證據](kb.md#報告)）。
 
 ## 圖
 

@@ -7,14 +7,16 @@ Since 1.9.0, a review can use an optional knowledge base service: decisions, tic
 - For every `map`, `trace` and `review` that runs the binary, check whether `bin/repo-context-review-kb` exists beside SKILL.md. A project install and Windows have no script: the knowledge base is off, and nothing on this page applies.
 - Run it by its absolute path (`$KB` below), never as `bash <script>`: its first line, `#!/bin/bash -p`, is part of its protection. Run it from the target Git root with the same arguments as the binary run: the command, the scope, `--head`, `--term` and the rest. Never pass `--kb-request`; the script adds it, and passing it is a usage error.
 - It needs macOS or Linux with `/bin/bash`, `jq` and `curl`. It opens no connection when the config is missing or refused.
-- For a PR or branch review that will have drafts, write its standard output to a file made with `mktemp` under `/tmp`, which only you can read (mode 0600), and read the output from there. For `map` and `trace`, read the output directly.
+- During a PR or branch review, save every script output, from `review` and from each `trace` or `map` in the same review, in its own file made with `mktemp` under `/tmp` with the prefix below, which only you can read (mode 0600), and read the output from there. The drafts can draw on any of these runs, and `check-draft --kb` reads one file, so an output you did not save is never checked. Outside a PR or branch review, read the output of `map` and `trace` directly.
 
 ```bash
 out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out"
+out_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
+"$KB" trace "NAME" --head "$HEAD" > "$out_trace"
 ```
 
-- That file is the one exception to keeping nothing on disk: it can hold internal excerpts. Never put it inside the repository or copy it elsewhere. Delete it (`rm -f "$out"`) at the end of the run, also when the run stops early. In a PR review, check the drafts against it first ([Drafts and posting](#drafts-and-posting)).
+- These files are the one exception to keeping nothing on disk: they can hold internal excerpts. Never put them inside the repository or copy them elsewhere. Delete them all (`rm -f "$out" "$out_trace"`) at the end of the run, also when the run stops early. In a PR review, check the drafts against each of them first ([Drafts and posting](#drafts-and-posting)).
 - Do not use the knowledge base for `research`, `refresh`, `suggest-rules`, `sync-profiles` or `upgrade`. A saved map never holds an excerpt, an evidence ID or a locator.
 
 ## Read the output
@@ -67,22 +69,28 @@ While the knowledge base is enabled:
 
 - Drafts cite only code that is public in the PR, through head and base permalinks ([links to evidence](writing.md#links-to-evidence)). Leave out evidence IDs, locators, ticket keys and other IDs, gap codes, excerpt text, and phrases such as "the knowledge base says", whatever the item's `use`. A fact that only a knowledge base item shows stays in the report. `check-draft --kb` catches copied text, not paraphrase, so this rule is what keeps internal content out.
 - Write the drafts in plain Markdown. The only HTML is the hidden marker line and the bare tags `<details>`, `<details open>`, `<summary>`, `<code>`, `<b>`, `<sub>`, `<br>`, `<pre>`, `<dl>` and `<dd>`, with no attributes: put a link in the section body as Markdown, not as `<a href>` in `<summary>`. Use no character reference other than `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. Every link shows its text and target, with no backslash in the target, and links only to plain ASCII host names. Use ordinary spaces, no invisible or bidirectional characters outside emoji, and write each word in one script.
-- Post nothing until the user asks. Before you print the drafts, and before you delete the saved output, run `check-draft --kb "$out"` on both drafts and fix them until both pass: only this check compares them with the items they were written from. Then print both drafts, end with `Not posted: knowledge base enabled; ask to post to publish.`, and delete the file. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word:
+- Post nothing until the user asks. Before you print the drafts, and before you delete the saved outputs, run `check-draft` on both drafts once per saved file, starting with `check-draft --kb "$out"`, and fix them until both pass against every file: only these checks compare them with the items they were written from. Then print both drafts, end with `Not posted: knowledge base enabled; ask to post to publish.`, and delete the files. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word:
 
 ```bash
 "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out" summary.md
+"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out_trace" summary.md
 ```
 
-- When the user asks to post, post only drafts that passed that check and have not changed since. If a draft must change after the saved output is gone, rewrite it only from code public in the PR, never from what you remember of the items.
-- Before posting, run the script again with the same arguments into a new `mktemp` file. Post only if it prints `"enabled": true`, a non-empty `results` and no result with `status` `failed`; otherwise post nothing and say why. An empty `results` means the script sent nothing, as with `kb_not_synced`, `kb_repo_not_mapped`, `kb_nothing_to_query`, `kb_token_rejected` or `kb_endpoint_rejected`, so there would be no items to check against. Then follow [Publish the summary and the review](writing.md#publish-the-summary-and-the-review), with the new file in each check:
+- In the unknown state there is no valid output to pass to `--kb`, and no item was received. Before you print the drafts, check both without `--kb`. When the user asks to post, run the script again and apply the gate and the checks below.
+- When the user asks to post, post only drafts that passed those checks and have not changed since. If a draft must change after the saved outputs are gone, rewrite it only from code public in the PR, never from what you remember of the items.
+- Before posting, run the script again for every run you saved, with the same arguments, each into a new `mktemp` file. Post only if every new output prints `"enabled": true`, a non-empty `results` and no result with `status` `failed`; otherwise post nothing and say why. An empty `results` means the script sent nothing, as with `kb_not_synced`, `kb_repo_not_mapped`, `kb_nothing_to_query`, `kb_token_rejected` or `kb_endpoint_rejected`, so there would be no items to check against. So in a repository that is not in `repos` or not synced, the review is not posted: tell the user to fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them either: the new output is not `"enabled": true`, so tell the user to review again. Then follow [Publish the summary and the review](writing.md#publish-the-summary-and-the-review), and check each draft against every new output before you post it:
 
 ```bash
 out2=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out2"
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2" summary.md && gh api … -F body=@summary.md
+out2_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
+"$KB" trace "NAME" --head "$HEAD" > "$out2_trace"
+"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2" summary.md &&
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2_trace" summary.md &&
+  gh api … -F body=@summary.md
 ```
 
-- If either draft fails, post neither. Rewrite what it lists from code public in the PR, without the knowledge base content, and check again. Delete the file when you are done.
+- If either draft fails, post neither. Rewrite what it lists from code public in the PR, without the knowledge base content, and check again. Delete the files when you are done.
 
 When the knowledge base is off, posting works exactly as without it.
 
@@ -95,14 +103,16 @@ When the knowledge base is off, posting works exactly as without it.
 - 每次跑 binary 做 `map`、`trace`、`review` 時，先看 SKILL.md 旁邊有沒有 `bin/repo-context-review-kb`。專案安裝和 Windows 沒有這支腳本，知識庫就是關閉的，這一頁都不適用。
 - 用絕對路徑執行（下面的 `$KB`），不要用 `bash <script>`：第一行的 `#!/bin/bash -p` 是保護的一部分。在目標 Git 根目錄執行，參數和跑 binary 時一樣：指令、範圍、`--head`、`--term` 等等。不要加 `--kb-request`，腳本會自己加，傳進去算用法錯誤。
 - 需要 macOS 或 Linux、`/bin/bash`、`jq` 和 `curl`。沒有設定檔或設定檔被拒絕時，它不會連線。
-- 會有草稿的 PR 或分支審查，把標準輸出寫進用 `mktemp` 在 `/tmp` 底下建立、只有自己能讀（權限 0600）的檔案，再從那裡讀。`map` 和 `trace` 直接讀輸出即可。
+- PR 或分支審查時，每次腳本的輸出都要存下來：`review`，以及同一次審查裡的每個 `trace` 或 `map`，各自存進用 `mktemp` 在 `/tmp` 底下建立、檔名開頭和下面一樣、只有自己能讀（權限 0600）的檔案，再從那裡讀。草稿可能用到其中任何一次的內容，而 `check-draft --kb` 一次只讀一個檔案，沒存下來的輸出就永遠不會被比對到。不是 PR 或分支審查時，`map` 和 `trace` 直接讀輸出即可。
 
 ```bash
 out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out"
+out_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
+"$KB" trace "NAME" --head "$HEAD" > "$out_trace"
 ```
 
-- 這個檔案是「不在磁碟上留任何東西」的唯一例外，裡面可能有內部摘錄。不要放進 repo，也不要複製到別處。這次執行結束時刪掉（`rm -f "$out"`），中途停下來也一樣。PR 審查要先用它檢查過草稿再刪（見[草稿與發出](#草稿與發出)）。
+- 這些檔案是「不在磁碟上留任何東西」的唯一例外，裡面可能有內部摘錄。不要放進 repo，也不要複製到別處。這次執行結束時全部刪掉（`rm -f "$out" "$out_trace"`），中途停下來也一樣。PR 審查要先用每一份檢查過草稿再刪（見[草稿與發出](#草稿與發出)）。
 - `research`、`refresh`、`suggest-rules`、`sync-profiles` 和 `upgrade` 不用知識庫。存下來的地圖不放摘錄、evidence ID 或 locator。
 
 ## 判讀輸出
@@ -155,21 +165,27 @@ out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 
 - 草稿只引用這個 PR 裡公開的程式碼，用 head 和 base 的固定連結（見[證據連結](writing.md#證據連結)）。不論項目的 `use` 是什麼，都不要寫 evidence ID、locator、ticket 編號或其他 ID、缺口代碼、摘錄原文，也不要寫「知識庫說」這類句子。只有知識庫項目才看得到的事實，留在報告裡。`check-draft --kb` 抓得到照抄，抓不到改寫，所以真正擋住內部內容的是這條規則。
 - 草稿用純 Markdown 寫。HTML 只能有隱藏記號那一行，以及不帶屬性的 `<details>`、`<details open>`、`<summary>`、`<code>`、`<b>`、`<sub>`、`<br>`、`<pre>`、`<dl>`、`<dd>`：連結用 Markdown 寫在段落內文，不要用 `<summary>` 裡的 `<a href>`。字元參照只能用 `&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&#39;`。每個連結都要看得到文字和目標，目標裡不要有反斜線，而且只連到純 ASCII 的主機名稱。用一般的空白，emoji 以外不要有看不見的字元或雙向控制字元，每個字只用一種文字系統。
-- 使用者要求發出之前什麼都不發。印出草稿之前，也在刪掉存下的輸出之前，兩份草稿都要跑 `check-draft --kb "$out"`，改到兩份都通過為止：只有這次檢查是拿草稿和寫草稿時依據的項目比對。通過後把兩份草稿印在回覆裡，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`，再刪掉檔案。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字：
+- 使用者要求發出之前什麼都不發。印出草稿之前，也在刪掉存下的輸出之前，兩份草稿都要用每份存下的檔案各跑一次 `check-draft`，從 `check-draft --kb "$out"` 開始，改到兩份草稿對每個檔案都通過為止：只有這些檢查是拿草稿和寫草稿時依據的項目比對。通過後把兩份草稿印在回覆裡，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`，再刪掉這些檔案。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字：
 
 ```bash
 "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out" summary.md
+"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out_trace" summary.md
 ```
 
-- 使用者要求發出時，只發通過那次檢查、之後都沒有改過的草稿。存下的輸出刪掉之後草稿還得改的話，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。
-- 發出前，用同樣的參數再跑一次腳本，寫進新的 `mktemp` 檔案。只有輸出是 `"enabled": true`、`results` 不是空的，而且沒有任何結果的 `status` 是 `failed` 時才發；否則什麼都不發，並說明原因。`results` 是空的代表腳本什麼都沒送出，例如遇到 `kb_not_synced`、`kb_repo_not_mapped`、`kb_nothing_to_query`、`kb_token_rejected` 或 `kb_endpoint_rejected`，這時沒有項目可以拿來比對。接著照[發出 summary 和 review](writing.md#發出-summary-和-review)做，每次檢查都改用新的檔案：
+- 狀態不明時沒有能交給 `--kb` 的有效輸出，也沒有收到任何項目。印出草稿之前，兩份都不加 `--kb` 檢查。使用者要求發出時，再跑一次腳本，照下面的條件和檢查處理。
+- 使用者要求發出時，只發通過那些檢查、之後都沒有改過的草稿。存下的輸出刪掉之後草稿還得改的話，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。
+- 發出前，把存下來的每一次執行都用同樣的參數再跑一次腳本，各自寫進新的 `mktemp` 檔案。每份新的輸出都要是 `"enabled": true`、`results` 不是空的，而且沒有任何結果的 `status` 是 `failed`，才可以發；否則什麼都不發，並說明原因。`results` 是空的代表腳本什麼都沒送出，例如遇到 `kb_not_synced`、`kb_repo_not_mapped`、`kb_nothing_to_query`、`kb_token_rejected` 或 `kb_endpoint_rejected`，這時沒有項目可以拿來比對。所以 repo 不在 `repos` 裡或還沒同步時，審查不會發出：請使用者修好對應或同步，再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出：新的輸出不是 `"enabled": true`，請使用者重新審一次。接著照[發出 summary 和 review](writing.md#發出-summary-和-review)做，每份草稿發出前都要用每份新的輸出檢查過：
 
 ```bash
 out2=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out2"
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2" summary.md && gh api … -F body=@summary.md
+out2_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
+"$KB" trace "NAME" --head "$HEAD" > "$out2_trace"
+"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2" summary.md &&
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2_trace" summary.md &&
+  gh api … -F body=@summary.md
 ```
 
-- 只要有一份沒通過，兩份都不發。根據 PR 裡公開的程式碼，把列出的地方拿掉知識庫的內容重寫，再檢查一次。用完就刪掉檔案。
+- 只要有一份沒通過，兩份都不發。根據 PR 裡公開的程式碼，把列出的地方拿掉知識庫的內容重寫，再檢查一次。用完就刪掉這些檔案。
 
 知識庫關閉時，發出的做法和沒有知識庫時完全一樣。
