@@ -159,6 +159,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `install project` | Install for both tools under the current Git root. |
 | `diagram [FILE]` | Draw the Mermaid diagrams of a report as text in the terminal. See [Draw a diagram](#draw-a-diagram). |
 | `check-draft [FILE]` | Check a PR summary or code review draft against the posted format before it is posted. See [Check a draft before posting](#check-a-draft-before-posting). |
+| `kb-check [FILE]` | Check what an optional knowledge base service answered (FILE or standard input) and print what the agent may use, with a gap for every failure. Offline: it reads no config and no token. See the [CLI contract](docs/reference/json-and-cli.md#kb-check). |
 | `list-profiles [DIR]` | Print every profile with its `repository:` and `researched:` values as JSON, offline. Reads where `review` looks, or `DIR/references/projects`. See the [CLI contract](docs/reference/json-and-cli.md#list-profiles). |
 | `sync-profiles [DIR]` | Copy the private profiles in `references/projects/secrets/` of a repo-context-review checkout (default: the current Git root) into both user installs. See [Contributing](CONTRIBUTING.md#documentation). |
 
@@ -187,6 +188,11 @@ The steps the agent follows are in [Maintain project profiles](references/profil
 | `--ticket URL` | `review` | Add a ticket the change must follow. Repeat for each URL, up to 10. Only `http` and `https` URLs without credentials are accepted. The agent reads it in a browser. The CLI does not fetch it. |
 | `--profile PATH` | `review` | Read this one profile file and list its rules that cover the change, instead of finding profiles whose `repository:` line matches a Git remote. The path is relative to the current directory. |
 | `--kb-request` | `map`, `trace`, `review` | Print the request for an optional knowledge base service instead of the report. Without a trusted config file it prints `{"enabled": false}`. The binary never connects to anything and never reads the token file. See [`--kb-request`](docs/reference/json-and-cli.md#--kb-request). |
+| `--status N` | `kb-check` | The HTTP status of the answer. |
+| `--transport-error CODE` | `kb-check` | The exit code of the transport (1 to 255) when it got no answer. The answer is then not read. |
+| `--request FILE` | `kb-check` | The request body the answer is for. Its `revision`, `repo`, `as_of` and `max_excerpt_chars` are what the answer is checked against: an item of another repository is dropped (a `repo` that is present but incomplete exits 2), and with `as_of` an item must be recorded and valid by then (`recorded_at` and `valid_from` not after it, `valid_to` after it when present); an item whose `valid_to` is before its `valid_from` is always dropped. Give this or `--revision`. |
+| `--revision SHA` | `kb-check` | The full SHA of the revision the request named, instead of `--request`. |
+| `--use AUDIENCE` | `kb-check` | `internal` (default) or `outward`: which request the answer is for. |
 | `--base REF` | `review`, `check-draft` | Compare the merge base of REF and the selected head to that head. Excludes local edits. Replace `origin/main` with the actual target branch. `check-draft` takes the full SHA of the merge base and also looks names up there. |
 | `--head REF` | `map`, `trace`, `review --base`, `check-draft` | Choose a branch, tag or commit. Map and trace default to tracked working files. Branch reviews default to HEAD. `check-draft` requires the full SHA of the reviewed commit. |
 | `--staged` | `review` | Compare HEAD to the index. Excludes unstaged edits. |

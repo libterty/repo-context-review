@@ -102,7 +102,7 @@ const REVERT_WORDS: [&str; 5] = [
 /// The languages `parse_errors` may name, written `parse_errors.<language>` in the docs.
 const PARSE_ERROR_LANGUAGES: [&str; 5] = ["python", "typescript", "javascript", "go", "rust"];
 
-const FLAGS: [&str; 13] = [
+const FLAGS: [&str; 18] = [
     "--base",
     "--staged",
     "--worktree",
@@ -116,6 +116,11 @@ const FLAGS: [&str; 13] = [
     "--profile",
     "--kind",
     "--kb-request",
+    "--status",
+    "--transport-error",
+    "--request",
+    "--revision",
+    "--use",
 ];
 
 fn set(items: &[&str]) -> BTreeSet<String> {
@@ -1062,5 +1067,130 @@ fn list_profiles_follows_the_contract() {
                 || text.contains("1.7.0 起。`list-profiles"),
             "{file}"
         );
+    }
+}
+
+/// `kb-check`, since 1.9.0, is its own document: these keys, and the gap codes it can give, are
+/// documented in both languages.
+const KB_CHECK_KEYS: [&str; 5] = ["status", "gaps", "items", "revision", "snapshot"];
+const KB_CHECK_ITEM_KEYS: [&str; 9] = [
+    "use",
+    "evidence_id",
+    "object",
+    "locator",
+    "sensitivity",
+    "recorded_at",
+    "reason",
+    "excerpt",
+    "excerpt_withheld",
+];
+const KB_CHECK_GAPS: [&str; 19] = [
+    "kb_unavailable",
+    "kb_access_denied",
+    "kb_version_mismatch",
+    "kb_quota_exhausted",
+    "kb_bad_response",
+    "kb_revision_mismatch",
+    "kb_items_dropped",
+    "kb_excerpt_over_limit",
+    "kb_incomplete",
+    "kb_gap_unrecognized",
+    "kb_permission_unverified",
+    "kb_policy_changed",
+    "kb_snapshot_unavailable",
+    "kb_snapshot_fenced",
+    "kb_partial_history",
+    "kb_excerpt_withheld",
+    "kb_relations_unavailable",
+    "kb_relations_truncated",
+    "kb_item_unavailable",
+];
+
+/// The part of the `kb-check` section of a document up to the next `###` heading.
+fn kb_check_section(file: &str) -> String {
+    let text = contract_text(file);
+    let start = text.find("### `kb-check`").expect("kb-check section");
+    let rest = &text[start + 3..];
+    let end = rest.find("\n### ").unwrap_or(rest.len());
+    rest[..end].to_owned()
+}
+
+#[test]
+fn kb_check_follows_the_contract() {
+    let fx = Fixture::minimal();
+    let rev = "a".repeat(40);
+    let evidence = serde_json::json!({
+        "schema": "evidence/v1",
+        "evidence_id": format!("ev-{}", "5".repeat(64)),
+        "scope": {"tenant": "t", "org": "o", "provider_instance": "p", "repository": "r"},
+        "binding": "repo-main",
+        "source": {"provider": "scm", "instance": "scm.example.invalid"},
+        "object": {"type": "file", "native_id": "a.py", "revision": rev, "fragment": "L1"},
+        "locator": "https://scm.example.invalid/a.py",
+        "content_digest": format!("sha256:{}", "6".repeat(64)),
+        "retrieved_at": "2026-01-04T08:00:00Z",
+        "recorded_at": "2026-01-04T09:00:00Z",
+        "valid_from": "2026-01-03T08:00:00Z",
+        "sensitivity": "internal",
+        "acl_version": "acl-7",
+        "acl_checked_at": "2026-01-04T08:30:00Z",
+        "policy_epoch": 5,
+        "retention": {"policy": "default"},
+    });
+    let answer = serde_json::json!({
+        "schema": "query-response/v1",
+        "snapshot": {"generation": 3},
+        "revision": rev,
+        "complete": true,
+        "gaps": [],
+        "items": [{"evidence": evidence, "reason": "text_match", "excerpt": "x", "excerpt_withheld": "recipient"}],
+    });
+    fx.write("answer.json", &answer.to_string());
+    let args = [
+        "kb-check",
+        "answer.json",
+        "--status",
+        "200",
+        "--revision",
+        &rev,
+    ];
+    let out = fx.call(&args);
+    let keys: BTreeSet<String> = keys_of(out.as_object().expect("object"));
+    assert_eq!(keys, set(&KB_CHECK_KEYS));
+    let item = out["items"][0].as_object().expect("item");
+    assert_eq!(keys_of(item), set(&KB_CHECK_ITEM_KEYS));
+    assert_eq!(out["status"], "ok");
+    // A failure is exit 0 with the same keys minus the optional ones; a usage error is exit 2.
+    let down = fx.call(&["kb-check", "--transport-error", "7", "--revision", &rev]);
+    assert_eq!(
+        keys_of(down.as_object().expect("object")),
+        set(&["status", "gaps", "items"])
+    );
+    assert_eq!(
+        fx.call_fail(&["kb-check", "--revision", &rev]).code,
+        Some(2)
+    );
+    assert_eq!(fx.call_fail(&["kb-check", "--status", "200"]).code, Some(2));
+    let both = [
+        "kb-check",
+        "--status",
+        "200",
+        "--transport-error",
+        "7",
+        "--revision",
+        &rev,
+    ];
+    assert_eq!(fx.call_fail(&both).code, Some(2));
+    for file in DOCS {
+        let section = kb_check_section(file);
+        for key in KB_CHECK_KEYS.iter().chain(&KB_CHECK_ITEM_KEYS) {
+            assert!(section.contains(&format!("`{key}`")), "{file}: no `{key}`");
+        }
+        for code in KB_CHECK_GAPS {
+            assert!(section.contains(code), "{file}: no {code}");
+        }
+        for needle in ["4 MiB", "64 KiB", "200", "1.9.0"] {
+            assert!(section.contains(needle), "{file}: no {needle}");
+        }
     }
 }

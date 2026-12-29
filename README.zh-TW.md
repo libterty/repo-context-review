@@ -159,6 +159,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 | `install project` | 將 Skill 安裝到目前的 Git 根目錄，供兩個工具在該專案使用。 |
 | `diagram [FILE]` | 把報告裡的 Mermaid 圖用文字畫在終端機。見[畫出圖表](#畫出圖表)。 |
 | `check-draft [FILE]` | 發出前檢查 PR summary 或 code review 草稿是否符合發文格式。見[發出前檢查草稿](#發出前檢查草稿)。 |
+| `kb-check [FILE]` | 檢查選用知識庫服務的回覆（讀 FILE 或標準輸入），印出 Agent 可以用的部分；每種失敗都變成一個缺口。完全離線，不讀設定檔也不讀 token。見 [CLI 契約](docs/reference/json-and-cli.zh-TW.md#kb-check)。 |
 | `list-profiles [DIR]` | 用 JSON 印出每份設定檔和它的 `repository:`、`researched:` 值，不連網。讀的位置跟 `review` 一樣，或讀 `DIR/references/projects`。見 [CLI 契約](docs/reference/json-and-cli.zh-TW.md#list-profiles)。 |
 | `sync-profiles [DIR]` | 把 repo-context-review checkout（預設為目前的 Git 根目錄）的 `references/projects/secrets/` 私有設定檔複製到兩個使用者安裝目錄。見[貢獻指南](CONTRIBUTING.zh-TW.md#文件)。 |
 
@@ -187,6 +188,11 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--ticket URL` | `review` | 加入這次變更要符合的 ticket。每個網址各加一次，最多 10 個。只接受不含帳密的 `http`、`https` 網址。由 Agent 用瀏覽器讀取，CLI 不會去抓。 |
 | `--profile PATH` | `review` | 只讀這一份設定檔，列出其中涵蓋這次變更的規則；不再依 Git remote 比對設定檔的 `repository:` 行。路徑從目前目錄算起。 |
 | `--kb-request` | `map`、`trace`、`review` | 印出給選用知識庫服務的請求，取代報告。沒有受信任的設定檔時印出 `{"enabled": false}`。binary 不會連線，也不會讀 token 檔。見 [`--kb-request`](docs/reference/json-and-cli.zh-TW.md#--kb-request)。 |
+| `--status N` | `kb-check` | 回覆的 HTTP 狀態碼。 |
+| `--transport-error CODE` | `kb-check` | 傳輸層沒拿到回覆時的結束碼（1 到 255）。有這個旗標就不讀回覆內容。 |
+| `--request FILE` | `kb-check` | 這份回覆對應的請求本文。回覆要跟它的 `revision`、`repo`、`as_of`、`max_excerpt_chars` 相符：屬於其他 repository 的項目會被丟掉（`repo` 有寫但欄位不全會以 2 結束）；有 `as_of` 時，項目在該時間點必須已記錄且有效（`recorded_at`、`valid_from` 不晚於它，有 `valid_to` 的話要晚於它）；`valid_to` 早於 `valid_from` 的項目一律丟掉。這個和 `--revision` 要給一個。 |
+| `--revision SHA` | `kb-check` | 沒有 `--request` 時，直接給請求用的 revision 完整 SHA。 |
+| `--use AUDIENCE` | `kb-check` | `internal`（預設）或 `outward`：這份回覆是哪一個請求的。 |
 | `--base REF` | `review`、`check-draft` | 從 REF 與指定版本的共同祖先，比到指定版本，不含本機尚未提交的修改。請將 `origin/main` 換成實際的合併目標。`check-draft` 要帶共同祖先的完整 SHA，名稱也會到那裡找。 |
 | `--head REF` | `map`、`trace`、`review --base`、`check-draft` | 指定分支、標籤或 commit。省略時，map 和 trace 讀取工作區已追蹤檔案，分支審查則比到 HEAD。`check-draft` 一定要帶審查的 commit 的完整 SHA。 |
 | `--staged` | `review` | 從 HEAD 比到暫存區，排除尚未暫存的修改。 |

@@ -1,0 +1,7 @@
+{
+  "schema": "error/v1",
+  "error": {
+    "code": "unsupported_schema_version",
+    "message": "unsupported major version 2 of evidence"
+  }
+}

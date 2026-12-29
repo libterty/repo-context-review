@@ -146,7 +146,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ## CLI
 
-指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`list-profiles [DIR]`、`diagram [FILE]`，以及 `check-draft [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
+指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`list-profiles [DIR]`、`diagram [FILE]`，`check-draft [FILE]`，以及 `kb-check [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
 
 | Flag | 說明與規則 |
 |---|---|
@@ -162,9 +162,14 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--kind` | 只有 `check-draft`，而且一定要帶。1.6.0 起。`summary` 或 `review`，指 FILE 是哪一份本文 |
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--kb-request` | 只有 `map`、`trace`、`review`。自 1.9.0 起。印出知識庫請求，取代報告，見 [`--kb-request`](#--kb-request)。搭配其他指令會以 exit 2 結束 |
+| `--status` | 只有 `kb-check`。自 1.9.0 起。100 到 599 的整數：回覆的 HTTP 狀態碼。這個和 `--transport-error` 要給一個 |
+| `--transport-error` | 只有 `kb-check`。自 1.9.0 起。1 到 255 的整數：傳輸層沒拿到回覆時的結束碼。這時不會讀回覆內容 |
+| `--request` | 只有 `kb-check`。自 1.9.0 起。回覆對應的請求本文檔（最多 64 KiB）。這個和 `--revision` 要給一個，不能兩個都給 |
+| `--revision` | 只有 `kb-check`。自 1.9.0 起。請求用的 revision，小寫的完整 SHA |
+| `--use` | 只有 `kb-check`。自 1.9.0 起。`internal`（預設）或 `outward`：這份回覆屬於哪一個請求 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -243,6 +248,55 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `kb_repo_ambiguous`：設定檔列出的 remote 指向不同的 repo
 - `kb_nothing_to_query`：那個 revision 上沒有任何檔案或名稱可查
 - `kb_objects_truncated`：超過 50 個 object，或變更檔超過 50 個；請求只帶前 50 個，檔案排在前面，所以排在後面的宣告和名稱會被省略；給了超過 51 個不重複的 `--term` 時也會出現，因為只搜尋前 51 個
+
+### `kb-check`
+
+自 1.9.0 起。`kb-check (--status N | --transport-error CODE) (--request FILE | --revision SHA) [--use internal|outward] [FILE]` 從 FILE 讀知識庫的回覆；省略 FILE 或寫 `-` 時讀標準輸入。它印出一份 JSON：Agent 可以用的內容，以及每一項不能用的東西各有一個缺口。傳輸腳本用 `--status` 帶 HTTP 狀態碼；呼叫沒有拿到回覆時，改用 `--transport-error` 帶 `curl` 的結束碼（1 到 255，這時不會讀回覆內容）。它只讀回覆和請求檔，不讀設定檔、不讀 token、不連網，也不寫任何檔案，所以跑完不會留下讓下一次執行採信的東西。
+
+不管回覆壞成什麼樣，它都以 exit 0 結束，Agent 一定能拿本機報告繼續做，結果會說明發生什麼事。只有參數錯誤才會 exit 2：`--status` 和 `--transport-error` 都沒給或兩個都給；`--request` 和 `--revision` 都沒給或兩個都給；`--revision` 不是小寫的完整 SHA；`--request` 的檔案讀不到、超過 64 KiB、不是 JSON 物件，或沒有 `revision`（完整 SHA）；`as_of` 不是真實存在的時間，或格式不是 `YYYY-MM-DDTHH:MM:SSZ`；`max_excerpt_chars` 不是正整數。它不接受其他 flag。
+
+**請求。** `--request FILE` 是 `--kb-request` 印出的請求本文（`requests` 某一項的 `body`）。回覆要跟它的 `revision`、`repo`、`as_of`、`max_excerpt_chars` 相符（最多 32000，這是服務的上限；請求沒有寫、或沒有請求檔時，用服務的預設值 4000）。請求有 `repo`（`org`、`provider_instance`、`repository`，與 `--kb-request` 印出的相同）時，`evidence.scope` 指向其他 org、provider instance 或 repository 的項目會被丟掉，作為回覆混入其他 repo 資料時的第二道防線；`repo` 有寫但欄位不全會以 2 結束，請求檔沒有 `repo` 則略過這項檢查。`--revision SHA` 代表只有 revision 的請求，沒有 repo 可比對，所以不會因此丟掉任何項目。`--use` 指出這份回覆屬於哪一個請求。
+
+**輸出。** 一份文件，有這些 key：
+
+- `status`：`ok`（可用，沒有缺口）、`partial`（可用，但至少有一個缺口）或 `failed`（回覆裡沒有任何東西可用）
+- `gaps`：`{code, message}` 的清單。message 是這個工具自己寫的；回覆裡的文字不會出現在缺口裡，缺口也沒有數量
+- `items`：通過檢查的項目，順序跟回覆相同；`status` 是 `failed` 時為空
+- `revision`：回覆的 revision，只有回覆有帶、而且跟要求的 revision 相同時才有
+- `snapshot`：回覆的 `{generation}`，只有回覆指名了 snapshot 時才有
+
+每個項目有 `use`、`evidence_id`、`object`（`type`、`native_id`、`revision`，有的話還有 `fragment`）、`locator`、`sensitivity`、`recorded_at`、`reason`，有的話還有 `excerpt` 和 `excerpt_withheld`。證據的其他欄位一律不留：沒有 scope、tenant、binding、ACL 資料。只有帶了 `--use outward`、該項目有 excerpt、`sensitivity` 是 `public`、而且 `reason` 是直接命中（`requested_object`、`text_match` 或 `recent`）時，`use` 才是 `outward`；只有這樣的項目可以引用在要放進 pull request 的文字裡，因為每位讀者都看得到。其他項目都是 `internal`，`confidential` 和 `internal` 的也一樣。`reason` 是其他值的項目一律是 `internal`：`relation` 是連結指向的那筆證據，而連結本身可能來自不是 public 的證據；之後服務版本新增的 reason 和 `other` 也一樣。`sensitivity` 是 `public`、`internal`、`confidential` 或 `restricted`；其他值一律當成 `restricted`，`restricted` 的項目保留 locator、去掉 excerpt。`reason` 和 `excerpt_withheld` 是小寫的名稱（`text_match`、`relation`、`recipient`），其他文字都變成 `other`。`excerpt` 是不透明的字串：不會被當成指令，也不會被改動，唯一的例外是超過額度時整段丟掉。額度是 `max_excerpt_chars`（最多 32000；請求沒有寫時是 4000）個字元，所有 excerpt 合計，依項目順序計算；第一個放不下的 excerpt 和它後面的全部整段丟掉，不會截斷。
+
+**什麼會失敗，缺口是什麼。** 下面每一種失敗都剛好一個缺口、沒有項目、exit 0。
+
+- `kb_unavailable`：傳輸錯誤（連線被拒、逾時或其他），或 HTTP 408、500、502、503、504，或回覆是 200 但缺口含 `deadline_exceeded`（服務超過時限；同一份回覆的其他內容都不採用）
+- `kb_access_denied`：HTTP 401、403、404，或 `error/v1` 內容的 `code` 是 `unsupported_audience`。repository 不存在和被拒絕在設計上看起來一樣，不能從中推論是哪一種
+- `kb_version_mismatch`：HTTP 400 且內容是 `error/v1`（有 `schema`，以及帶 `code` 和 `message` 的 `error`）、`code` 是 `unsupported_schema_version`，或 200 的 `schema` 不是 `query-response/v1`
+- `kb_quota_exhausted`：HTTP 429。工具不重試，同一次執行裡 Agent 也不該重試
+- `kb_bad_response`：其他狀態碼、HTTP 400 但內容不是上述 `error/v1`，或回覆讀不了、超過 4 MiB、不是 JSON 物件、沒有 `schema`、缺少或寫錯 `snapshot`、`complete`、`gaps`、`items`，或 `revision` 不是完整 SHA
+- `kb_revision_mismatch`：回覆是另一個 revision 的，不是要求的那個
+
+**200 裡什麼會被丟掉。** 回覆的缺口 `policy_changed`、`snapshot_unavailable`、`snapshot_fenced` 表示回覆不可信，不論排在清單的哪個位置：它們會變成 `kb_policy_changed`、`kb_snapshot_unavailable`、`kb_snapshot_fenced`，`status` 為 `failed`，所有項目都丟掉。除此之外，每個項目單獨檢查，符合下列任一項就整個丟掉：
+
+- 不是物件，或沒有 evidence；
+- 它的 object 是 commit、file 或 symbol，但 revision 不是要求的那個；
+- evidence 的 `schema` 不是 `evidence/v1`，或缺少、寫錯 `evidence/v1` 規定要有的來源、權限、保存欄位（`scope`、`binding`、`source`、`content_digest`、`retrieved_at`、`valid_from`、`acl_version`、`acl_checked_at`、`policy_epoch`、`retention`，以及非程式碼物件必備的 `event_time`）；這些欄位只檢查、不保留；
+- 請求有 `as_of` 時，`recorded_at` 或 `valid_from` 晚於它，或 `valid_to` 等於或早於它（有效區間是左閉右開，`valid_to` 當下就已失效）；
+- `valid_to` 早於 `valid_from`（有沒有 `as_of` 都一樣）；
+- `evidence_id`、時間戳記（要是真實存在的 UTC 時間：月 1 到 12、該年該月有的日、時 0 到 23、分和秒 0 到 59）、locator（`http` 或 `https` 網址，最多 2048 字元，有主機名稱，沒有帳密，沒有空白或控制字元）、object 的 type、native ID（最多 1024 字元）、revision 或 sensitivity 缺少、是空的、不是契約允許的格式，或含有控制字元；
+- `excerpt` 不是字串。
+
+只讀前 200 個項目。只要有東西被丟掉，結果就有一個 `kb_items_dropped` 缺口，不附數量也不附原因，因為兩者都可能透露比項目本身更多的資訊；有 excerpt 因額度被丟掉時，另有 `kb_excerpt_over_limit`。回覆自己的缺口，工具認得的會加上 `kb_` 前綴帶出來（`kb_partial_history`、`kb_excerpt_withheld`、`kb_relations_unavailable`、`kb_relations_truncated`、`kb_item_unavailable`、`kb_permission_unverified`）。後兩個不會丟掉項目：服務只會回傳通過第二次權限檢查的項目，所以 `kb_permission_unverified` 是指儲存庫裡其他資料無法驗證、已被服務略過，`kb_item_unavailable` 是指服務略過了一個讀不到的項目。其他缺口名稱（之後的服務版本可能新增）合併成一個 `kb_gap_unrecognized`，內容不會重複出來；`complete: false` 卻沒有任何缺口時，是 `kb_incomplete`。`status` 為 `partial` 時，項目仍然可以用，缺口就寫在旁邊。
+
+不認得的欄位、帶有 `generation` 以外內容的 `snapshot`，以及 `relation` 這類 reason，都會接受並忽略。
+
+| 上限 | 值 |
+|---|---|
+| 讀取的回覆大小 | 4 MiB，超過算 `kb_bad_response` |
+| 請求檔 | 64 KiB |
+| 讀取的項目 | 200 |
+| 保留的缺口名稱 | 64（每個名稱都會檢查是不是那三個會丟掉所有項目的缺口） |
+| excerpt 字元數 | 請求的 `max_excerpt_chars`，最多 32,000，所有項目合計；請求沒有寫時是 4,000 |
 
 ### `diagram`
 

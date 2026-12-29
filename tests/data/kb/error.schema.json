@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.knowledge-platform.example/v1/error.schema.json",
+  "title": "Error",
+  "description": "Error body of every operation.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "error/v1"
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "invalid_request",
+            "unsupported_schema_version",
+            "conflict",
+            "payload_too_large",
+            "unsupported_audience"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "For a conflict on an ingest request: the 0-based index of the item that conflicts. Omitted when no single item is to blame."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "error"
+  ]
+}
