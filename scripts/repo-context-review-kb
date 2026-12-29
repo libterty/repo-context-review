@@ -6,7 +6,8 @@
 #   repo-context-review-kb trace NAME [--term T ...]
 #   repo-context-review-kb review (--base REF | --staged | --worktree) [...]
 #
-# It runs `repo-context-review <the same arguments> --kb-request` in the current directory.
+# It runs `repo-context-review <the same arguments> --kb-request` in the current directory, with
+# the binary beside this script (after resolving symlinks to the script) and nothing else.
 # Without a trusted config that prints {"enabled": false}: the script prints the binary's output
 # and exits 0 without opening any connection. Otherwise it POSTs each planned request to
 # <endpoint>/v1/query with the token from token_file, and hands every answer, or curl's exit
@@ -15,6 +16,13 @@
 # arguments. Prints {"enabled": true, "gaps": [...], "results": [{"use", "result"}]} and exits 0
 # whatever the knowledge base does; 2 for a usage error, 1 when the binary or jq fails.
 # Needs jq, and curl to send anything.
+#
+# The reviewed repository can shape the agent's environment (.envrc, agent settings), so the
+# caller's PATH and environment pick neither the binary, curl nor jq: the tools come from the
+# fixed system directories below, and variables that redirect or configure them are dropped.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
+export PATH
+unset CURL_HOME BASH_ENV ENV CDPATH GLOBIGNORE
 set -euo pipefail
 umask 077
 export LC_ALL=C
@@ -28,7 +36,7 @@ fail() { echo "repo-context-review-kb: $*" >&2; exit 1; }
 
 [ $# -gt 0 ] || usage "needs a command"
 case "$1" in
-  -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   map|trace|review) ;;
   *) usage "unknown command: $1 (map, trace or review)" ;;
 esac
@@ -37,12 +45,19 @@ for arg in "$@"; do
 done
 
 command -v jq >/dev/null || fail "needs jq"
-# The binary beside this script, else the one on PATH. REPO_CONTEXT_REVIEW overrides both.
-bin=${REPO_CONTEXT_REVIEW:-}
-if [ -z "$bin" ]; then
-  bin=$(dirname "$0")/repo-context-review
-  [ -x "$bin" ] || bin=$(command -v repo-context-review) || fail "cannot find the repo-context-review binary"
-fi
+# Only the binary beside this script: the one `install user` put there. A symlink to the script
+# is followed to the real file first (readlink without -f, which older macOS lacks).
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self") || fail "cannot resolve $self"
+  case "$link" in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+dir=$(cd "$(dirname "$self")" && pwd -P) || fail "cannot find the script's folder"
+bin=$dir/repo-context-review
+[ -f "$bin" ] && [ -x "$bin" ] || fail "no repo-context-review binary beside this script in $dir"
 
 # A usage error of the binary keeps its exit code; its message is already on stderr.
 status=0
@@ -91,8 +106,8 @@ elif [[ "$endpoint" =~ $loopback_re ]]; then
 else
   refuse kb_endpoint_rejected "The endpoint is not https (or http on localhost), so nothing was sent. Go on with the local report alone."
 fi
-while [ "${endpoint%/}" != "$endpoint" ]; do endpoint=${endpoint%/}; done
-url=$endpoint/v1/query
+# The endpoint is the service's base URL; one trailing slash is dropped before the route.
+url=${endpoint%/}/v1/query
 
 deadline=$(plan_jq -r '.deadline_ms')
 if ! [[ "$deadline" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$deadline" -gt 60000 ]; then

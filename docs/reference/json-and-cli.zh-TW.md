@@ -215,7 +215,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 使用者的檔案只有這些 key：
 
-- `endpoint`：服務的基底網址
+- `endpoint`：服務的基底網址，不含 `/v1` 這類路徑：傳輸腳本會拿掉結尾的一個 `/`，再接上 `/v1/query`
 - `token_file`：存放 token 的檔案的絕對路徑。只檢查它的權限和位置
 - `repos`：物件，鍵是 remote 網址，以 Git 套用 `insteadOf` 改寫後的結果為準（`git remote get-url` 的輸出），值是 `{org, provider_instance, repository}`
 - `recipients_model`：收到結果的模型 `{provider, region}`，也是唯一送出的收件者
@@ -306,11 +306,11 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 repo-context-review-kb review --base main
 ```
 
-它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 先找腳本旁邊的那一個，找不到再用 PATH 上的（跟其他腳本一樣，`REPO_CONTEXT_REVIEW` 可以蓋過這兩個）。endpoint、token 檔和請求只取自這份輸出。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
+它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 只用腳本旁邊的 `repo-context-review`（腳本是 symlink 時，先追到它指向的檔案）；找不到就以 1 結束。endpoint、token 檔和請求只取自這份輸出。跟另外兩支腳本不同，它不理會 `REPO_CONTEXT_REVIEW`，也不理會 PATH：受審 repo 能影響 agent 的環境（例如 `.envrc` 或 agent 設定），換掉的 binary 可以印出指向別的 endpoint 的計畫，繞過管理者的 `allowed_endpoints`；換掉的 `curl` 則會拿到 token。所以腳本在執行任何指令之前，先把 `PATH` 設成 `/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin`，並清掉 `CURL_HOME`、`BASH_ENV`、`ENV`、`CDPATH`、`GLOBIGNORE`；`SSL_CERT_FILE` 這類 TLS 信任設定是使用者自己的，保留不動。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
 
 **關閉時。** 計畫寫 `"enabled": false` 時，腳本原樣印出 binary 的輸出，以 0 結束。不會啟動 `curl`、不讀 token，也不建立暫存檔。計畫裡沒有請求（只有 `gaps`，例如 `kb_not_synced`）時，照下面的格式印出缺口，`results` 是空的，什麼都不送。
 
-**開啟時。** 依序對 `requests` 的每一項送一次 `POST <endpoint>/v1/query`（endpoint 結尾的斜線會拿掉），本文是 `body`，格式 `application/json`，帶 `Authorization: Bearer <token>`。接著執行 `repo-context-review kb-check --status <狀態碼> --request <請求檔> --use <use> <回覆檔>`；沒拿到回覆時改用 `--transport-error <curl 結束碼>`。回覆只由 `kb-check` 讀，腳本不看內容。傳輸結束卻沒有可用的狀態碼時，當成 `--transport-error 1`。`curl` 的參數：
+**開啟時。** 依序對 `requests` 的每一項送一次 `POST <endpoint>/v1/query`（endpoint 結尾的一個 `/` 會拿掉），本文是 `body`，格式 `application/json`，帶 `Authorization: Bearer <token>`。接著執行 `repo-context-review kb-check --status <狀態碼> --request <請求檔> --use <use> <回覆檔>`；沒拿到回覆時改用 `--transport-error <curl 結束碼>`。回覆只由 `kb-check` 讀，腳本不看內容。傳輸結束卻沒有可用的狀態碼時，當成 `--transport-error 1`。`curl` 的參數：
 
 - 第一個是 `-q`，不讀 `~/.curlrc`；再用 `--config -`，header 由 shell 內建的 `printf` 從標準輸入送進去
 - `--proto =https`；只有 `http://` 開頭且主機是 `localhost`、`127.x.x.x` 或 `[::1]` 時才用 `--proto =http`。其他 endpoint 一律拒絕，記一個缺口，什麼都不送
@@ -328,7 +328,7 @@ repo-context-review-kb review --base main
 - `gaps`：計畫的 `gaps`；腳本拒絕送出時再加上 `kb_endpoint_rejected` 或 `kb_token_rejected`。每一項是 `{code, message}`
 - `results`：每個送出的請求一項 `{use, result}`，順序跟計畫相同。`use` 是請求的 `internal` 或 `outward`，`result` 是 `kb-check` 對那份回覆的輸出，原封不動
 
-**結束碼。** 知識庫的任何結果都以 0 結束，包括沒有回覆、endpoint 或 token 被拒絕，以及找不到 `curl`（這時每個請求都用 `kb-check --transport-error 127`，也就是 `kb_unavailable`）：Agent 一定會交出本機報告。用法錯誤以 2 結束：沒有指令、指令不是 `map`、`trace` 或 `review`、參數裡有 `--kb-request`，或 binary 自己的用法錯誤（保留它的結束碼）。找不到 `jq`、binary 執行失敗，或它的輸出不是計畫時，以 1 結束。腳本需要 bash 和 `jq`，要送出請求還需要 `curl`。
+**結束碼。** 知識庫的任何結果都以 0 結束，包括沒有回覆、endpoint 或 token 被拒絕，以及找不到 `curl`（這時每個請求都用 `kb-check --transport-error 127`，也就是 `kb_unavailable`）：Agent 一定會交出本機報告。用法錯誤以 2 結束：沒有指令、指令不是 `map`、`trace` 或 `review`、參數裡有 `--kb-request`，或 binary 自己的用法錯誤（保留它的結束碼）。找不到 `jq`、腳本旁邊沒有 binary、binary 執行失敗，或它的輸出不是計畫時，以 1 結束。腳本需要 bash 和 `jq`，要送出請求還需要 `curl`。
 
 ### `diagram`
 

@@ -210,7 +210,7 @@ fn a_review_sends_the_merge_base_and_nothing_that_only_the_head_has() {
     configure(&p);
     let value = request(&p, &["review", "--base", "origin/main", "--kb-request"]);
     assert_eq!(value["enabled"], true, "{value}");
-    assert_eq!(value["endpoint"], "https://kb.example.invalid/v1");
+    assert_eq!(value["endpoint"], "https://kb.example.invalid");
     assert_eq!(value["deadline_ms"], 650);
     assert!(gap_codes(&value).is_empty(), "{value}");
     let text = value.to_string();

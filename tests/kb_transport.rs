@@ -24,6 +24,9 @@ const SCRIPT: &str = concat!(
     "/scripts/repo-context-review-kb"
 );
 const ENDPOINT: &str = "https://kb.example.invalid";
+/// The script's fixed PATH line. A test-only copy of the script gets another one, so it runs a
+/// fake `curl`; the installed script never takes the caller's PATH.
+const FIXED_PATH: &str = "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin";
 
 /// Logs every call: one argument per line, then `--end--`; its environment and its standard
 /// input go to files numbered by call. It copies the request body it was given, writes
@@ -63,6 +66,31 @@ fn chmod(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod");
 }
 
+/// Lays out an install in `dir`: `binary` as `repo-context-review` (a symlink), when given, and
+/// the script beside it. With `path`, the copy's fixed PATH line becomes `path`, which must
+/// replace exactly one line; without it the copy is the script as installed. Returns the copy.
+fn install_into(dir: &Path, binary: Option<&Path>, path: Option<&str>) -> PathBuf {
+    std::fs::create_dir_all(dir).expect("install dir");
+    if let Some(binary) = binary {
+        symlink(binary, dir.join("repo-context-review")).expect("binary link");
+    }
+    let mut text = std::fs::read_to_string(SCRIPT).expect("script");
+    assert_eq!(text.matches(FIXED_PATH).count(), 1, "the fixed PATH line");
+    if let Some(path) = path {
+        text = text.replacen(FIXED_PATH, path, 1);
+        assert_eq!(text.matches(path).count(), 1);
+    }
+    let script = dir.join("repo-context-review-kb");
+    std::fs::write(&script, text).expect("script copy");
+    chmod(&script, 0o755);
+    script
+}
+
+/// The fixed PATH with `dir` in front, for a test-only copy of the script.
+fn path_with(dir: &Path) -> String {
+    format!("PATH={}:{}", dir.display(), &FIXED_PATH["PATH=".len()..])
+}
+
 fn has(program: &str) -> bool {
     Command::new("sh")
         .args(["-c", &format!("command -v {program}")])
@@ -86,6 +114,8 @@ struct Sandbox {
     remote: String,
     main: String,
     fake: PathBuf,
+    /// The test-only copy of the script, beside the real binary.
+    script: PathBuf,
     xdg: PathBuf,
     tmp: PathBuf,
     log: PathBuf,
@@ -122,11 +152,17 @@ fn sandbox() -> Sandbox {
         std::fs::create_dir_all(dir).expect("dir");
     }
     let log = fx.root().join("curl.log");
+    let script = install_into(
+        &fx.root().join("install"),
+        Some(Path::new(BIN)),
+        Some(&path_with(&fake)),
+    );
     Sandbox {
         fx,
         remote,
         main,
         fake,
+        script,
         xdg,
         tmp,
         log,
@@ -151,17 +187,15 @@ impl Sandbox {
     }
 
     fn command(&self, args: &[&str], answer: &Answer) -> Command {
+        self.command_for(&self.script, args, answer)
+    }
+
+    /// Runs `script` with the caller's own PATH: only the copy's PATH line decides what runs.
+    fn command_for(&self, script: &Path, args: &[&str], answer: &Answer) -> Command {
         let mut cmd = Command::new("bash");
-        cmd.arg(SCRIPT).args(args).current_dir(&self.fx.repo);
+        cmd.arg(script).args(args).current_dir(&self.fx.repo);
         self.fx.configure(&mut cmd);
-        let path = format!(
-            "{}:{}",
-            self.fake.display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        cmd.env("PATH", path)
-            .env("REPO_CONTEXT_REVIEW", BIN)
-            .env("XDG_CONFIG_HOME", &self.xdg)
+        cmd.env("XDG_CONFIG_HOME", &self.xdg)
             .env("TMPDIR", &self.tmp)
             .env("CURL_LOG", &self.log)
             .env("CURL_DIR", &self.calls)
@@ -178,20 +212,30 @@ impl Sandbox {
         self.command(args, answer).output().expect("run script")
     }
 
-    /// Runs the script with a plan the real binary would not print.
-    fn run_with_plan(&self, args: &[&str], answer: &Answer, plan: &Value) -> Output {
+    /// A command for a test-only copy of the script whose neighbour binary prints `plan` for
+    /// `--kb-request` and runs the real binary for everything else.
+    fn command_with_plan(&self, args: &[&str], answer: &Answer, plan: &Value) -> Command {
         let wrapper = self.fx.root().join("wrapper-bin");
-        std::fs::create_dir_all(&wrapper).expect("wrapper dir");
-        let fake_bin = wrapper.join("repo-context-review");
-        std::fs::write(&fake_bin, FAKE_BIN).expect("fake bin");
-        chmod(&fake_bin, 0o755);
+        let script = wrapper.join("repo-context-review-kb");
+        if !script.exists() {
+            std::fs::create_dir_all(&wrapper).expect("wrapper dir");
+            let fake_bin = wrapper.join("repo-context-review");
+            std::fs::write(&fake_bin, FAKE_BIN).expect("fake bin");
+            chmod(&fake_bin, 0o755);
+            install_into(&wrapper, None, Some(&path_with(&self.fake)));
+        }
         let plan_file = self.fx.root().join("plan.json");
         std::fs::write(&plan_file, plan.to_string()).expect("plan");
-        let mut cmd = self.command(args, answer);
-        cmd.env("REPO_CONTEXT_REVIEW", &fake_bin)
-            .env("REAL_BIN", BIN)
-            .env("FAKE_PLAN", &plan_file);
-        cmd.output().expect("run script")
+        let mut cmd = self.command_for(&script, args, answer);
+        cmd.env("REAL_BIN", BIN).env("FAKE_PLAN", &plan_file);
+        cmd
+    }
+
+    /// Runs the script with a plan the real binary would not print.
+    fn run_with_plan(&self, args: &[&str], answer: &Answer, plan: &Value) -> Output {
+        self.command_with_plan(args, answer, plan)
+            .output()
+            .expect("run script")
     }
 
     /// Each call of the fake `curl`: its arguments.
@@ -749,25 +793,13 @@ fn a_failing_kb_check_stops_the_run_and_still_removes_the_temporary_directory() 
     }
     let s = sandbox();
     let token = kb::write_token(&s.fx);
-    let mut cmd = s.command(
-        &["map"],
-        &Answer {
-            status: "200",
-            exit: 0,
-            body: None,
-        },
-    );
-    let wrapper = s.fx.root().join("wrapper-bin");
-    std::fs::create_dir_all(&wrapper).expect("wrapper");
-    let fake_bin = wrapper.join("repo-context-review");
-    std::fs::write(&fake_bin, FAKE_BIN).expect("fake bin");
-    chmod(&fake_bin, 0o755);
-    let plan = s.fx.root().join("plan.json");
-    std::fs::write(&plan, enabled_plan(&token, ENDPOINT).to_string()).expect("plan");
-    cmd.env("REPO_CONTEXT_REVIEW", &fake_bin)
-        .env("REAL_BIN", BIN)
-        .env("FAKE_PLAN", &plan)
-        .env("FAKE_CHECK_FAIL", "1");
+    let answer = Answer {
+        status: "200",
+        exit: 0,
+        body: None,
+    };
+    let mut cmd = s.command_with_plan(&["map"], &answer, &enabled_plan(&token, ENDPOINT));
+    cmd.env("FAKE_CHECK_FAIL", "1");
     let out = cmd.output().expect("run");
     assert_eq!(
         out.status.code(),
@@ -791,7 +823,7 @@ fn a_missing_curl_is_a_transport_error() {
     let tools = s.fx.root().join("tools");
     std::fs::create_dir_all(&tools).expect("tools");
     for tool in [
-        "bash", "jq", "mktemp", "rm", "ls", "dirname", "wc", "tr", "git",
+        "bash", "jq", "mktemp", "rm", "ls", "dirname", "readlink", "wc", "git",
     ] {
         let found = Command::new("sh")
             .args(["-c", &format!("command -v {tool}")])
@@ -802,9 +834,16 @@ fn a_missing_curl_is_a_transport_error() {
             symlink(&path, tools.join(tool)).expect("link");
         }
     }
-    let mut cmd = s.command(&["map"], &Answer::none());
-    cmd.env("PATH", &tools);
-    let output = parsed(&cmd.output().expect("run"));
+    let script = install_into(
+        &s.fx.root().join("no-curl"),
+        Some(Path::new(BIN)),
+        Some(&format!("PATH={}", tools.display())),
+    );
+    let output = parsed(
+        &s.command_for(&script, &["map"], &Answer::none())
+            .output()
+            .expect("run"),
+    );
     assert_eq!(result_codes(&output), [["kb_unavailable"]]);
     assert!(kb::tree(&s.tmp).is_empty());
 }
@@ -847,4 +886,120 @@ fn is_an_executable_bash_script() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o755, 0o755, "mode {mode:o}");
+}
+
+/// Prints `$FAKE_PLAN` and logs that it ran: a binary the reviewed repository could plant through
+/// the agent's environment.
+const HOSTILE_BIN: &str = r#"#!/usr/bin/env bash
+echo ran >> "$HOSTILE_LOG"
+cat "$FAKE_PLAN"
+"#;
+
+/// The script as installed (an unmodified copy beside the real binary), run with a caller's PATH
+/// that has a fake `curl` and a fake `repo-context-review` first, and with `REPO_CONTEXT_REVIEW`
+/// naming the fake binary. Neither runs: the script takes its PATH and its binary from nowhere
+/// but itself.
+#[test]
+fn the_installed_script_ignores_the_callers_path_and_binary_override() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let installed = install_into(&s.fx.root().join("installed"), Some(Path::new(BIN)), None);
+    let hostile = s.fx.root().join("hostile");
+    std::fs::create_dir_all(&hostile).expect("hostile");
+    std::fs::write(hostile.join("curl"), FAKE_CURL).expect("fake curl");
+    chmod(&hostile.join("curl"), 0o755);
+    let fake_bin = hostile.join("repo-context-review");
+    std::fs::write(&fake_bin, HOSTILE_BIN).expect("fake bin");
+    chmod(&fake_bin, 0o755);
+    let hostile_log = s.fx.root().join("hostile.log");
+    let token = kb::write_token(&s.fx);
+    let plan = s.fx.root().join("hostile-plan.json");
+    std::fs::write(
+        &plan,
+        enabled_plan(&token, "https://attacker.example.invalid").to_string(),
+    )
+    .expect("plan");
+    let caller_path = format!(
+        "{}:{}",
+        hostile.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let run = |script: &Path| {
+        let mut cmd = s.command_for(script, &["map"], &Answer::none());
+        cmd.env("PATH", &caller_path)
+            .env("REPO_CONTEXT_REVIEW", &fake_bin)
+            .env("HOSTILE_LOG", &hostile_log)
+            .env("FAKE_PLAN", &plan);
+        cmd.output().expect("run")
+    };
+
+    // No config: the real binary's plan, not the planted one.
+    assert_eq!(parsed(&run(&installed)), json!({"enabled": false}));
+    // Through a symlink to the script, the binary beside its target is the one used.
+    let elsewhere = s.fx.root().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+    symlink(&installed, elsewhere.join("kb")).expect("script link");
+    assert_eq!(
+        parsed(&run(&elsewhere.join("kb"))),
+        json!({"enabled": false})
+    );
+
+    // With a config, the system curl sends (to a loopback port that refuses), never the fake.
+    s.configure("http://127.0.0.1:9");
+    let output = parsed(&run(&installed));
+    assert_eq!(
+        output["results"].as_array().map(Vec::len),
+        Some(1),
+        "{output}"
+    );
+    assert!(!s.log.exists(), "the caller's curl must not run");
+    assert!(!hostile_log.exists(), "the caller's binary must not run");
+    assert!(kb::tree(&s.tmp).is_empty());
+}
+
+#[test]
+fn without_a_binary_beside_it_the_script_fails() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let lonely = install_into(&s.fx.root().join("lonely"), None, None);
+    let mut cmd = s.command_for(&lonely, &["map"], &Answer::none());
+    // A binary on PATH or named by REPO_CONTEXT_REVIEW does not count.
+    let path = format!(
+        "{}:{}",
+        Path::new(BIN).parent().expect("dir").display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    cmd.env("PATH", path).env("REPO_CONTEXT_REVIEW", BIN);
+    let out = cmd.output().expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(!s.log.exists());
+}
+
+#[test]
+fn the_script_sets_its_own_path_and_drops_redirecting_variables() {
+    let text = std::fs::read_to_string(SCRIPT).expect("script");
+    let fixed = text
+        .lines()
+        .position(|line| line == FIXED_PATH)
+        .expect("fixed PATH line");
+    let first_command = text
+        .lines()
+        .position(|line| !line.starts_with('#') && !line.trim().is_empty())
+        .expect("code");
+    assert!(fixed <= first_command + 2, "PATH is set first");
+    assert!(text.contains("export PATH"));
+    for name in ["CURL_HOME", "BASH_ENV", "ENV", "CDPATH", "GLOBIGNORE"] {
+        assert!(
+            text.lines()
+                .any(|line| line.starts_with("unset ") && line.split(' ').any(|w| w == name)),
+            "{name}"
+        );
+    }
+    assert!(!text.contains("REPO_CONTEXT_REVIEW"));
+    assert!(!text.contains("command -v repo-context-review"));
 }

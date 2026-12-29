@@ -590,7 +590,7 @@ mod tests {
         }
         fn valid(&self) -> serde_json::Value {
             serde_json::json!({
-                "endpoint": "https://kb.example.invalid/v1",
+                "endpoint": "https://kb.example.invalid",
                 "token_file": self.token,
                 "repos": {
                     "https://scm.example.invalid/example-org/repo-17": {
@@ -643,7 +643,7 @@ mod tests {
         let s = setup();
         s.put_user(&s.valid().to_string());
         let config = enabled(s.load());
-        assert_eq!(config.endpoint, "https://kb.example.invalid/v1");
+        assert_eq!(config.endpoint, "https://kb.example.invalid");
         assert_eq!(config.token_file, s.token);
         assert_eq!(config.deadline_ms, 5000);
         assert_eq!(config.max_excerpt_chars, None);
@@ -910,7 +910,7 @@ mod tests {
         s.put_user(&s.valid().to_string());
         s.put(
             &s.admin_path(),
-            r#"{"allowed_endpoints": ["https://kb.example.invalid/v1"]}"#,
+            r#"{"allowed_endpoints": ["https://kb.example.invalid"]}"#,
         );
         enabled(s.load());
         s.put(
@@ -931,7 +931,7 @@ mod tests {
         ));
         // The user file has no say: these keys are unknown there.
         let mut doc = s.valid();
-        doc["allowed_endpoints"] = serde_json::json!(["https://kb.example.invalid/v1"]);
+        doc["allowed_endpoints"] = serde_json::json!(["https://kb.example.invalid"]);
         s.put_user(&doc.to_string());
         rejected(&s.load());
     }
