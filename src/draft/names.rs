@@ -12,8 +12,9 @@ use crate::paths::RepoPath;
 use super::parse::{Draft, INLINE_CODE, parse_sections, split_lines};
 use super::{rx, short};
 
-/// The most names looked up in one draft, which bounds the number of `git grep` runs.
-const MAX_LOOKUPS: usize = 50;
+/// The most names looked up in one draft, which bounds the number of `git grep` runs. The
+/// copied-text check of `--kb` looks up at most as many code spans.
+pub(super) const MAX_LOOKUPS: usize = 50;
 
 /// A call, line or line-range suffix after a name: `()`, `:12`, `:12-30`, `#L12-L30`.
 static SUFFIX: LazyLock<Regex> = LazyLock::new(|| rx(r"(?:\(\)|:\d+(?:-\d+)?|#L\d+(?:-L\d+)?)$"));
@@ -108,7 +109,7 @@ fn search_text(name: &str) -> &str {
 }
 
 /// A commit of the repository in the current directory, and its file paths.
-struct Lookup<'a> {
+pub(super) struct Lookup<'a> {
     git: &'a Git,
     commit: String,
     paths: Vec<RepoPath>,
@@ -116,7 +117,7 @@ struct Lookup<'a> {
 
 impl<'a> Lookup<'a> {
     /// `None` when `commit`, a full SHA, is not a commit of the repository.
-    fn open(git: &'a Git, commit: &str) -> Option<Lookup<'a>> {
+    pub(super) fn open(git: &'a Git, commit: &str) -> Option<Lookup<'a>> {
         git.rev(OsStr::new(commit)).ok().filter(|id| id == commit)?;
         let paths = git.inventory(Some(commit)).ok()?;
         Some(Lookup {
@@ -135,5 +136,11 @@ impl<'a> Lookup<'a> {
             .iter()
             .any(|path| path.as_bytes().windows(needle.len()).any(|w| w == needle))
             || self.git.grep_finds(&self.commit, text).unwrap_or(true)
+    }
+
+    /// Whether a file at the commit holds `text` verbatim. Unlike `finds`, a failed search counts
+    /// as not found: here a find lets text through.
+    pub(super) fn contains_text(&self, text: &str) -> bool {
+        !text.is_empty() && self.git.grep_finds(&self.commit, text).unwrap_or(false)
     }
 }

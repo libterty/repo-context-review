@@ -461,3 +461,198 @@ fn a_gap_code_in_prose_fails_and_in_inline_code_passes() {
         (Some(0), String::new())
     );
 }
+
+// ---- copied text ----
+
+fn copied(no: usize, digit: char) -> String {
+    format!(
+        "line {no}: repeats text of an internal knowledge base item (ev-{}…); restate it with code public in this PR or leave it out.\n",
+        digit.to_string().repeat(7)
+    )
+}
+
+fn ticket_kb() -> Value {
+    enabled(&[("internal", vec![ticket_item()])])
+}
+
+#[test]
+fn an_internal_ticket_quoted_in_the_description_fails_without_echoing_it() {
+    let fx = plain();
+    let draft = summary_with(&format!("> {TICKET_EXCERPT}"));
+    let no = line_of(&draft, "Finance agreed");
+    let (code, stderr) = run_json(&fx, &ticket_kb(), &draft);
+    assert_eq!((code, stderr.clone()), (Some(1), copied(no, '1')));
+    for word in ["Finance", "refunds", "approver", "PAY-1234", "tracker"] {
+        assert!(
+            !stderr.to_lowercase().contains(&word.to_lowercase()),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn eight_words_fail_and_seven_pass_however_they_are_wrapped_or_marked() {
+    let fx = plain();
+    for text in [
+        "Also refunds above the monthly ceiling require a second look.",
+        "Also refunds above the\n  monthly ceiling require a second look.",
+        "Also **Refunds above** the monthly CEILING require a _second_ look.",
+    ] {
+        let draft = summary_with(text);
+        let no = line_of(&draft, "Also");
+        assert_eq!(
+            run_json(&fx, &ticket_kb(), &draft),
+            (Some(1), copied(no, '1')),
+            "{text}"
+        );
+    }
+    let seven = summary_with("Also refunds above the monthly ceiling require a look.");
+    assert_eq!(
+        run_json(&fx, &ticket_kb(), &seven),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
+fn twelve_cjk_characters_fail_and_eleven_pass() {
+    let fx = plain();
+    let item = item(
+        '5',
+        json!({"type": "issue", "native_id": "FIN-88", "revision": "2"}),
+        "https://tracker.example.invalid/browse/FIN-88",
+        Some("財務同意每月上限以上的退款需要第二位核准人。"),
+    );
+    let kb = enabled(&[("internal", vec![item])]);
+    let draft = summary_with("說明：每月上限以上的退款需要第三人。");
+    let no = line_of(&draft, "說明");
+    assert_eq!(run_json(&fx, &kb, &draft), (Some(1), copied(no, '5')));
+    let eleven = summary_with("說明：每月上限以上的退款需要先確認。");
+    assert_eq!(run_json(&fx, &kb, &eleven), (Some(0), String::new()));
+}
+
+#[test]
+fn a_short_excerpt_fails_only_when_repeated_whole_and_long_enough() {
+    let fx = plain();
+    let short = |digit: char, excerpt: &str| {
+        enabled(&[(
+            "internal",
+            vec![item(
+                digit,
+                json!({"type": "thread", "native_id": "1712.33", "revision": "1"}),
+                "https://chat.example.invalid/archives/1712.33",
+                Some(excerpt),
+            )],
+        )])
+    };
+    let draft = summary_with("Remember: refunds need a SECOND approver here.");
+    let no = line_of(&draft, "Remember");
+    let kb = short('6', "Refunds need a second approver.");
+    assert_eq!(run_json(&fx, &kb, &draft), (Some(1), copied(no, '6')));
+    let kb = short('6', "Needs two approvers");
+    let draft = summary_with("It needs two approvers.");
+    assert_eq!(run_json(&fx, &kb, &draft), (Some(0), String::new()));
+}
+
+#[test]
+fn shape_problems_still_come_first() {
+    let fx = plain();
+    let draft = summary_with(TICKET_EXCERPT);
+    let (code, stderr) = run(&fx, OTHER, &[], ticket_kb().to_string().as_bytes(), &draft);
+    assert_eq!(code, Some(1));
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert!(lines.len() >= 2, "{stderr}");
+    assert!(!lines[0].contains("knowledge base"), "{stderr}");
+    assert_eq!(
+        format!("{}\n", lines[lines.len() - 1]),
+        copied(line_of(&draft, "Finance"), '1')
+    );
+}
+
+#[test]
+fn the_ticket_check_reads_the_kb_file_from_standard_input() {
+    use std::io::Write as _;
+    let fx = plain();
+    let draft = fx.tempdir().join("draft.md");
+    std::fs::write(&draft, summary_with(TICKET_EXCERPT)).expect("write");
+    let mut cmd = std::process::Command::new(common::BIN);
+    cmd.args([
+        "check-draft",
+        "--kind",
+        "summary",
+        "--head",
+        HEAD,
+        "--kb",
+        "-",
+    ])
+    .arg(&draft)
+    .current_dir(&fx.repo)
+    .stdin(std::process::Stdio::piped())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped());
+    fx.configure(&mut cmd);
+    let mut child = cmd.spawn().expect("spawn");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(ticket_kb().to_string().as_bytes())
+        .expect("write stdin");
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("repeats text"));
+}
+
+const CODE_LINE: &str =
+    "REFUND_CEILING_CENTS = monthly_ceiling(account) * second_approver_factor(region)";
+
+/// A repository whose head has `CODE_LINE`, and its head SHA.
+fn code_repo() -> (Fixture, String) {
+    let fx = Fixture::init("repo");
+    fx.write("billing/limits.py", &format!("{CODE_LINE}\n"));
+    fx.commit("Add the refund ceiling");
+    let head = fx.rev("HEAD");
+    (fx, head)
+}
+
+/// The summary example for `head`, with `text` as its last Description bullet.
+fn summary_at(head: &str, text: &str) -> String {
+    summary_with(text)
+        .replace(HEAD, head)
+        .replace(&HEAD[..7], &head[..7])
+}
+
+/// `run` in `fx` without the name warnings, which the example's names give in this repository.
+fn in_repo(fx: &Fixture, head: &str, kb: &Value, draft: &str) -> (Option<i32>, String) {
+    let (code, stderr) = run(fx, head, &[], kb.to_string().as_bytes(), draft);
+    let problems: String = stderr
+        .lines()
+        .filter(|line| !line.starts_with("Warning: "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    (code, problems)
+}
+
+#[test]
+fn quoted_code_passes_only_when_the_repository_has_it() {
+    let (fx, head) = code_repo();
+    // Code of another revision is not exempt as an item, but the same text at the head is.
+    let kb = enabled(&[("internal", vec![code_item('7', OTHER, Some(CODE_LINE))])]);
+    let quoted = summary_at(&head, &format!("Sets `{CODE_LINE}`."));
+    assert_eq!(in_repo(&fx, &head, &kb, &quoted), (Some(0), String::new()));
+    let fenced = summary_at(
+        &head,
+        &format!("Sets the ceiling.\n\n  ```python\n  {CODE_LINE}\n  ```"),
+    );
+    assert_eq!(in_repo(&fx, &head, &kb, &fenced), (Some(0), String::new()));
+    let prose = summary_at(&head, &format!("Sets {CODE_LINE}."));
+    let no = line_of(&prose, "Sets");
+    assert_eq!(in_repo(&fx, &head, &kb, &prose), (Some(1), copied(no, '7')));
+    let elsewhere = "refund_limit = monthly_limit(account) * approver_count(region) + grace_days";
+    let kb = enabled(&[("internal", vec![code_item('8', OTHER, Some(elsewhere))])]);
+    let quoted = summary_at(&head, &format!("Sets `{elsewhere}`."));
+    let no = line_of(&quoted, "Sets");
+    assert_eq!(
+        in_repo(&fx, &head, &kb, &quoted),
+        (Some(1), copied(no, '8'))
+    );
+}

@@ -2,6 +2,7 @@
 //! returned. FILE is the saved output of `repo-context-review-kb`. Anything else fails closed:
 //! a draft checked against a file that is not that output would pass for the wrong reason.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -9,8 +10,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use super::parse::{split_lines, without_code};
+use super::names::{Lookup, MAX_LOOKUPS};
+use super::parse::{INLINE_CODE, Line, split_lines, without_code};
 use super::{LINK_TARGET, rx};
+use crate::git::Git;
 use crate::kb::check::{MAX_BODY, is_gap_code};
 
 /// What the drafts are checked against: every item of every result, in order. Empty when the
@@ -32,7 +35,6 @@ struct KbItem {
     kind: String,
     native_id: String,
     revision: String,
-    #[expect(dead_code, reason = "read by the copied-text check of the next phase")]
     excerpt: Option<String>,
 }
 
@@ -203,6 +205,7 @@ pub(super) fn problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> V
             gap_codes(no, &line.text, &mut problems);
         }
     }
+    problems.extend(copied_text(&lines, &blocked, head, base));
     problems
 }
 
@@ -302,6 +305,276 @@ fn gap_codes(no: usize, line: &str, problems: &mut Vec<String>) {
     }
 }
 
+// ---- copied text ----
+
+/// A run is copied when it reaches this weight: 8 Latin words (3 each) or 12 CJK characters
+/// (2 each), or a mix in proportion.
+const COPIED_WEIGHT: u32 = 24;
+const LATIN_WEIGHT: u32 = 3;
+const CJK_WEIGHT: u32 = 2;
+/// An excerpt too short to hold a copied run is matched whole when it has this many
+/// characters after normalization.
+const MIN_WHOLE_EXCERPT: usize = 20;
+/// Markdown emphasis marks, dropped so `**rounds** down` reads as `rounds down`.
+const EMPHASIS: [char; 3] = ['*', '_', '~'];
+
+/// One normalized token: a lower-case word, or one Han, Kana or Hangul character.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Token {
+    text: String,
+    cjk: bool,
+}
+
+impl Token {
+    fn weight(&self) -> u32 {
+        if self.cjk { CJK_WEIGHT } else { LATIN_WEIGHT }
+    }
+}
+
+/// A token of the draft, with its 0-based line and the code segment it is in, if any.
+struct Placed {
+    token: Token,
+    line: usize,
+    code: Option<usize>,
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c,
+        '\u{1100}'..='\u{11FF}'
+        | '\u{3040}'..='\u{30FF}'
+        | '\u{3130}'..='\u{318F}'
+        | '\u{3400}'..='\u{4DBF}'
+        | '\u{4E00}'..='\u{9FFF}'
+        | '\u{AC00}'..='\u{D7AF}'
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{20000}'..='\u{2FFFF}')
+}
+
+/// The tokens of `text`: case, whitespace (line breaks included), punctuation, quote marks and
+/// emphasis do not count.
+fn tokens(text: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut Vec<Token>| {
+        if !word.is_empty() {
+            out.push(Token {
+                text: std::mem::take(word),
+                cjk: false,
+            });
+        }
+    };
+    for c in text.chars() {
+        if EMPHASIS.contains(&c) {
+            continue;
+        }
+        if is_cjk(c) {
+            flush(&mut word, &mut out);
+            out.push(Token {
+                text: c.to_string(),
+                cjk: true,
+            });
+        } else if c.is_alphanumeric() {
+            word.extend(c.to_lowercase());
+        } else {
+            flush(&mut word, &mut out);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+/// The end of the shortest run from `start` that reaches `COPIED_WEIGHT`.
+fn run_end(tokens: &[Token], start: usize) -> Option<usize> {
+    let mut weight = 0;
+    for (index, token) in tokens.iter().enumerate().skip(start) {
+        weight += token.weight();
+        if weight >= COPIED_WEIGHT {
+            return Some(index + 1);
+        }
+    }
+    None
+}
+
+fn key<'a>(tokens: impl Iterator<Item = &'a Token>) -> String {
+    tokens
+        .map(|t| t.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\u{1}")
+}
+
+/// What a draft is matched against: every shortest copied run of each blocked excerpt, and the
+/// whole of each excerpt too short to hold one, by length in tokens. Values index `items`.
+#[derive(Default)]
+struct Excerpts {
+    runs: HashMap<String, usize>,
+    whole: HashMap<usize, HashMap<String, usize>>,
+}
+
+impl Excerpts {
+    fn new(items: &[&KbItem]) -> Excerpts {
+        let mut found = Excerpts::default();
+        for (index, item) in items.iter().enumerate() {
+            let Some(excerpt) = &item.excerpt else {
+                continue;
+            };
+            let toks = tokens(excerpt);
+            let mut any = false;
+            for start in 0..toks.len() {
+                let Some(run) = run_end(&toks, start).and_then(|end| toks.get(start..end)) else {
+                    break;
+                };
+                any = true;
+                found.runs.entry(key(run.iter())).or_insert(index);
+            }
+            let chars = toks
+                .iter()
+                .map(|t| t.text.chars().count() + 1)
+                .sum::<usize>();
+            if !any && chars > MIN_WHOLE_EXCERPT {
+                let by_len = found.whole.entry(toks.len()).or_default();
+                by_len.entry(key(toks.iter())).or_insert(index);
+            }
+        }
+        found
+    }
+
+    /// Every `(start, end, item)` where the draft repeats an excerpt.
+    fn matches(&self, draft: &[Placed]) -> Vec<(usize, usize, usize)> {
+        let toks: Vec<Token> = draft.iter().map(|p| p.token.clone()).collect();
+        let mut out = Vec::new();
+        for start in 0..toks.len() {
+            let end = run_end(&toks, start);
+            let run = end.and_then(|end| toks.get(start..end));
+            if let (Some(end), Some(&item)) = (end, run.and_then(|r| self.runs.get(&key(r.iter()))))
+            {
+                out.push((start, end, item));
+            }
+            for (&len, keys) in &self.whole {
+                let end = start + len;
+                if let Some(&item) = toks.get(start..end).and_then(|w| keys.get(&key(w.iter()))) {
+                    out.push((start, end, item));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The draft's tokens, and the text of each code segment: an inline code span, or one line of
+/// a fenced block. Fence lines themselves hold no tokens.
+fn draft_tokens(lines: &[Line]) -> (Vec<Placed>, Vec<String>) {
+    let mut placed = Vec::new();
+    let mut segments = Vec::new();
+    let mut push = |text: &str, line: usize, code: Option<usize>| {
+        placed.extend(
+            tokens(text)
+                .into_iter()
+                .map(|token| Placed { token, line, code }),
+        );
+    };
+    for (index, line) in lines.iter().enumerate() {
+        if !line.prose {
+            let trimmed = line.text.trim();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                continue;
+            }
+            segments.push(trimmed.to_owned());
+            push(&line.text, index, Some(segments.len() - 1));
+            continue;
+        }
+        let mut last = 0;
+        for span in INLINE_CODE.find_iter(&line.text) {
+            push(&line.text[last..span.start()], index, None);
+            segments.push(span.as_str().trim_matches('`').trim().to_owned());
+            push(span.as_str(), index, Some(segments.len() - 1));
+            last = span.end();
+        }
+        push(&line.text[last..], index, None);
+    }
+    (placed, segments)
+}
+
+/// Whether code segments are in the repository at `head` or `base`: a quote of code every
+/// reader can open. A segment that cannot be looked up, or past `MAX_LOOKUPS`, is not.
+struct CodeCheck<'a> {
+    at: Vec<Lookup<'a>>,
+    found: HashMap<usize, bool>,
+}
+
+impl CodeCheck<'_> {
+    fn in_repo(&mut self, segment: usize, text: &str) -> bool {
+        if let Some(&known) = self.found.get(&segment) {
+            return known;
+        }
+        let found = !text.is_empty()
+            && self.found.len() < MAX_LOOKUPS
+            && self.at.iter().any(|at| at.contains_text(text));
+        self.found.insert(segment, found);
+        found
+    }
+}
+
+/// `head` and `base` in the repository, when there is one and they are commits there.
+fn lookups<'a>(git: Option<&'a Git>, head: &str, base: Option<&str>) -> Vec<Lookup<'a>> {
+    git.into_iter()
+        .flat_map(|git| {
+            [Some(head), base]
+                .into_iter()
+                .flatten()
+                .filter_map(move |commit| Lookup::open(git, commit))
+        })
+        .collect()
+}
+
+/// One line per place the draft repeats a blocked item's excerpt, unless the whole run is code
+/// that is in the repository at `head` or `base`.
+fn copied_text(lines: &[Line], blocked: &[&KbItem], head: &str, base: Option<&str>) -> Vec<String> {
+    let excerpts = Excerpts::new(blocked);
+    if excerpts.runs.is_empty() && excerpts.whole.is_empty() {
+        return Vec::new();
+    }
+    let (placed, segments) = draft_tokens(lines);
+    let matches = excerpts.matches(&placed);
+    let run = |start: usize, end: usize| placed.get(start..end).unwrap_or_default();
+    let all_code = |start: usize, end: usize| run(start, end).iter().all(|p| p.code.is_some());
+    // Git runs only when a copied run is all code, which is the only case it can exempt.
+    let git = matches
+        .iter()
+        .any(|&(start, end, _)| all_code(start, end))
+        .then(|| Git::toplevel().ok().map(Git::at))
+        .flatten();
+    let mut code = CodeCheck {
+        at: lookups(git.as_ref(), head, base),
+        found: HashMap::new(),
+    };
+    let mut seen = Vec::new();
+    let mut problems = Vec::new();
+    for (start, end, item) in matches {
+        let (Some(first), Some(blocked_item)) = (placed.get(start), blocked.get(item)) else {
+            continue;
+        };
+        let line = first.line;
+        if seen.contains(&(line, item)) {
+            continue;
+        }
+        let quoted_code = all_code(start, end)
+            && run(start, end).iter().all(|p| {
+                p.code
+                    .is_some_and(|s| code.in_repo(s, segments.get(s).map_or("", String::as_str)))
+            });
+        if quoted_code {
+            continue;
+        }
+        seen.push((line, item));
+        problems.push(format!(
+            "line {}: repeats text of an internal knowledge base item ({}); restate it with code public in this PR or leave it out.",
+            line + 1,
+            blocked_item.short_id()
+        ));
+    }
+    problems
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +606,34 @@ mod tests {
         assert!(!contains_word("xpay-1234", "pay-1234"));
         assert!(!contains_word("pay-1234_b", "pay-1234"));
         assert!(contains_word("見pay-1234。", "pay-1234"));
+    }
+
+    fn words(text: &str) -> Vec<String> {
+        tokens(text).into_iter().map(|t| t.text).collect()
+    }
+
+    #[test]
+    fn tokens_ignore_case_spacing_punctuation_and_emphasis() {
+        assert_eq!(
+            words("> **Refunds**\n  above, the _monthly_ CEILING."),
+            ["refunds", "above", "the", "monthly", "ceiling"]
+        );
+        assert_eq!(words("old_func(x)"), ["oldfunc", "x"]);
+        let cjk = tokens("退款 API 需要");
+        assert_eq!(cjk.len(), 5);
+        assert!(cjk[0].cjk && !cjk[2].cjk && cjk[4].cjk);
+        assert_eq!(cjk[2].text, "api");
+    }
+
+    #[test]
+    fn a_copied_run_needs_eight_words_or_twelve_cjk_characters() {
+        let latin = tokens("a b c d e f g h");
+        assert_eq!(run_end(&latin, 0), Some(8));
+        assert_eq!(run_end(&latin, 1), None);
+        let cjk = tokens("一二三四五六七八九十百千");
+        assert_eq!(run_end(&cjk, 0), Some(12));
+        assert_eq!(run_end(&cjk, 1), None);
+        // Mixed: 6 words (18) and 3 characters (6) reach 24.
+        assert_eq!(run_end(&tokens("a b c d e f 一二三"), 0), Some(9));
     }
 }
