@@ -26,14 +26,11 @@ It never sends the diff, the head commit's SHA, your working tree, a name that o
 1. Find your home folder as the password database lists it. The script reads `~/.config/repo-context-review/kb.json` only under that folder: it ignores `HOME` and `XDG_CONFIG_HOME`, and reads no user config when that folder is missing or not yours. Usually it is the same as `$HOME`.
 
    ```bash
-   # macOS
-   home=$(dscl /Search -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
-   # Linux
-   home=$(getent passwd "$(id -un)" | cut -d: -f6)
+   eval "home=~$(id -un)"
    echo "$home"
    ```
 
-   The commands below use `$home`; set it again in a new shell.
+   This is the lookup the script uses: `~name` reads the home from the password database, while a plain `~` would read `$HOME`. The commands below use `$home`; set it again in a new shell.
 
 2. Create the config folder. Group and others must not be able to write it.
 
@@ -49,9 +46,9 @@ It never sends the diff, the head commit's SHA, your working tree, a name that o
    chmod 600 "$home/.config/repo-context-review/token"
    ```
 
-   Keep the token file and the config outside every Git repository. If your home folder is a dotfiles repository, both are refused there; put them in a folder that no Git work tree contains.
+   Keep the token file and the config outside every Git work tree, ignored or not. The token file can live anywhere outside Git: if your home folder is a dotfiles repository, put it in a folder that no Git work tree contains and write that absolute path as `token_file`. `kb.json` cannot move: the script reads it only at `$home/.config/repo-context-review/kb.json`. If your home folder or `~/.config` is a Git work tree, the config is refused there, and the pilot cannot be used with this account.
 
-4. Write `$home/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 "$home/.config/repo-context-review/kb.json"`. The keys of `repos` are remote URLs exactly as `git remote get-url <remote>` prints them, where `<remote>` is the remote of the repository, such as `origin` or `upstream`.
+4. Write `$home/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 "$home/.config/repo-context-review/kb.json"`. The keys of `repos` are remote URLs exactly as `git remote get-url <remote>` prints them, where `<remote>` is the remote of the repository, such as `origin` or `upstream`. The fetch URL and every push URL of that remote must map to the same repository, so also add each URL that `git remote get-url --all --push <remote>` prints, such as one from `pushurl` or `pushInsteadOf`, as a key with the same value.
 
    ```json
    {
@@ -93,7 +90,8 @@ The first prints `"enabled": true` and the request. The second prints `"enabled"
 - The agent runs the script for every map, trace and review, and adds a `Knowledge base:` line to the report with the gaps it met. Items from the service are leads: the agent checks code items in the repository, and a finding never rests on an item alone.
 - PR reviews are not posted until you ask. The agent prints both drafts and ends with `Not posted: knowledge base enabled; ask to post to publish.`
 - The drafts cite only code that is public in the PR. Evidence IDs, ticket links and text from the service stay in the report, and `repo-context-review check-draft --kb` refuses a draft that repeats them.
-- For a PR review, the agent keeps the script's output in a `mktemp` file under `/tmp`, readable only by you, and deletes it at the end of the run. It is the only review file kept on disk.
+- In a repository that is not in `repos` or not synced (`kb_repo_not_mapped`, `kb_not_synced`), the knowledge base is still enabled but sends nothing, so the review is not posted, even when you ask. Fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them: review again.
+- For a PR review, the agent keeps each output of the script in its own `mktemp` file under `/tmp`, readable only by you, and deletes them at the end of the run. They are the only review files kept on disk.
 
 With the knowledge base off, reviews and posting work exactly as before.
 
@@ -125,7 +123,7 @@ When it is on but nothing came back, the output has gaps instead:
 
 | Gap | What to do |
 |---|---|
-| `kb_not_synced` | Fetch, run `git remote set-head <remote> --auto` for the remote in `repos`, or push the commit to the default branch, then review again. |
+| `kb_not_synced` | Fetch, run `git remote set-head <remote> --auto` for the remote in `repos`, or push the commit to the default branch, then review again. Also check that each URL from `git remote get-url --all --push <remote>` is a key of `repos` with the same value: a push URL that is missing or maps elsewhere has the same result. |
 | `kb_repo_not_mapped`, `kb_repo_ambiguous` | Compare the keys of `repos` with `git remote -v`. |
 | `kb_token_rejected` | Check that the token file is yours, mode 600, with one token on one line. |
 | `kb_endpoint_rejected` | Use an `https` endpoint. |
@@ -147,7 +145,7 @@ When it is on but nothing came back, the output has gaps instead:
    ```
 
 3. An administrator switches it off for every user with `{"disabled": true}` in `/etc/repo-context-review/kb.json`, or by deleting that file along with the users' files.
-4. Confirm from a repository root that the script prints `"enabled": false`: `{"enabled": false}` when no config is left, or with `reason` `admin_disabled` when the administrator's file switched it off.
+4. Confirm from a repository root that the script prints `"enabled": false`: `{"enabled": false}` when no config is left, or with `reason` `admin_disabled` when the administrator's file switched it off. If `/etc` is itself a Git work tree, as with etckeeper, the reason is `config_rejected` instead; the client is off either way.
 
    ```bash
    ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
@@ -155,8 +153,10 @@ When it is on but nothing came back, the output has gaps instead:
 
 5. The script stays in each skill's `bin/`, and `install user` and the upgrade put it back. Without a config it connects to nothing. Removing the skill folders removes it with everything else.
 
-Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved output at the end of each run. An interrupted run can leave both behind, and the script's folder can hold raw answers from the service. Remove them:
+Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved outputs at the end of each run. An interrupted run can leave both behind, and the script's folder can hold raw answers from the service. Remove them:
 
 ```bash
-rm -rf /tmp/repo-context-review-kb-out.* /tmp/repo-context-review-kb.*
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
 ```
+
+Keep the slash in `/tmp/`: on macOS `/tmp` is a symlink, and `find` does not follow it without one.

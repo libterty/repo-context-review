@@ -13,16 +13,28 @@ fn read(relative: &str) -> String {
 
 #[test]
 fn knowledge_base_guide_covers_setup_and_removal_in_both_languages() {
-    for (file, heading) in [
+    for (file, own) in [
         (
             "docs/guides/knowledge-base.md",
-            "## Turn it off and remove it",
+            [
+                "## Turn it off and remove it",
+                "is not posted",
+                "does not release them",
+                "`kb.json` cannot move",
+            ],
         ),
-        ("docs/guides/knowledge-base.zh-TW.md", "## 關閉與移除"),
+        (
+            "docs/guides/knowledge-base.zh-TW.md",
+            [
+                "## 關閉與移除",
+                "不會發出",
+                "不會讓已經暫停的草稿發出",
+                "`kb.json` 不能搬",
+            ],
+        ),
     ] {
         let text = read(file);
-        for needle in [
-            heading,
+        for needle in own.into_iter().chain([
             "~/.config/repo-context-review/kb.json",
             "/etc/repo-context-review/kb.json",
             "chmod 600",
@@ -30,19 +42,38 @@ fn knowledge_base_guide_covers_setup_and_removal_in_both_languages() {
             "\"allowed_endpoints\"",
             "{\"enabled\": false}",
             "git remote set-head <remote> --auto",
-            "NFSHomeDirectory",
-            "getent passwd",
+            "eval \"home=~$(id -un)\"",
+            "git remote get-url --all --push <remote>",
+            "etckeeper",
             "env -u XDG_CONFIG_HOME",
             "admin_disabled",
-            "/tmp/repo-context-review-kb.*",
+            "find /tmp/ -maxdepth 1 -user \"$(id -un)\" \\( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb.*' \\) -exec rm -rf {} +",
             "--kb-request",
             "bin/repo-context-review-kb",
             "`bash <script>`",
             "references/kb.md",
-        ] {
+        ]) {
             assert!(text.contains(needle), "{file} lacks {needle}");
         }
-        for wrong in ["set-head origin", "get-url origin"] {
+    }
+}
+
+/// The guide uses the script's own home lookup and a cleanup that works in zsh and on macOS,
+/// and never hardcodes `origin`.
+#[test]
+fn knowledge_base_guide_avoids_fragile_commands() {
+    for file in [
+        "docs/guides/knowledge-base.md",
+        "docs/guides/knowledge-base.zh-TW.md",
+    ] {
+        let text = read(file);
+        for wrong in [
+            "set-head origin",
+            "get-url origin",
+            "dscl",
+            "getent",
+            "rm -rf /tmp/",
+        ] {
             assert!(!text.contains(wrong), "{file} hardcodes {wrong}");
         }
     }
