@@ -48,7 +48,7 @@ It never sends the diff, the head commit's SHA, your working tree, a name that o
 
    Keep the token file and the config outside every Git work tree, ignored or not. The token file can live anywhere outside Git: if your home folder is a dotfiles repository, put it in a folder that no Git work tree contains and write that absolute path as `token_file`. `kb.json` cannot move: the script reads it only at `$home/.config/repo-context-review/kb.json`. If your home folder or `~/.config` is a Git work tree, the config is refused there, and the pilot cannot be used with this account.
 
-4. Write `$home/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 "$home/.config/repo-context-review/kb.json"`. The keys of `repos` are remote URLs exactly as `git remote get-url <remote>` prints them, where `<remote>` is the remote of the repository, such as `origin` or `upstream`. The fetch URL and every push URL of that remote must map to the same repository, so also add each URL that `git remote get-url --all --push <remote>` prints, such as one from `pushurl` or `pushInsteadOf`, as a key with the same value.
+4. Write `$home/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 "$home/.config/repo-context-review/kb.json"`. The keys of `repos` are remote URLs exactly as Git prints them for the remote of the repository, such as `origin` or `upstream`. Every fetch URL and every push URL of that remote must map to the same repository, so add each URL that `git remote get-url --all <remote>` and `git remote get-url --all --push <remote>` print, such as one from `pushurl` or `pushInsteadOf`, as a key with the same value.
 
    ```json
    {
@@ -89,9 +89,10 @@ The first prints `"enabled": true` and the request. The second prints `"enabled"
 
 - The agent runs the script for every map, trace and review, and adds a `Knowledge base:` line to the report with the gaps it met. Items from the service are leads: the agent checks code items in the repository, and a finding never rests on an item alone.
 - PR reviews are not posted until you ask. The agent prints both drafts and ends with `Not posted: knowledge base enabled; ask to post to publish.`
-- The drafts cite only code that is public in the PR. Evidence IDs, ticket links and text from the service stay in the report, and `repo-context-review check-draft --kb` refuses a draft that repeats them.
+- The drafts cite only code that is public in the PR. Evidence IDs, ticket links and text from the service stay in the report. `repo-context-review check-draft --kb` refuses a draft that copies them, but not one that paraphrases them, so the agent's rules are what keep them out.
+- The code review has no inline comments, because `check-draft` checks only the two bodies: each finding stays in the review body with its file:line link.
 - In a repository that is not in `repos` or not synced (`kb_repo_not_mapped`, `kb_not_synced`), the knowledge base is still enabled but sends nothing, so the review is not posted, even when you ask. Fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them: review again.
-- For a PR review, the agent keeps each output of the script in its own `mktemp` file under `/tmp`, readable only by you, and deletes them at the end of the run. They are the only review files kept on disk.
+- For a PR review, the agent keeps each output of the script in its own `mktemp` file under `/tmp`, readable only by you, and deletes them at the end of the run. It writes the two drafts to `/tmp/repo-context-review-kb-draft.*` files and deletes them after posting or when you drop them, so held drafts stay until then. These are the only review files kept on disk.
 
 With the knowledge base off, reviews and posting work exactly as before.
 
@@ -123,7 +124,7 @@ When it is on but nothing came back, the output has gaps instead:
 
 | Gap | What to do |
 |---|---|
-| `kb_not_synced` | Fetch, run `git remote set-head <remote> --auto` for the remote in `repos`, or push the commit to the default branch, then review again. Also check that each URL from `git remote get-url --all --push <remote>` is a key of `repos` with the same value: a push URL that is missing or maps elsewhere has the same result. |
+| `kb_not_synced` | No trusted default-branch commit for this revision: the revision is not on the default branch yet, the mapped remote's default-branch ref is missing, a fetch URL (`git remote get-url --all <remote>`) or a push URL (`git remote get-url --all --push <remote>`) is not mapped to the same repository, or the client refuses other remote settings (see the [contract](../reference/json-and-cli.md#--kb-request)). Fetch, run `git remote set-head <remote> --auto` for the remote in `repos`, push the commit to the default branch, or add every fetch and push URL to `repos` with the same value, then review again. |
 | `kb_repo_not_mapped`, `kb_repo_ambiguous` | Compare the keys of `repos` with `git remote -v`. |
 | `kb_token_rejected` | Check that the token file is yours, mode 600, with one token on one line. |
 | `kb_endpoint_rejected` | Use an `https` endpoint. |
@@ -153,10 +154,10 @@ When it is on but nothing came back, the output has gaps instead:
 
 5. The script stays in each skill's `bin/`, and `install user` and the upgrade put it back. Without a config it connects to nothing. Removing the skill folders removes it with everything else.
 
-Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved outputs at the end of each run. An interrupted run can leave both behind, and the script's folder can hold raw answers from the service. Remove them:
+Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved outputs at the end of each run and its draft files after posting. An interrupted run can leave them behind, and so can a session that ends with drafts held; the script's folder can hold raw answers from the service. Remove them:
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
 ```
 
 Keep the slash in `/tmp/`: on macOS `/tmp` is a symlink, and `find` does not follow it without one.

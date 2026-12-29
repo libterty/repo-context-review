@@ -10,7 +10,7 @@
 
 - 設定檔裡對應這個 checkout remote 的 repo、受眾、接收結果的模型，以及各項上限；
 - revision：審查的 head 和預設分支的 merge base，一定不是 head 本身；
-- 最多 50 個變更檔案的路徑，以及在那個 merge base 上已經存在的名稱。
+- 在那個 merge base 上已經存在的變更檔案路徑和名稱，最多 50 個。
 
 diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以及審查會略過的檔案（例如 `.env*` 和金鑰），一律不送。
 
@@ -48,7 +48,7 @@ diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以
 
    token 檔和設定檔都不能放在 Git 工作目錄裡，有沒有被 ignore 都一樣。token 檔可以放在 Git 以外的任何地方：家目錄本身是 dotfiles repo 的話，就放到不在任何 Git 工作目錄裡的資料夾，再把那個絕對路徑寫進 `token_file`。`kb.json` 不能搬，腳本只讀 `$home/.config/repo-context-review/kb.json`。家目錄或 `~/.config` 是 Git 工作目錄的話，設定檔放在那裡會被拒絕，這個帳號就沒辦法使用試行版。
 
-4. 寫好 `$home/.config/repo-context-review/kb.json`，填入管理者給的每個值，再執行 `chmod 600 "$home/.config/repo-context-review/kb.json"`。`repos` 的 key 是 remote 網址，要和 `git remote get-url <remote>` 印出來的一字不差；`<remote>` 是指向這個 repo 的 remote，例如 `origin` 或 `upstream`。這個 remote 的 fetch 網址和每個 push 網址都要對應到同一個 repo，所以 `git remote get-url --all --push <remote>` 印出來的每個網址（例如 `pushurl` 或 `pushInsteadOf` 設的）也要各加成一個 key，值和上面一樣。
+4. 寫好 `$home/.config/repo-context-review/kb.json`，填入管理者給的每個值，再執行 `chmod 600 "$home/.config/repo-context-review/kb.json"`。`repos` 的 key 是 remote 網址，要和 Git 對這個 repo 的 remote（例如 `origin` 或 `upstream`）印出來的一字不差。這個 remote 的每個 fetch 網址和每個 push 網址都要對應到同一個 repo，所以 `git remote get-url --all <remote>` 和 `git remote get-url --all --push <remote>` 印出來的每個網址（例如 `pushurl` 或 `pushInsteadOf` 設的）都要各加成一個 key，值都一樣。
 
    ```json
    {
@@ -89,9 +89,10 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 
 - 每次 map、trace、review，Agent 都會執行這支腳本，並在報告加一行 `知識庫：`，列出遇到的缺口。服務回傳的項目只是線索：程式碼項目 Agent 會回到 repo 查證，finding 也不會只靠一個項目成立。
 - PR 審查在你要求之前不會發出。Agent 會把兩份草稿印出來，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`
-- 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡，草稿重複這些內容時，`repo-context-review check-draft --kb` 會擋下來。
+- 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡。`repo-context-review check-draft --kb` 擋得下照抄這些內容的草稿，改寫過的抓不到，所以真正把它們擋在外面的是 Agent 的規則。
+- code review 沒有 inline comment，因為 `check-draft` 只檢查兩份本文：每個問題都留在 review 本文裡，附上 file:line 連結。
 - repo 不在 `repos` 裡，或還沒同步（`kb_repo_not_mapped`、`kb_not_synced`）時，知識庫仍然是啟用的，只是什麼都沒送，所以就算你要求，審查也不會發出。修好對應或同步之後再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出，要重新審一次。
-- 審查 PR 時，Agent 會把腳本每次的輸出各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，這次執行結束時全部刪掉。這些是審查唯一留在磁碟上的檔案。
+- 審查 PR 時，Agent 會把腳本每次的輸出各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，這次執行結束時全部刪掉。兩份草稿寫在 `/tmp/repo-context-review-kb-draft.*` 檔案裡，發出後或你說不要了就刪掉，暫停的草稿會留到那時候。這些是審查唯一留在磁碟上的檔案。
 
 知識庫關閉時，審查和發出都和以前完全一樣。
 
@@ -123,7 +124,7 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 
 | 缺口 | 怎麼處理 |
 |---|---|
-| `kb_not_synced` | fetch、對 `repos` 裡的 remote 執行 `git remote set-head <remote> --auto`，或把 commit 推到預設分支，再審一次。也要確認 `git remote get-url --all --push <remote>` 印出的每個網址都是 `repos` 的 key，而且值相同：push 網址沒列進去或對應到別的 repo，結果也一樣。 |
+| `kb_not_synced` | 這個 revision 沒有可信任的預設分支 commit：revision 還不在預設分支上、對應的 remote 沒有預設分支的 ref、有 fetch 網址（`git remote get-url --all <remote>`）或 push 網址（`git remote get-url --all --push <remote>`）沒有對應到同一個 repo，或是用戶端拒絕的其他 remote 設定（見[契約](../reference/json-and-cli.zh-TW.md#--kb-request)）。fetch、對 `repos` 裡的 remote 執行 `git remote set-head <remote> --auto`、把 commit 推到預設分支，或把每個 fetch 和 push 網址都加進 `repos`、值都一樣，再審一次。 |
 | `kb_repo_not_mapped`、`kb_repo_ambiguous` | 比對 `repos` 的 key 和 `git remote -v`。 |
 | `kb_token_rejected` | 確認 token 檔是你的、權限 600、只有一行 token。 |
 | `kb_endpoint_rejected` | 改用 `https` 的 endpoint。 |
@@ -153,10 +154,10 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 
 5. 腳本會留在每個 skill 的 `bin/` 裡，`install user` 和升級也會把它放回去。沒有設定檔，它什麼都不會連。移除 skill 資料夾，它就跟著其他檔案一起移除。
 
-除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，Agent 也會在每次執行結束時刪掉存下的所有輸出。執行中途被打斷的話，這兩樣都可能留下來，腳本的資料夾裡還可能有服務回傳的原始內容。用這個指令刪掉：
+除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，Agent 也會在每次執行結束時刪掉存下的所有輸出，發出後刪掉草稿檔。執行中途被打斷，或 session 結束時還有暫停的草稿，這些檔案都可能留下來，腳本的資料夾裡還可能有服務回傳的原始內容。用這個指令刪掉：
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
 ```
 
 `/tmp/` 結尾的斜線不能省：macOS 上的 `/tmp` 是 symlink，少了斜線 `find` 不會進去找。

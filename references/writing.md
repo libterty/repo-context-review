@@ -159,7 +159,7 @@ Each finding is a collapsed section:
 - Then the description: what a user or operator would observe, the cause, and the evidence, in a short paragraph.
 - Then a collapsed `Fix prompt` section with a fenced `text` block the author can paste into their own coding agent. It has three parts: `Issue` (one or two sentences), `Focus lines` (one bullet per range, as `path[start-end]` or `path[line]` with repository-relative paths and head line numbers; for a deleted line write `path[line] (deleted, base)`), and `Recommended fix` (what to change and which test to add). Write it so it stands alone: no links, no reviewer context, nothing from a private profile, and no step that pushes, posts, deletes data or reaches the network.
 
-Each finding that has a line to change also gets an inline comment, as before ([One finding, one comment](#one-finding-one-comment)). The inline comment stays short; the finding in the body carries the description and the fix prompt.
+Each finding that has a line to change also gets an inline comment, as before ([One finding, one comment](#one-finding-one-comment)). The inline comment stays short; the finding in the body carries the description and the fix prompt. While the knowledge base is enabled there are no inline comments: each finding stays in the body with its file:line link ([Drafts and posting](kb.md#drafts-and-posting)).
 
 For the diagram:
 
@@ -195,7 +195,7 @@ Say in your reply whether you checked the rendered diagram, and how, such as "ch
 After a review of a GitHub PR, publish both bodies in the same run, without waiting to be asked: the PR summary as a PR comment, then the code review as a submitted review with its inline comments. Do this when there are no findings too. Print both bodies in your reply as well.
 
 - Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
-- While the knowledge base is enabled, post nothing until the user asks, and end with `Not posted: knowledge base enabled; ask to post to publish.` When the user asks, follow [Drafts and posting](kb.md#drafts-and-posting): write the bodies in plain Markdown, and each `check-draft` below adds `--kb <saved output>` before the body file.
+- While the knowledge base is enabled, post nothing until the user asks, and end with `Not posted: knowledge base enabled; ask to post to publish.` While it is enabled, the drafts are always plain Markdown, and the code review has no inline comments: each finding stays in the body with its file:line link. Before you print them, check both bodies with `--kb` against every saved output, as in [Drafts and posting](kb.md#drafts-and-posting). When the user asks, follow that section: run the script again, apply the gate, check both bodies against every new output, then post.
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
 - Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the full reviewed head SHA and `--base` set to the full SHA of the merge base the review links old content to (`old` in the review JSON). It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again. It also prints `Warning: not found at …` for each backticked name that neither commit contains. Warnings do not block posting, but check each warned name: fix a misspelled or invented name, and keep it only when you have confirmed where it comes from.
 - When the score line has `(5/5 once CI passes)`, read the check runs on the reviewed commit once more after both bodies pass `check-draft`, as in the [CI passed](report.md#confidence-score) merge check:
@@ -299,7 +299,7 @@ What the drafts do with them:
 8. On the rendered page, does every `<details>` section open with its lists, tables and diagram rendered, not shown as raw Markdown?
 9. Does any inline comment or finding repeat an open thread, or raise a settled one again without saying what got worse?
 10. Does every file, type, function and domain concept go by the name the repository uses at the reviewed commit, or at the base for a name the change removes or renames, not a word you made up?
-11. With the knowledge base enabled, does any draft repeat, link or name a knowledge base item, or use HTML beyond the bare layout tags, such as `<a href>` in `<summary>` ([Drafts and posting](kb.md#drafts-and-posting))?
+11. With the knowledge base enabled, does any draft repeat, link or name a knowledge base item, or use HTML beyond the bare layout tags, such as `<a href>` in `<summary>`, and does the code review have inline comments ([Drafts and posting](kb.md#drafts-and-posting))?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
@@ -464,7 +464,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 - 接著一小段說明：使用者或維運會看到什麼、原因和證據。
 - 最後是收合的 `Fix prompt` 區塊，放一個 `text` 程式碼區塊，讓作者貼給自己的 coding agent。分成三段：`Issue`（一到兩句）、`Focus lines`（一個範圍一點，寫成 `path[start-end]` 或 `path[line]`，路徑從 repo 根目錄算，行號用 head 的；被刪掉的行寫 `path[line] (deleted, base)`），和 `Recommended fix`（要改什麼、要加哪個測試）。內容要能單獨看懂：不放連結、不放審查過程、不放私有設定檔的內容，也不要有 push、發文、刪資料或連網的步驟。
 
-有要改的行的 finding，照舊另外發一則 inline comment（見[一個問題一則 comment](#一個問題一則-comment)）。inline comment 維持簡短，說明和 fix prompt 放在本文的 finding 裡。
+有要改的行的 finding，照舊另外發一則 inline comment（見[一個問題一則 comment](#一個問題一則-comment)）。inline comment 維持簡短，說明和 fix prompt 放在本文的 finding 裡。知識庫啟用時沒有 inline comment，每個 finding 都留在本文，附上 file:line 連結（見[草稿與發出](kb.md#草稿與發出)）。
 
 圖的規則：
 
@@ -500,7 +500,7 @@ review 發出後，檢查畫出來的圖。
 審查 GitHub 上的 PR 後，不用等使用者要求，就在同一次執行裡把兩份都發出：PR summary 發成 PR comment，接著把 code review 連同 inline comment 送出成 review。沒有問題時也一樣。兩份內容也都要印在回覆裡。
 
 - 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
-- 知識庫啟用時，使用者要求之前什麼都不發，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。` 使用者要求後，照[草稿與發出](kb.md#草稿與發出)做：本文用純 Markdown 寫，下面每次 `check-draft` 都在本文檔案前面加上 `--kb <存下的輸出>`。
+- 知識庫啟用時，使用者要求之前什麼都不發，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。` 啟用期間草稿一律用純 Markdown 寫，code review 也沒有 inline comment，每個 finding 都留在本文，附上 file:line 連結。印出之前，照[草稿與發出](kb.md#草稿與發出)用每份存下的輸出加 `--kb` 檢查兩份本文。使用者要求後照同一段做：再跑一次腳本、套用發出條件、用每份新的輸出檢查兩份本文，然後發出。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
 - 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head 完整 SHA，`--base` 都帶審查時舊內容連結用的 merge base 完整 SHA（review JSON 的 `old`）。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。兩個 commit 都找不到的 backtick 名稱，它會各印一行 `Warning: not found at …`。Warning 不會擋住發文，但每個被警告的名稱都要查過：拼錯或不存在的名稱要改掉，確認過出處的才保留。
 - 分數那一行有 `(5/5 once CI passes)` 時，兩份本文都通過 `check-draft` 之後，照[CI 通過](report.md#confidence-score-1)那項合併前檢查，再讀一次審查的 commit 上的 check run：
@@ -604,7 +604,7 @@ gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --paginate --jq '
 8. 在 PR 頁面上，每個 `<details>` 區塊打開後，條列、表格和圖都有正常顯示，而不是原始的 Markdown 嗎？
 9. 有沒有 inline comment 或 finding 重複了還沒解決的討論串，或重提已經處理的問題卻沒寫出哪裡變糟？
 10. 每個檔案、型別、函式和領域概念，用的都是審查的 commit 上 repo 裡的名字（PR 刪掉或改名的名字看 base 上的），不是自己造的詞嗎？
-11. 知識庫啟用時，有沒有草稿重複、連到或寫出知識庫項目，或用了不帶屬性的排版標籤以外的 HTML，例如 `<summary>` 裡的 `<a href>`（見[草稿與發出](kb.md#草稿與發出)）？
+11. 知識庫啟用時，有沒有草稿重複、連到或寫出知識庫項目，或用了不帶屬性的排版標籤以外的 HTML，例如 `<summary>` 裡的 `<a href>`？code review 有沒有 inline comment（見[草稿與發出](kb.md#草稿與發出)）？
 
 ## 範例
 

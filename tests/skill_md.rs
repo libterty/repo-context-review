@@ -499,3 +499,126 @@ fn report_md_names_the_knowledge_base_states_in_both_languages() {
         "Chinese half lacks the three states"
     );
 }
+
+/// Needles every knowledge base rule page carries in both languages: the home lookup that bash
+/// and zsh expand, and the draft files under `/tmp`.
+const KB_LOOKUP_AND_DRAFTS: [&str; 3] = [
+    "eval \"home=~$(id -un)\"",
+    "test -e \"$home/.config/repo-context-review/kb.json\"",
+    "mktemp /tmp/repo-context-review-kb-draft.XXXXXX",
+];
+
+/// Asserts each needle and the lookup needles are in `body`, and that `~$(id -un)` never stands
+/// alone: bash expands the tilde before the command substitution, so it stays literal.
+fn assert_post_later_rules(file: &str, body: &str, needles: &[&str]) {
+    for needle in KB_LOOKUP_AND_DRAFTS.iter().chain(needles) {
+        assert!(body.contains(needle), "{file} lacks {needle}");
+    }
+    assert!(
+        !body.contains("`~$(id -un)`"),
+        "{file} keeps the bare ~$(id -un)"
+    );
+}
+
+/// While the knowledge base is enabled the code review has no inline comments, a failed run is
+/// not saved, drafts live under `/tmp`, and only a request after the held drafts counts.
+#[test]
+fn skill_md_closes_the_post_later_gaps_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    let english_needles = [
+        "no inline comments",
+        "after the held drafts were printed",
+        "non-zero exit is not saved",
+        "at the end of a map or trace report",
+        "with this review's arguments",
+        "the run before posting is the one exception",
+    ];
+    let chinese_needles = [
+        "沒有 inline comment",
+        "印出暫停的草稿之後",
+        "exit code 不是 0 的輸出不存",
+        "map 或 trace 報告的最後",
+        "用這次審查的參數",
+        "發出前那一次是唯一的例外",
+    ];
+    let english = section(english, "## Knowledge base", false);
+    assert_post_later_rules("SKILL.md English", english, &english_needles);
+    let chinese = section(chinese, "## 知識庫", false);
+    assert_post_later_rules("SKILL.md Chinese", chinese, &chinese_needles);
+}
+
+#[test]
+fn kb_md_closes_the_post_later_gaps_in_both_languages() {
+    let (english, chinese) = KB_MD
+        .split_once("# 使用知識庫證據")
+        .expect("both language sections");
+    let english_needles = [
+        "no inline comments",
+        "`comments` array",
+        "after the held drafts were printed",
+        "non-zero exit is not saved",
+        "at the end of a map or trace report",
+        "with this review's arguments",
+        "the run before posting is the one exception",
+        "git remote get-url --all <remote>",
+        "git remote get-url --all --push <remote>",
+        "--kb \"$out2\" \"$summary\"",
+    ];
+    let chinese_needles = [
+        "沒有 inline comment",
+        "`comments` 陣列",
+        "印出暫停的草稿之後",
+        "exit code 不是 0 的輸出不存",
+        "map 或 trace 報告的最後",
+        "用這次審查的參數",
+        "發出前那一次是唯一的例外",
+        "git remote get-url --all <remote>",
+        "git remote get-url --all --push <remote>",
+        "--kb \"$out2\" \"$summary\"",
+    ];
+    assert_post_later_rules("kb.md English", english, &english_needles);
+    assert_post_later_rules("kb.md Chinese", chinese, &chinese_needles);
+}
+
+const WRITING_MD: &str = include_str!("../references/writing.md");
+
+/// The publish rule and the checklist in writing.md keep findings out of inline comments while the
+/// knowledge base is enabled, and point the late post back to kb.md.
+#[test]
+fn writing_md_keeps_knowledge_base_findings_in_the_body_in_both_languages() {
+    let (english, chinese) = WRITING_MD
+        .split_once("# 寫出讓人看得懂、能直接動手的報告和 PR comment")
+        .expect("both language sections");
+    for (language, half, needles) in [
+        (
+            "English",
+            english,
+            [
+                "the drafts are always plain Markdown",
+                "against every saved output",
+                "run the script again, apply the gate",
+                "does the code review have inline comments",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            [
+                "草稿一律用純 Markdown",
+                "每份存下的輸出",
+                "再跑一次腳本、套用發出條件",
+                "code review 有沒有 inline comment",
+            ],
+        ),
+    ] {
+        for needle in needles {
+            assert!(
+                half.contains(needle),
+                "writing.md {language} lacks {needle}"
+            );
+        }
+    }
+}
