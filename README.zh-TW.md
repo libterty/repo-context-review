@@ -112,7 +112,9 @@ git update-ref -d refs/rcr/pr-<n>
 /repo-context-review review 請幫我 review PR #57 --ticket https://tracker.example.com/browse/APP-17 --ticket https://tracker.example.com/browse/APP-18
 ```
 
-Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 session 開啟每張 ticket，只讀不改。報告會多一張需求對照表，每條需求標成 `implemented`、`partial`、`missing`、`conflicts` 或 `unverified` 並附 file:line，再列出沒有任何 ticket 要求的變更。變更聲稱要交付卻沒做到的需求會列為 finding，comment 草稿會照原文引用 ticket。ticket 開不了時，Agent 會請你貼上內容，或標成未驗證。CLI 只驗證網址格式，不會去讀取。[Ticket 審查指引](references/tickets.md)
+Agent 會用瀏覽器工具（例如 Claude in Chrome）以你已登入的 session 開啟每張 ticket，只讀不改。報告會多一張需求對照表，每條需求標成 `implemented`、`partial`、`missing`、`conflicts` 或 `unverified` 並附 file:line，再列出沒有任何 ticket 要求的變更。變更聲稱要交付卻沒做到的需求會列為 finding，comment 草稿會照原文引用 ticket。ticket 開不了時，Agent 會請你貼上內容，或標成未驗證。CLI 只驗證網址格式，不會去讀取。
+
+PR 會關閉的 GitHub issue（`Closes #N`、`Fixes #N`、`Resolves #N`）不用加 `--ticket` 也會照同樣方式比對：Agent 用唯讀的 `gh issue view` 讀取。PR 列出的待補項目或已知限制，跟它會關閉的 issue 的需求或專案規則矛盾時，也會列為 finding。[Ticket 審查指引](references/tickets.md)
 
 ## 審查流程
 

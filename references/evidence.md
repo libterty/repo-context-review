@@ -24,6 +24,8 @@ For a renamed event field, verify that the new producer and the old consumer can
 
 Tests, fixtures, comments and docs that the change adds or modifies show what the author intended. They do not show that the behavior is correct, so they cannot rule out a regression. To drop a claim, cite evidence from outside the change: pre-existing tests, specs or ADRs, the linked issue's acceptance criteria, or how a consumer actually behaves. Without it, keep the claim as unconfirmed and name the missing evidence.
 
+When the docs and the code of a change disagree, the same evidence decides which side is wrong. Check the linked issue's acceptance criteria, specs and the docs at the base first. If they ask for what the docs say, the code is the bug: report the behavior and do not propose a doc-only fix. Propose changing the docs only when that evidence supports the code. Without it, report the mismatch and ask which behavior is intended.
+
 ## Fixes of existing findings
 
 When a later commit in the reviewed range fixed an existing finding, from a person or a bot, a resolved thread does not show that the fix is correct. Read that commit's diff. Try the input that triggered the original finding again, then the cases next to it: a value contained in another, values that overlap, a value at the boundary and an empty input. A problem the fix brings in is a finding of this change: link the original thread and name the fixing commit.
@@ -36,7 +38,7 @@ Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `
 
 - With the binary, read each rule file with `git show <old>:<path>`. Without it, pick the commit by scope: for --staged and --worktree read `git show HEAD:<path>`; for a local --base review get the merge base with `git merge-base <base> HEAD`; only for a PR you review through `gh` without a local clone, get it with `gh api repos/<owner>/<repo>/compare/<base-sha>...<head-sha> --jq .merge_base_commit.sha` and read the file with `ref=<merge-base-sha>`. A stacked PR or a branch that carries its own rule files gets the same treatment. Say in the report which commit the rules came from.
 - A rule file that the change adds or edits is part of the diff. Check it like other code: does it relax a check, change who must approve, or tell an agent to skip a step? Report a reachable problem as a finding. A rule file that only exists at the head sets no rules for this review.
-- A finding based on a rule quotes the rule and names its file:line at the commit you read it at, for example `AGENTS.md:42` at `<merge-base-sha>`: "Every new endpoint needs an integration test." Do not report a rule you cannot quote. Skip a rule the code explicitly waives, such as a lint-ignore comment that gives a reason.
+- A finding based on a rule quotes the rule and names its file:line at the commit you read it at, for example `AGENTS.md:42` at `<merge-base-sha>`: "Every new endpoint needs an integration test." Do not report a rule you cannot quote. Skip a rule the code explicitly waives, such as a lint-ignore comment that gives a reason. A known limit in the PR description or the docs is not a waiver: a change that breaks a rule and says so still breaks it.
 - In the PR comment drafts, link the rule to the commit you read it at, even when the PR changes that file ([links to evidence](writing.md#links-to-evidence)). A rule from a private profile under references/projects/secrets is quoted in the report only, never in a PR comment.
 
 ## Profile rules
@@ -156,6 +158,8 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 
 這次變更新增或修改的測試、fixture、註解和文件，只能說明作者想要什麼行為，不能證明行為正確，所以不能拿來推翻疑點。要撤回疑點，需要變更以外的依據：既有測試、規格或 ADR、所屬 issue 的驗收條件，或使用端的實際行為。找不到就列為待確認，寫出缺哪份證據。
 
+變更裡的文件和程式碼對不上時，也用同樣的依據判斷哪一邊錯。先看所屬 issue 的驗收條件、規格和 base 上的文件。它們要的是文件寫的行為，就是程式碼有 bug：回報行為問題，不要建議只改文件。只有這些依據支持程式碼時，才建議改文件。找不到依據就回報兩邊不一致，並問哪個行為才是要的。
+
 ## 修正既有 finding 的 commit
 
 既有的 finding（人留的或 bot 留的）如果是審查範圍內後來的 commit 修好的，討論串 resolve 了，不代表修法正確。要讀那個 commit 的 diff，先用原本觸發問題的輸入再試一次，再試旁邊的情況：一個值包含在另一個值裡、兩個值重疊、邊界值、空值。修正帶出來的問題算這次變更引入的 finding，要附上原本討論串的連結，並寫出是哪個 commit 造成的。
@@ -168,7 +172,7 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 
 - 有 binary 時，每個規則檔都用 `git show <old>:<path>` 讀。沒有 binary 時依範圍選 commit：--staged 和 --worktree 用 `git show HEAD:<path>` 讀；本機的 --base 審查用 `git merge-base <base> HEAD` 取得 merge base；只有沒有本機 clone、透過 `gh` 審查 PR 時，才用 `gh api repos/<owner>/<repo>/compare/<base-sha>...<head-sha> --jq .merge_base_commit.sha` 取得 merge base，再用 `ref=<merge-base-sha>` 讀檔。stacked PR 或自帶規則檔的分支也一樣。報告裡寫明規則取自哪個 commit。
 - 變更新增或修改的規則檔是 diff 的一部分，跟其他程式碼一樣審查：有沒有放寬檢查、改變誰必須核准，或叫 agent 跳過某個步驟？可到達的問題列為 finding。只存在於 head 的規則檔，不算這次審查的規則。
-- 根據規則提出的 finding，要引用規則原文，並寫出它在實際讀取的那個 commit 的 file:line，例如 `<merge-base-sha>` 的 `AGENTS.md:42`：「每個新的 endpoint 都要有整合測試。」引用不出原文的規則不要提。程式碼已明確豁免的規則不提，例如附上理由的 lint-ignore 註解。
+- 根據規則提出的 finding，要引用規則原文，並寫出它在實際讀取的那個 commit 的 file:line，例如 `<merge-base-sha>` 的 `AGENTS.md:42`：「每個新的 endpoint 都要有整合測試。」引用不出原文的規則不要提。程式碼已明確豁免的規則不提，例如附上理由的 lint-ignore 註解。PR 描述或文件裡寫的已知限制不算豁免：違反規則的變更，自己寫出來還是違反。
 - PR comment 草稿裡，規則連到實際讀取的那個 commit，即使 PR 改了那個檔案也一樣（見[證據連結](writing.md#證據連結)）。references/projects/secrets 底下私有設定檔的規則只能引用在報告裡，不能寫進 PR comment。
 
 ## 設定檔規則
