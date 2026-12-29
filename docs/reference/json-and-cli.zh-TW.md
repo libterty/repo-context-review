@@ -361,22 +361,29 @@ repo-context-review-kb review --base main
 
 1.7.0 起，上面的檢查做完後，它會到目前目錄所在 repository 的 `--head` commit 裡找本文中用 backtick 包起來的名稱。名稱是行內程式碼的內容，去掉結尾的 `()`、`:行號`、`:行號-行號` 或 `#Lx-Ly`；只能有 ASCII 英文字母、數字和 `_ . / : @ $ -`，要含 `/`、`.`、`_`、`::`，或是 camelCase；URL、`--head` 這類 flag、數字或版本號、commit SHA 都不算。程式碼區塊和 `Fix prompt` 區塊裡的內容不找，因為修正建議常會提到還不存在的程式碼。那個 commit 有檔案路徑包含這個名稱，或 `git grep -F` 在某個檔案裡找到它（`a::b` 只找最後一段 `b`），就算找到。每個哪裡都找不到的名稱，會在 stderr 印一行 `` Warning: not found at <short SHA>: `名稱` ``，排在所有問題之後。Warning 不影響 exit code。有帶 `--base` 時，`--head` 找不到的名稱會用同樣方式到 `--base` 那個 commit 再找一次，兩邊都找不到才警告，這時 warning 寫成 `` Warning: not found at <head 短 SHA> or <base 短 SHA>: `名稱` ``。`--base` 請帶審查時舊內容連結用的 commit，也就是 merge base（`review` JSON 的 `old`），這樣變更刪掉、審查從 base 引用的名稱就不會被警告。沒帶 `--base` 時只找 `--head`。不在 Git repository 裡，或 `--head` 不是那裡的 commit 時，不找也不警告；`--base` 不是那裡的 commit 時略過 base，warning 只寫 `--head`。搜尋失敗當作找到。它執行 Git 時帶 `GIT_NO_LAZY_FETCH=1`，所以 Git 2.44 以上只讀 repository 裡已有的物件，即使是 partial clone 也不會下載。更舊的 Git 不認得這個變數，在 partial clone 裡 `git grep` 可能會從 promisor remote 下載缺少的 blob。
 
-自 1.9.0 起，`--kb FILE` 會另外拿知識庫傳回的內容來檢查。FILE 是同一次檢查的 [`repo-context-review-kb`](#repo-context-review-kb) 標準輸出存成的檔案，最多 4 MiB；寫 `-` 時從標準輸入讀，但只限草稿是檔案的時候。草稿檔要放在最後，也就是 `--kb FILE` 後面：README 裡選用的 hook 會把 `check-draft` 那一步的最後一個字當成檢查過的檔案。內容是 `{"enabled": false}`（不論有沒有 `reason` 和 `detail`）時，不再多檢查什麼。內容是 `{"enabled": true, "gaps": [...], "results": [{"use", "result": {"items": [...]}}]}` 時，會讀每個 result 的每個項目。其他內容一律以 exit 1 結束，只印一行 `The --kb file is not the output of repo-context-review-kb: <原因>.`，其餘都不檢查：檔案不存在、讀不到、超過 4 MiB 或不是 JSON，`enabled` 不是 true 或 false，`gaps` 或 `results` 不是陣列，result 的 `use` 不是 `internal` 或 `outward`、或沒有 `items` 陣列，項目沒有 `evidence_id` 或 `locator`，或 `excerpt` 不是文字。這個檔案會比草稿先讀。下面這些問題排在格式問題之後、名稱 warning 之前，每行都寫出草稿的行號，但絕不重複項目的內容：
+自 1.9.0 起，`--kb FILE` 會另外拿知識庫傳回的內容來檢查。FILE 是同一次檢查的 [`repo-context-review-kb`](#repo-context-review-kb) 標準輸出存成的檔案，最多 4 MiB；寫 `-` 時從標準輸入讀，但只限草稿是檔案的時候。草稿檔要放在最後，也就是 `--kb FILE` 後面：README 裡選用的 hook 會把 `check-draft` 那一步的最後一個字當成檢查過的檔案。內容是 `{"enabled": false}`（不論有沒有 `reason` 和 `detail`）時，不再多檢查什麼。內容是 `{"enabled": true, "gaps": [...], "results": [{"use", "result": {"items": [...]}}]}` 時，會讀每個 result 的每個項目。其他內容一律以 exit 1 結束，只印一行 `The --kb file is not the output of repo-context-review-kb: <原因>.`，其餘都不檢查：檔案不存在、讀不到、超過 4 MiB 或不是 JSON，`enabled` 不是 true 或 false，`gaps` 或 `results` 不是陣列，result 的 `use` 不是 `internal` 或 `outward`、或沒有 `items` 陣列，項目沒有 `evidence_id` 或 `locator`，項目的 `object` 缺少非空白文字的 `type`、`native_id` 或 `revision`，或 `excerpt` 不是文字。這個檔案會比草稿先讀。
 
+檢查時看的是讀者看到的草稿。內文裡的 HTML 字元參照會先解碼（數字參照，以及 `&nbsp;`、`&colon;` 這類具名參照），標籤會拿掉；程式碼裡這兩樣都照原樣顯示，所以不處理。所有地方的文字都會轉成相容形式（先 NFKD 再 NFC），拿掉組合符號和看不見的字元（Unicode `Cf` 和其他預設可忽略的字元，例如軟連字號、零寬空白），各種破折號都當成 `-`，長得像拉丁字母的西里爾和希臘字母（固定的一張表）也換成拉丁字母。知識庫的文字也經過同樣的處理。下面這些問題排在格式問題之後、名稱 warning 之前，每行都寫出草稿的行號，但絕不重複項目的內容：
+
+- 內文裡（行內程式碼以外）有看不見的字元或數字字元參照。emoji 後面的零寬連接符或變體選擇符不算：`line N: hides text with an invisible character or an HTML character reference; write it plainly.`
 - 任何項目的 evidence ID，或它開頭七個以上的十六進位字元，出現在草稿任何地方，包括程式碼區塊和 HTML 註解：`line N: names knowledge base evidence ev-1a2b3c4…; evidence IDs stay in the report.`
-- 草稿任何地方連到受限項目的 `locator`。比對時 scheme 和 host 不分大小寫、path 照原樣比，不看 query、fragment、結尾的一個 `/`，以及句尾或 Markdown 連結結尾的標點：`line N: links an internal knowledge base item; cite code public in this PR or leave it out.`
-- 不是程式碼的受限項目（例如 ticket 編號、討論串 ID），它的 `object.native_id` 以完整單字出現在內文裡，包括行內程式碼和連結網址，不分大小寫。少於 3 個字元或全是數字的 ID 不找，因為會跟一般數字撞在一起。
+- 草稿任何地方連到受限項目的 `locator`：直接寫出的網址、autolink、`href` 的值和 Markdown 連結網址，右括號後面緊接著文字也算。比對看的是連到哪裡：`http` 當成 `https`；不看使用者資訊、port、query、fragment 和 host 結尾的點；百分比編碼會先解碼；空的、`.` 和 `..` 路徑段會先處理掉；路徑不分大小寫：`line N: links an internal knowledge base item; cite code public in this PR or leave it out.`
+- 不是程式碼的受限項目（例如 ticket 編號、討論串 ID），它的 `object.native_id` 以完整單字出現在草稿任何地方，包括程式碼區塊，不分大小寫（用 Unicode 大小寫轉換；單字邊界只看 ASCII 字母、數字和 `_`）。少於 3 個字元或全是數字的 ID 不找，因為會跟一般數字撞在一起。
 - `kb-check`、`--kb-request` 或傳輸腳本的 gap 代碼（例如 `kb_not_synced`）出現在內文裡，行內程式碼和連結網址不算：`line N: kb_not_synced is a report detail, not for the author.`
-- 從受限項目的 `excerpt` 照抄的文字：`line N: repeats text of an internal knowledge base item (ev-1a2b3c4…); restate it with code public in this PR or leave it out.` 兩邊都切成 token 來比：大小寫、空白和換行、標點、引號，以及 `*`、`_`、`~` 這些強調符號都不算；一個英文字是一個 token，每個漢字、假名或諺文字也各是一個 token。連續相同的 8 個英文字或 12 個這類字元就不會通過（中英混合時依比例計算）。摘錄短到湊不出這樣一段時，草稿重複整段摘錄、而且正規化後至少 20 個字元，也不會通過。整段都落在行內程式碼或程式碼區塊裡時，只要每個用到的行內程式碼或程式碼行都出現在 `--head` 或 `--base` 的某個檔案裡（`git grep -F`，最多查 50 次；超過或不在 repository 裡就不放行），就放行。它抓得到照抄，抓不到改寫。
+- 從受限項目的 `excerpt` 照抄的文字：`line N: repeats text of an internal knowledge base item (ev-1a2b3c4…); restate it with code public in this PR or leave it out.` 兩邊都切成 token 來比：大小寫、空白和換行、標點、引號，以及 `*`、`_`、`~` 這些強調符號都不算；一個英文字是一個 token，不用空白分詞的文字（漢字、假名、諺文、彝文、泰文、寮文、高棉文、緬甸文）每個字也各是一個 token。連續相同的 8 個英文字或 12 個這類字元就不會通過（混合時依比例計算）。摘錄短到湊不出這樣一段時，草稿重複整段摘錄、而且正規化後至少 20 個字元（英文字之間算一個空白，其他字元之間不算），也不會通過。內文會讀兩次，一次拿掉標籤，一次把標籤當成空白。
+- 摘錄裡像金鑰的值：16 個字元以上、同時有字母和數字的字（例如 access key），出現在草稿的任何一個字裡：`line N: repeats a key-like value of an internal knowledge base item (ev-1a2b3c4…); leave it out.`
 
-除非項目的物件是 `commit`、`file` 或 `symbol`，而且 `revision` 是 `--head` 或 `--base`，否則都算受限：這些程式碼每個看 pull request 的人都看得到，所以除了 evidence ID 之外都不檢查。沒帶 `--base` 時，base 的程式碼不算例外。`kb-check` 標成 `outward`、而且是 outward 請求傳回的項目，目前也算受限，草稿不重複知識庫傳回的任何內容；之後的 minor 版本可能會放行 outward 的文字。不帶 `--kb` 時，`check-draft` 檢查和輸出的內容都跟以前一樣。用法錯誤以 exit 2 結束：`--kb` 搭配其他指令、`--kb` 的值是空的，以及草稿也從標準輸入讀時寫 `--kb -`。
+只有 `--head` 或 `--base` 的程式碼算公開，也只有這樣重複或連結才會放行。照抄的段落或像金鑰的值，要在這兩個 commit 的某個檔案裡找到一模一樣的文字才放行：整段落在同一個片段裡（一段內文、一個行內程式碼，或程式碼區塊的一行），而且 `git grep -F` 找得到這段文字；或整段涵蓋同一個程式碼區塊裡的幾個完整行，而且有一個檔案依序有這幾行（去掉前後空白）。拆在好幾個行內程式碼裡，或分在檔案裡不相連的幾行，都不會通過。每次 `git grep` 都算一次，`--head` 和 `--base` 一樣算：超過 50 次、搜尋失敗或不在 repository 裡時，都當作找不到。locator 只有在項目是 `--head` 或 `--base` 的 `commit`、`file` 或 `symbol`，而且路徑裡有那個完整 SHA 當作一段（permalink 就是這樣）時才放行。沒帶 `--base` 時，base 的程式碼不算公開。只看物件類型和 revision 不會放行任何東西，evidence ID 也一律不會通過。`kb-check` 標成 `outward`、而且是 outward 請求傳回的項目，目前也算受限，草稿不重複知識庫傳回的任何內容；之後的 minor 版本可能會放行 outward 的文字。不帶 `--kb` 時，`check-draft` 檢查和輸出的內容都跟以前一樣。用法錯誤以 exit 2 結束：`--kb` 搭配其他指令、`--kb` 的值是空的，以及草稿也從標準輸入讀時寫 `--kb -`。
+
+它抓得到照抄，抓不到改寫。少於 16 個字元的金鑰，只有在照抄的段落或整段短摘錄裡才會被擋；表格以外長得像拉丁字母的字元不會轉換。
 
 | 上限 | 值 |
 |---|---|
 | 本文長度 | 65,536 字元，GitHub 對 comment 和 review 本文的上限 |
 | 查找的名稱數 | 50 個，取本文中最先出現的不重複名稱；1.7.0 起 |
 | `--kb` 檔案 | 4 MiB；1.9.0 起 |
-| 照抄檢查查找的程式碼數 | 50 個；1.9.0 起 |
+| 確認公開文字時執行 `git grep` 的次數 | 50 次，`--head` 和 `--base` 合計；1.9.0 起 |
+| 多行引用比對的檔案數 | 每次搜尋 10 個，每個最多 1 MiB；1.9.0 起 |
 
 ### `list-profiles`
 
