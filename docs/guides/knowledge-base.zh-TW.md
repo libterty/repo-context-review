@@ -32,6 +32,8 @@ diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以
 
    腳本也是這樣查的：`~使用者名稱` 會去密碼資料庫找家目錄，單獨一個 `~` 則是讀 `$HOME`。下面的指令都用 `$home`，開新的 shell 要重新設定一次。
 
+   腳本只接受符合 `^[A-Za-z0-9_][A-Za-z0-9._-]*$` 的使用者名稱。其他名稱，例如 Active Directory 或 SSSD 給的 `user@domain`，目前不支援：腳本會把家目錄當成空的，不讀使用者的設定檔，只會印出 `"enabled": false`。
+
 2. 建立設定資料夾，群組和其他人都不能寫入。
 
    ```bash
@@ -91,10 +93,11 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 - PR 審查在你要求之前不會發出。Agent 會把兩份草稿印出來，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`
 - 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡。`repo-context-review check-draft --kb` 擋得下照抄這些內容的草稿，改寫過的抓不到，所以真正把它們擋在外面的是 Agent 的規則。
 - code review 沒有 inline comment，因為 `check-draft` 只檢查兩份本文：每個問題都留在 review 本文裡，附上 file:line 連結。
-- repo 不在 `repos` 裡，或還沒同步（`kb_repo_not_mapped`、`kb_not_synced`）時，知識庫仍然是啟用的，只是什麼都沒送，所以就算你要求，審查也不會發出。修好對應或同步之後再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出，要重新審一次。
+- 你要求發出時，Agent 會再跑一次腳本。原本有輸出的每一次，再跑都要印出 `"enabled": true`、有結果，而且沒有任何一個失敗。所以 `results` 是空的（repo 不在 `repos` 裡或還沒同步，也就是 `kb_repo_not_mapped`、`kb_not_synced`，或沒有可以查的東西、token 或 endpoint 被拒絕）、有任何結果失敗，或腳本本身失敗時，就算你要求，暫停的審查也不會發出。修好原因之後再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出，要重新審一次。
+- 腳本跑不了（例如 PR 的 head 不在你的 clone 裡，Agent 改用 `gh` 讀 PR），而設定檔存在時，Agent 會當成知識庫啟用，把草稿暫停。你要求發出時，它會再跑一次腳本；印出 `"enabled": false` 就照常發出，因為草稿沒有用到任何項目。head 不在本機時，Agent 會先問過你才 fetch；腳本還是跑不了，就什麼都不發。
 - 審查 PR 時，Agent 會把腳本每次的輸出各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，這次執行結束時全部刪掉。兩份草稿寫在 `/tmp/repo-context-review-kb-draft.*` 檔案裡，發出後或你說不要了就刪掉，暫停的草稿會留到那時候。這些是審查唯一留在磁碟上的檔案。
 
-知識庫關閉時，審查和發出都和以前完全一樣。
+腳本印出 `"enabled": false` 時，審查和發出都和以前完全一樣。
 
 ## 管理者
 
@@ -131,19 +134,28 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 | `kb_unavailable` | 服務沒有及時回應。目前還不支援 proxy 和私有憑證機構。 |
 | `kb_access_denied` | 問管理者這個 token 能不能讀這個 repo。 |
 
+腳本的 exit code 不是 0 時，原因會印在 stderr。Agent 會把那次執行當成狀態不明，暫停的審查也不會發出：
+
+| 訊息 | 怎麼處理 |
+|---|---|
+| `needs jq` | 把 `jq` 裝在 `/usr/bin`、`/bin`、`/opt/homebrew/bin` 或 `/usr/local/bin`。腳本不看你的 `PATH`。 |
+| `no repo-context-review binary beside this script` | 重新執行 `repo-context-review install user`，讓 binary 和腳本放在同一個 `bin/`。 |
+| `unexpected --kb-request output`、`kb-check failed` | binary 失敗，或印出腳本預期之外的內容。重新執行 `install user`，讓兩者來自同一個版本；還是一樣就回報問題。 |
+
 ## 關閉與移除
 
-1. 先記下設定檔裡 `token_file` 的路徑，再刪掉設定檔。設定檔在[設定](#設定)第 1 步查到的家目錄底下，刪掉後下一次執行就會關閉。
+1. 先記下設定檔裡 `token_file` 的路徑，再刪掉設定檔。設定檔在[設定](#設定)第 1 步查到的家目錄底下，刪掉後下一次執行就會關閉。`jq` 印出錯誤時，`token` 會是空的，第 2 步什麼都不刪，token 檔要自己找。
 
    ```bash
-   token=$(jq -r .token_file "$home/.config/repo-context-review/kb.json")
+   eval "home=~$(id -un)"
+   token=$(jq -er .token_file "$home/.config/repo-context-review/kb.json") || token=
    rm "$home/.config/repo-context-review/kb.json"
    ```
 
 2. 刪掉 token 檔，並請管理者撤銷這個 token。`token_file` 不在預設位置時，這個指令刪的就是你設定的那個路徑。
 
    ```bash
-   rm "$token"
+   [ -n "$token" ] && rm "$token"
    ```
 
 3. 管理者要替所有使用者關閉，就在 `/etc/repo-context-review/kb.json` 寫 `{"disabled": true}`，或連同使用者的檔案一起刪掉這個檔案。

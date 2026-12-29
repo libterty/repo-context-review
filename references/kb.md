@@ -8,14 +8,14 @@ Since 1.9.0, a review can use an optional knowledge base service: decisions, tic
 - Run it by its absolute path (`$KB` below), never as `bash <script>`: its first line, `#!/bin/bash -p`, is part of its protection. Run it from the target Git root with the same arguments as the binary run: the command, the scope, `--head`, `--term` and the rest. Never pass `--kb-request`; the script adds it, and passing it is a usage error.
 - It needs macOS or Linux with `/bin/bash`, `jq` and `curl`. It opens no connection when the config is missing or refused.
 - During a PR or branch review, save every script output, from `review` and from each `trace` or `map` in the same review, in its own file made with `mktemp` under `/tmp` with the prefix below, which only you can read (mode 0600), and read the output from there. The drafts can draw on any of these runs, and `check-draft --kb` reads one file, so an output you did not save is never checked. Outside a PR or branch review, read the output of `map` and `trace` directly.
-- An output from a non-zero exit is not saved: it is empty or partial, and `check-draft --kb` refuses it, so drafts checked against it could never pass. Delete that file at once, never pass it to `--kb`, and treat that run as unknown ([Read the output](#read-the-output)).
+- An output from a non-zero exit is not saved: it is empty or partial, and `check-draft --kb` refuses it, so drafts checked against it could never pass. Delete that file at once and empty its variable, as below, never pass it to `--kb`, and treat that run as unknown ([Read the output](#read-the-output)).
 - Write the summary and the review bodies to files made the same way with the draft prefix, never inside the repository, and use these variables for them in every command below.
 
 ```bash
 out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" review --base "$BASE" --head "$HEAD" > "$out" || rm -f "$out"
+"$KB" review --base "$BASE" --head "$HEAD" > "$out" || { rm -f "$out"; out=; }
 out_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" trace "NAME" --head "$HEAD" > "$out_trace" || rm -f "$out_trace"
+"$KB" trace "NAME" --head "$HEAD" > "$out_trace" || { rm -f "$out_trace"; out_trace=; }
 summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
@@ -41,9 +41,9 @@ test -e ~/.config/repo-context-review/kb.json ||
   test -e /etc/repo-context-review/kb.json
 ```
 
-The same unknown state applies when the review runs without the binary (through `gh`) while the script exists. Only `"enabled": true` and that fallback hold posts; a refused config does not.
+The same unknown state applies when the review runs without the binary (through `gh`) while the script exists. Only `"enabled": true` and that fallback hold posts. An unknown run received no item, so before posting it only has to show that the knowledge base is off or that it passes the gate: a refused config, an administrator's `{"disabled": true}` or a deleted config then lets the drafts go out once the user asks ([Drafts and posting](#drafts-and-posting)).
 
-One review can mix results, such as `review` printing `"enabled": true` while a `trace` exits non-zero. Then the knowledge base is enabled, the review has an unknown run, and the drafts must pass every saved (successful) output. Before posting, that unknown run is also run again and must pass the gate ([Drafts and posting](#drafts-and-posting)).
+One review can mix results, such as `review` printing `"enabled": true` while a `trace` exits non-zero. Then the knowledge base is enabled, the review has an unknown run, and the drafts must pass every saved (successful) output. Before posting, that unknown run is also run again, and its new output must print `"enabled": false` or pass the gate ([Drafts and posting](#drafts-and-posting)).
 
 Each result is `{use, result}`, where `result` has `status` (`ok`, `partial` or `failed`), `gaps` and `items`. With `partial`, use the items and name the gaps next to them. With `failed`, there are no items.
 
@@ -85,23 +85,27 @@ While the knowledge base is enabled:
 - The code review has no inline comments. `check-draft` reads only the two body files, and inline comments go in the `comments` array of the review request, so nothing would check them. Keep each finding in the review body, which is checked, with its file:line link, and post the review without `comments`.
 - Drafts cite only code that is public in the PR, through head and base permalinks ([links to evidence](writing.md#links-to-evidence)). Leave out evidence IDs, locators, ticket keys and other IDs, gap codes, excerpt text, and phrases such as "the knowledge base says", whatever the item's `use`. A fact that only a knowledge base item shows stays in the report. `check-draft --kb` catches copied text, not paraphrase, so this rule is what keeps internal content out.
 - Write the drafts in plain Markdown. The only HTML is the hidden marker line and the bare tags `<details>`, `<details open>`, `<summary>`, `<code>`, `<b>`, `<sub>`, `<br>`, `<pre>`, `<dl>` and `<dd>`, with no attributes: put a link in the section body as Markdown, not as `<a href>` in `<summary>`. Use no character reference other than `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. Every link shows its text and target, with no backslash in the target, and links only to plain ASCII host names. Use ordinary spaces, no invisible or bidirectional characters outside emoji, and write each word in one script.
-- Post nothing until the user asks. Only a request made after the held drafts were printed counts: an initial "review and post" does not release them. Before you print the drafts, and before you delete the saved outputs, run `check-draft` on both drafts once per saved file, starting with `check-draft --kb "$out"`, and fix them until both pass against every file: only these checks compare them with the items they were written from. Then print both drafts, end with `Not posted: knowledge base enabled; ask to post to publish.`, and delete the output files. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word:
+- Post nothing until the user asks. Only a request made after the held drafts were printed counts: an initial "review and post" does not release them. Before you print the drafts, and before you delete the saved outputs, run `check-draft` on both drafts once per saved file, starting with `check-draft --kb "$out"`, and fix them until both pass against every file: only these checks compare them with the items they were written from. Then print both drafts, end with `Not posted: knowledge base enabled; ask to post to publish.`, and delete the output files. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word. The loop skips a run whose output was deleted:
 
 ```bash
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out" "$summary"
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out_trace" "$summary"
+for o in "$out" "$out_trace"; do
+  [ -n "$o" ] || continue
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
+    "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
+done
 ```
 
-- An unknown run has no valid output to pass to `--kb`, and no item was received from it. When no output was saved at all, check both drafts without `--kb` before you print them. When the user asks to post, run each unknown run again with this review's arguments (in a review through `gh` only, run the script once with them), and apply the gate and the checks below.
+- An unknown run has no valid output to pass to `--kb`, and no item was received from it. When no output was saved at all, check both drafts without `--kb` before you print them. When the user asks to post, run each unknown run again with this review's arguments, and apply the rules below. In a review through `gh` only, run the script once with `review --base <base-sha> --head <head-sha>` from the repository root. If the head commit is not local, ask the user whether to fetch it into a separate ref as in [Select the snapshot](../SKILL.md#select-the-snapshot): the request to post is not a yes to fetch. If the script still cannot run, post nothing and say why.
 - When the user asks to post, post only drafts that passed those checks and have not changed since. If a draft must change after the saved outputs are gone, rewrite it only from code public in the PR, never from what you remember of the items.
-- Before posting, run the script again for every run you saved and every unknown run, with the same arguments, each into a new `mktemp` file: the run before posting is the one exception to not retrying. Post only if every new output prints `"enabled": true`, a non-empty `results` and no result with `status` `failed`; otherwise post nothing and say why. A run that exits non-zero or prints nothing, or no new output at all, also means nothing is posted. An empty `results` means the script sent nothing, as with `kb_not_synced`, `kb_repo_not_mapped`, `kb_nothing_to_query`, `kb_token_rejected` or `kb_endpoint_rejected`, so there would be no items to check against. So in a repository that is not in `repos` or not synced, the review is not posted: tell the user to fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them either: the new output is not `"enabled": true`, so tell the user to review again. Then follow [Publish the summary and the review](writing.md#publish-the-summary-and-the-review), and check both drafts against every new output before you post either of them:
+- Before posting, run the script again for every run you saved and every unknown run, with the same arguments, each into a new `mktemp` file: the run before posting is the one exception to not retrying. A run that exits non-zero or prints nothing means nothing is posted; say why. The new output of every run that returned output must pass the gate: it prints `"enabled": true`, a non-empty `results` and no result with `status` `failed`. An unknown run received no item, so its new output passes when it prints `"enabled": false`, for any reason, or when it passes the gate. Otherwise post nothing and say why. An empty `results` means the script sent nothing, as with `kb_not_synced`, `kb_repo_not_mapped`, `kb_nothing_to_query`, `kb_token_rejected` or `kb_endpoint_rejected`, so there would be no items to check against. So in a repository that is not in `repos` or not synced, the review is not posted: tell the user to fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them either: the new output of a run that returned output is not `"enabled": true`, so tell the user to review again. Then follow [Publish the summary and the review](writing.md#publish-the-summary-and-the-review), and check both drafts against every new output, except one that prints `"enabled": false`, before you post either of them. Leave an unknown run's new output out of the loop below when `jq -e '.enabled == false' "$o"` succeeds:
 
 ```bash
 out2=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" review --base "$BASE" --head "$HEAD" > "$out2"
+"$KB" review --base "$BASE" --head "$HEAD" > "$out2" || exit 1
 out2_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" trace "NAME" --head "$HEAD" > "$out2_trace"
+"$KB" trace "NAME" --head "$HEAD" > "$out2_trace" || exit 1
 for o in "$out2" "$out2_trace"; do
+  jq -e '.enabled == true and (.results | length > 0) and all(.results[]; .result.status != "failed")' "$o" >/dev/null || exit 1
   "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
     "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
 done
@@ -109,8 +113,9 @@ gh api … -F body=@"$summary"
 ```
 
 - If either draft fails, post neither. Rewrite what it lists from code public in the PR, without the knowledge base content, and check again. Delete the output files when you are done, and the draft files once they are posted.
+- Never edit or replace a posted body: no `PATCH` of the summary and no `PUT` of the review. An edit would go out without the run before posting, the gate and the `--kb` checks. So when the score waits on CI, wait for CI before posting instead of posting now and updating the score later. When the rendered diagram cuts a label, say in your reply which label is cut instead of editing the review.
 
-When the knowledge base is off, posting works exactly as without it.
+When the knowledge base is off (`"enabled": false`), posting works exactly as without it.
 
 # 使用知識庫證據
 
@@ -122,14 +127,14 @@ When the knowledge base is off, posting works exactly as without it.
 - 用絕對路徑執行（下面的 `$KB`），不要用 `bash <script>`：第一行的 `#!/bin/bash -p` 是保護的一部分。在目標 Git 根目錄執行，參數和跑 binary 時一樣：指令、範圍、`--head`、`--term` 等等。不要加 `--kb-request`，腳本會自己加，傳進去算用法錯誤。
 - 需要 macOS 或 Linux、`/bin/bash`、`jq` 和 `curl`。沒有設定檔或設定檔被拒絕時，它不會連線。
 - PR 或分支審查時，每次腳本的輸出都要存下來：`review`，以及同一次審查裡的每個 `trace` 或 `map`，各自存進用 `mktemp` 在 `/tmp` 底下建立、檔名開頭和下面一樣、只有自己能讀（權限 0600）的檔案，再從那裡讀。草稿可能用到其中任何一次的內容，而 `check-draft --kb` 一次只讀一個檔案，沒存下來的輸出就永遠不會被比對到。不是 PR 或分支審查時，`map` 和 `trace` 直接讀輸出即可。
-- exit code 不是 0 的輸出不存：內容是空的或不完整，`check-draft --kb` 會拒絕，拿它檢查的草稿永遠過不了。這個檔案馬上刪掉，不要交給 `--kb`，那一次執行當成狀態不明（見[判讀輸出](#判讀輸出)）。
+- exit code 不是 0 的輸出不存：內容是空的或不完整，`check-draft --kb` 會拒絕，拿它檢查的草稿永遠過不了。這個檔案馬上刪掉並清空變數（見下方），不要交給 `--kb`，那一次執行當成狀態不明（見[判讀輸出](#判讀輸出)）。
 - summary 和 review 的本文也用同樣的方式、換成草稿的檔名開頭建立檔案，不要放在 repo 裡，下面每個指令都用這兩個變數。
 
 ```bash
 out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" review --base "$BASE" --head "$HEAD" > "$out" || rm -f "$out"
+"$KB" review --base "$BASE" --head "$HEAD" > "$out" || { rm -f "$out"; out=; }
 out_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" trace "NAME" --head "$HEAD" > "$out_trace" || rm -f "$out_trace"
+"$KB" trace "NAME" --head "$HEAD" > "$out_trace" || { rm -f "$out_trace"; out_trace=; }
 summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
@@ -155,9 +160,9 @@ test -e ~/.config/repo-context-review/kb.json ||
   test -e /etc/repo-context-review/kb.json
 ```
 
-腳本存在、但這次審查沒有跑 binary（改用 `gh`）時，也算狀態不明。只有 `"enabled": true` 和上面的退路會暫停發出；設定檔被拒絕不會。
+腳本存在、但這次審查沒有跑 binary（改用 `gh`）時，也算狀態不明。只有 `"enabled": true` 和上面的退路會暫停發出。狀態不明的執行沒有收到任何項目，所以發出前只要確認知識庫是關閉的，或符合發出條件：設定檔被拒絕、管理者寫了 `{"disabled": true}`，或設定檔已經刪掉時，使用者要求發出後草稿就可以發（見[草稿與發出](#草稿與發出)）。
 
-同一次審查的結果可能不一致，例如 `review` 印出 `"enabled": true`，某次 `trace` 的 exit code 卻不是 0。這時知識庫算啟用，這次審查有一次狀態不明的執行，草稿要通過每份存下的（成功的）輸出。發出前，那次狀態不明的執行也要再跑一次，而且要符合發出條件（見[草稿與發出](#草稿與發出)）。
+同一次審查的結果可能不一致，例如 `review` 印出 `"enabled": true`，某次 `trace` 的 exit code 卻不是 0。這時知識庫算啟用，這次審查有一次狀態不明的執行，草稿要通過每份存下的（成功的）輸出。發出前，那次狀態不明的執行也要再跑一次，新的輸出要是 `"enabled": false`，或符合發出條件（見[草稿與發出](#草稿與發出)）。
 
 每個結果是 `{use, result}`，`result` 有 `status`（`ok`、`partial` 或 `failed`）、`gaps` 和 `items`。`partial` 時項目可以用，旁邊寫出缺口；`failed` 時沒有項目。
 
@@ -199,23 +204,27 @@ test -e ~/.config/repo-context-review/kb.json ||
 - code review 沒有 inline comment。`check-draft` 只讀兩份本文檔案，inline comment 則放在 review 請求的 `comments` 陣列裡，沒有任何檢查會看到。每個問題都留在會被檢查的 review 本文裡，附上 file:line 連結，送出 review 時不帶 `comments`。
 - 草稿只引用這個 PR 裡公開的程式碼，用 head 和 base 的固定連結（見[證據連結](writing.md#證據連結)）。不論項目的 `use` 是什麼，都不要寫 evidence ID、locator、ticket 編號或其他 ID、缺口代碼、摘錄原文，也不要寫「知識庫說」這類句子。只有知識庫項目才看得到的事實，留在報告裡。`check-draft --kb` 抓得到照抄，抓不到改寫，所以真正擋住內部內容的是這條規則。
 - 草稿用純 Markdown 寫。HTML 只能有隱藏記號那一行，以及不帶屬性的 `<details>`、`<details open>`、`<summary>`、`<code>`、`<b>`、`<sub>`、`<br>`、`<pre>`、`<dl>`、`<dd>`：連結用 Markdown 寫在段落內文，不要用 `<summary>` 裡的 `<a href>`。字元參照只能用 `&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&#39;`。每個連結都要看得到文字和目標，目標裡不要有反斜線，而且只連到純 ASCII 的主機名稱。用一般的空白，emoji 以外不要有看不見的字元或雙向控制字元，每個字只用一種文字系統。
-- 使用者要求發出之前什麼都不發。要求要在印出暫停的草稿之後提出才算數，一開始就說「審查並發出」不會讓草稿發出。印出草稿之前，也在刪掉存下的輸出之前，兩份草稿都要用每份存下的檔案各跑一次 `check-draft`，從 `check-draft --kb "$out"` 開始，改到兩份草稿對每個檔案都通過為止：只有這些檢查是拿草稿和寫草稿時依據的項目比對。通過後把兩份草稿印在回覆裡，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`，再刪掉這些輸出檔。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字：
+- 使用者要求發出之前什麼都不發。要求要在印出暫停的草稿之後提出才算數，一開始就說「審查並發出」不會讓草稿發出。印出草稿之前，也在刪掉存下的輸出之前，兩份草稿都要用每份存下的檔案各跑一次 `check-draft`，從 `check-draft --kb "$out"` 開始，改到兩份草稿對每個檔案都通過為止：只有這些檢查是拿草稿和寫草稿時依據的項目比對。通過後把兩份草稿印在回覆裡，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`，再刪掉這些輸出檔。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字。輸出已經刪掉的那次執行，迴圈會跳過：
 
 ```bash
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out" "$summary"
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out_trace" "$summary"
+for o in "$out" "$out_trace"; do
+  [ -n "$o" ] || continue
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
+    "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
+done
 ```
 
-- 狀態不明的那次執行沒有能交給 `--kb` 的有效輸出，也沒有從它收到任何項目。完全沒有存下任何輸出時，印出草稿之前兩份都不加 `--kb` 檢查。使用者要求發出時，狀態不明的每一次都用這次審查的參數再跑一次（只用 `gh` 審查時，用這些參數跑一次腳本），照下面的條件和檢查處理。
+- 狀態不明的那次執行沒有能交給 `--kb` 的有效輸出，也沒有從它收到任何項目。完全沒有存下任何輸出時，印出草稿之前兩份都不加 `--kb` 檢查。使用者要求發出時，狀態不明的每一次都用這次審查的參數再跑一次，照下面的規則處理。只用 `gh` 審查時，在 repo 根目錄用 `review --base <base-sha> --head <head-sha>` 跑一次腳本。head commit 不在本機的話，照[先固定比較範圍](../SKILL.md#先固定比較範圍)先問使用者能不能把它抓到獨立的 ref：使用者要求發出，不代表同意 fetch。腳本還是跑不了，就什麼都不發，並說明原因。
 - 使用者要求發出時，只發通過那些檢查、之後都沒有改過的草稿。存下的輸出刪掉之後草稿還得改的話，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。
-- 發出前，把存下來的每一次執行和狀態不明的每一次執行，都用同樣的參數再跑一次腳本，各自寫進新的 `mktemp` 檔案：發出前那一次是唯一的例外，其他時候都不重跑。每份新的輸出都要是 `"enabled": true`、`results` 不是空的，而且沒有任何結果的 `status` 是 `failed`，才可以發；否則什麼都不發，並說明原因。有任何一次執行的 exit code 不是 0 或沒有輸出，或是一份新的輸出都沒有，也一樣不發。`results` 是空的代表腳本什麼都沒送出，例如遇到 `kb_not_synced`、`kb_repo_not_mapped`、`kb_nothing_to_query`、`kb_token_rejected` 或 `kb_endpoint_rejected`，這時沒有項目可以拿來比對。所以 repo 不在 `repos` 裡或還沒同步時，審查不會發出：請使用者修好對應或同步，再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出：新的輸出不是 `"enabled": true`，請使用者重新審一次。接著照[發出 summary 和 review](writing.md#發出-summary-和-review)做，兩份草稿都要用每份新的輸出檢查過，才可以發出其中任何一份：
+- 發出前，把存下來的每一次執行和狀態不明的每一次執行，都用同樣的參數再跑一次腳本，各自寫進新的 `mktemp` 檔案：發出前那一次是唯一的例外，其他時候都不重跑。有任何一次的 exit code 不是 0 或沒有輸出，就什麼都不發，並說明原因。原本有輸出的每一次執行，新的輸出都要符合發出條件：`"enabled": true`、`results` 不是空的，而且沒有任何結果的 `status` 是 `failed`。狀態不明的執行沒有收到任何項目，所以新的輸出是 `"enabled": false`（不論原因），或符合發出條件，都算通過。其他情況都不發，並說明原因。`results` 是空的代表腳本什麼都沒送出，例如遇到 `kb_not_synced`、`kb_repo_not_mapped`、`kb_nothing_to_query`、`kb_token_rejected` 或 `kb_endpoint_rejected`，這時沒有項目可以拿來比對。所以 repo 不在 `repos` 裡或還沒同步時，審查不會發出：請使用者修好對應或同步，再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出：原本有輸出的那次執行，新的輸出不是 `"enabled": true`，請使用者重新審一次。接著照[發出 summary 和 review](writing.md#發出-summary-和-review)做，兩份草稿都要用每份新的輸出檢查過（`"enabled": false` 的除外），才可以發出其中任何一份。狀態不明的執行，新的輸出讓 `jq -e '.enabled == false' "$o"` 成功時，不放進下面的迴圈：
 
 ```bash
 out2=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" review --base "$BASE" --head "$HEAD" > "$out2"
+"$KB" review --base "$BASE" --head "$HEAD" > "$out2" || exit 1
 out2_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
-"$KB" trace "NAME" --head "$HEAD" > "$out2_trace"
+"$KB" trace "NAME" --head "$HEAD" > "$out2_trace" || exit 1
 for o in "$out2" "$out2_trace"; do
+  jq -e '.enabled == true and (.results | length > 0) and all(.results[]; .result.status != "failed")' "$o" >/dev/null || exit 1
   "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
     "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
 done
@@ -223,5 +232,6 @@ gh api … -F body=@"$summary"
 ```
 
 - 只要有一份沒通過，兩份都不發。根據 PR 裡公開的程式碼，把列出的地方拿掉知識庫的內容重寫，再檢查一次。輸出檔用完就刪掉，草稿檔發出後也刪掉。
+- 已經發出的本文不要改也不要換掉：summary 不用 `PATCH`，review 不用 `PUT`。改過的本文會跳過發出前那次執行、發出條件和 `--kb` 檢查，直接送出去。所以分數在等 CI 時，要等 CI 跑完再發，不要先發、之後再更新分數。畫出來的圖有標籤被切掉時，在回覆裡說是哪個標籤，不要改 review。
 
-知識庫關閉時，發出的做法和沒有知識庫時完全一樣。
+知識庫關閉（`"enabled": false`）時，發出的做法和沒有知識庫時完全一樣。

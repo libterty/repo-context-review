@@ -622,3 +622,138 @@ fn writing_md_keeps_knowledge_base_findings_in_the_body_in_both_languages() {
         }
     }
 }
+
+/// The posting gate as kb.md writes it inside the pre-post loop.
+const KB_GATE: &str = "jq -e '.enabled == true and (.results | length > 0) and all(.results[]; .result.status != \"failed\")' \"$o\" >/dev/null || exit 1";
+
+/// Shell lines both halves of kb.md carry: a failed run empties its variable, both loops check
+/// both kinds, the pre-post loop applies the gate, and a failed retry stops the example.
+const KB_LOOPS: [&str; 7] = [
+    "> \"$out\" || { rm -f \"$out\"; out=; }",
+    "> \"$out_trace\" || { rm -f \"$out_trace\"; out_trace=; }",
+    "[ -n \"$o\" ] || continue",
+    "--kind review --head \"$HEAD\" --base \"$OLD\" --kb \"$o\" \"$review\" || exit 1",
+    KB_GATE,
+    "> \"$out2\" || exit 1",
+    "jq -e '.enabled == false' \"$o\"",
+];
+
+/// kb.md checks both kinds against every saved output before printing, gates every new output,
+/// lets an unknown run pass when it is off, and never edits a posted body.
+#[test]
+fn kb_md_gates_every_retry_and_never_edits_a_posted_body() {
+    let (english, chinese) = KB_MD
+        .split_once("# 使用知識庫證據")
+        .expect("both language sections");
+    for (language, half, own) in [
+        (
+            "English",
+            english,
+            [
+                "for o in \"$out\" \"$out_trace\"; do",
+                "An unknown run received no item",
+                "[Select the snapshot](../SKILL.md#select-the-snapshot)",
+                "Never edit or replace a posted body",
+                "wait for CI before posting",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            [
+                "for o in \"$out\" \"$out_trace\"; do",
+                "狀態不明的執行沒有收到任何項目",
+                "[先固定比較範圍](../SKILL.md#先固定比較範圍)",
+                "已經發出的本文不要改也不要換掉",
+                "要等 CI 跑完再發",
+            ],
+        ),
+    ] {
+        for needle in own.into_iter().chain(KB_LOOPS) {
+            assert!(half.contains(needle), "kb.md {language} lacks {needle}");
+        }
+        for wrong in [
+            "--kb \"$out_trace\" \"$summary\"",
+            "a refused config does not hold posts",
+        ] {
+            assert!(!half.contains(wrong), "kb.md {language} keeps {wrong}");
+        }
+    }
+}
+
+/// Each place in writing.md that edits a posted body says not to while the knowledge base is
+/// enabled, and links to kb.md.
+const WRITING_NO_EDIT: [(&str, &str); 4] = [
+    (
+        "While the knowledge base is enabled, do not edit the review: say in your reply which label is cut ([Drafts and posting](kb.md#drafts-and-posting)).",
+        "知識庫啟用時不要改 review，在回覆裡說是哪個標籤被切掉（見[草稿與發出](kb.md#草稿與發出)）。",
+    ),
+    (
+        "While the knowledge base is enabled, wait for CI; never post now to update later ([Drafts and posting](kb.md#drafts-and-posting)).",
+        "知識庫啟用時要等 CI 跑完，不要先發再更新（見[草稿與發出](kb.md#草稿與發出)）。",
+    ),
+    (
+        "While the knowledge base is enabled, never change a posted body ([Drafts and posting](kb.md#drafts-and-posting)).",
+        "知識庫啟用時，已經發出的本文一律不改（見[草稿與發出](kb.md#草稿與發出)）。",
+    ),
+    (
+        "While the knowledge base is enabled, no review goes out before CI finishes, so there is none to update ([Drafts and posting](kb.md#drafts-and-posting)).",
+        "知識庫啟用時，CI 跑完之前不會發出 review，所以沒有要更新的（見[草稿與發出](kb.md#草稿與發出)）。",
+    ),
+];
+
+#[test]
+fn writing_md_never_edits_a_posted_body_while_the_knowledge_base_is_enabled() {
+    let (english, chinese) = WRITING_MD
+        .split_once("# 寫出讓人看得懂、能直接動手的報告和 PR comment")
+        .expect("both language sections");
+    for (en, zh) in WRITING_NO_EDIT {
+        assert!(english.contains(en), "writing.md English lacks {en}");
+        assert!(chinese.contains(zh), "writing.md Chinese lacks {zh}");
+    }
+}
+
+/// SKILL.md says, in the posting paragraph and the knowledge base rules, that an unknown run may
+/// pass its retry when it is off and that a posted body is never edited while it is enabled.
+#[test]
+fn skill_md_releases_unknown_runs_and_never_edits_posted_bodies() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, heading, needles) in [
+        (
+            "English",
+            english,
+            "## Knowledge base",
+            [
+                "An unknown run received no item, so its new output may instead print `\"enabled\": false`.",
+                "never edit a posted body",
+                "While the knowledge base is enabled, wait for CI instead, and never edit a posted body ([Drafts and posting](references/kb.md#drafts-and-posting)).",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            "## 知識庫",
+            [
+                "狀態不明的執行沒有收到任何項目，新的輸出也可以是 `\"enabled\": false`。",
+                "已經發出的本文不要改",
+                "知識庫啟用時改成等 CI 跑完再發，已經發出的本文也不要改（見[草稿與發出](references/kb.md#草稿與發出)）。",
+            ],
+        ),
+    ] {
+        let rules = section(half, heading, false);
+        for needle in &needles[..2] {
+            assert!(
+                rules.contains(needle),
+                "SKILL.md {language} rules lack {needle}"
+            );
+        }
+        assert!(
+            half.contains(needles[2]),
+            "SKILL.md {language} lacks {}",
+            needles[2]
+        );
+    }
+}

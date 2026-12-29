@@ -12,9 +12,13 @@ fn read(relative: &str) -> String {
 }
 
 /// Needles both guides carry word for word.
-const GUIDE_NEEDLES: [&str; 21] = [
-    "token=$(jq -r .token_file",
-    "rm \"$token\"",
+const GUIDE_NEEDLES: [&str; 25] = [
+    "token=$(jq -er .token_file \"$home/.config/repo-context-review/kb.json\") || token=",
+    "[ -n \"$token\" ] && rm \"$token\"",
+    "`needs jq`",
+    "`no repo-context-review binary beside this script`",
+    "`^[A-Za-z0-9_][A-Za-z0-9._-]*$`",
+    "`user@domain`",
     "~/.config/repo-context-review/kb.json",
     "/etc/repo-context-review/kb.json",
     "chmod 600",
@@ -49,6 +53,8 @@ fn knowledge_base_guide_covers_setup_and_removal_in_both_languages() {
                 "no inline comments",
                 "not one that paraphrases them",
                 "up to 50 changed file paths and names that already exist at that merge base",
+                "any result failed",
+                "since they used no item",
             ],
         ),
         (
@@ -61,6 +67,8 @@ fn knowledge_base_guide_covers_setup_and_removal_in_both_languages() {
                 "沒有 inline comment",
                 "改寫過的抓不到",
                 "在那個 merge base 上已經存在的變更檔案路徑和名稱，最多 50 個",
+                "有任何結果失敗",
+                "因為草稿沒有用到任何項目",
             ],
         ),
     ] {
@@ -101,6 +109,8 @@ fn knowledge_base_guide_avoids_fragile_commands() {
             "dscl",
             "getent",
             "rm -rf /tmp/",
+            "token=$(jq -r ",
+            "knowledge base off, reviews and posting",
         ] {
             assert!(!text.contains(wrong), "{file} hardcodes {wrong}");
         }
@@ -116,5 +126,20 @@ fn knowledge_base_guide_is_linked_from_the_index_and_the_readme() {
         ("README.zh-TW.md", "docs/guides/knowledge-base.zh-TW.md"),
     ] {
         assert!(read(file).contains(link), "{file} does not link {link}");
+    }
+}
+
+/// The changelog names all three config files of the unknown-state fallback and the retry that
+/// releases an unknown run when it is off.
+#[test]
+fn changelog_lists_the_three_fallback_files_and_the_unknown_retry() {
+    let text = read("CHANGELOG.md");
+    let unreleased = text.split("## [1.8.0]").next().expect("unreleased section");
+    for needle in [
+        "`~/.config/repo-context-review/kb.json`, the same file under the home in the password database, or `/etc/repo-context-review/kb.json` exists",
+        "an unknown run, which received no item, may instead print `\"enabled\": false`",
+        "a posted body is never edited",
+    ] {
+        assert!(unreleased.contains(needle), "CHANGELOG lacks {needle}");
     }
 }

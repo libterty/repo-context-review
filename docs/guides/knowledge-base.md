@@ -32,6 +32,8 @@ It never sends the diff, the head commit's SHA, your working tree, a name that o
 
    This is the lookup the script uses: `~name` reads the home from the password database, while a plain `~` would read `$HOME`. The commands below use `$home`; set it again in a new shell.
 
+   The script accepts only user names that match `^[A-Za-z0-9_][A-Za-z0-9._-]*$`. Other names, such as `user@domain` from Active Directory or SSSD, are not supported: the script then runs with an empty home, reads no user config, and prints `"enabled": false`.
+
 2. Create the config folder. Group and others must not be able to write it.
 
    ```bash
@@ -91,10 +93,11 @@ The first prints `"enabled": true` and the request. The second prints `"enabled"
 - PR reviews are not posted until you ask. The agent prints both drafts and ends with `Not posted: knowledge base enabled; ask to post to publish.`
 - The drafts cite only code that is public in the PR. Evidence IDs, ticket links and text from the service stay in the report. `repo-context-review check-draft --kb` refuses a draft that copies them, but not one that paraphrases them, so the agent's rules are what keep them out.
 - The code review has no inline comments, because `check-draft` checks only the two bodies: each finding stays in the review body with its file:line link.
-- In a repository that is not in `repos` or not synced (`kb_repo_not_mapped`, `kb_not_synced`), the knowledge base is still enabled but sends nothing, so the review is not posted, even when you ask. Fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them: review again.
+- When you ask to post, the agent runs the script again. Every run that returned output must print `"enabled": true` again, with results and no failed one. So a held review is not posted, even when you ask, when `results` is empty (the repository is not in `repos` or not synced, as with `kb_repo_not_mapped` and `kb_not_synced`, there is nothing to query, or the token or endpoint was refused), when any result failed, or when the script fails. Fix the cause and review again. Switching the knowledge base off after the drafts were held does not release them: review again.
+- When the script could not run, such as when the PR head is not in your clone and the agent reads the PR through `gh`, and a config file exists, the agent holds the drafts as if the knowledge base were on. When you ask to post, it runs the script again. If that prints `"enabled": false`, the drafts are posted, since they used no item. If the head is missing, the agent asks before fetching it, and posts nothing when the script still cannot run.
 - For a PR review, the agent keeps each output of the script in its own `mktemp` file under `/tmp`, readable only by you, and deletes them at the end of the run. It writes the two drafts to `/tmp/repo-context-review-kb-draft.*` files and deletes them after posting or when you drop them, so held drafts stay until then. These are the only review files kept on disk.
 
-With the knowledge base off, reviews and posting work exactly as before.
+When the script prints `"enabled": false`, reviews and posting work exactly as before.
 
 ## Administrators
 
@@ -131,19 +134,28 @@ When it is on but nothing came back, the output has gaps instead:
 | `kb_unavailable` | The service did not answer in time. A proxy or a private CA is not supported yet. |
 | `kb_access_denied` | Ask the administrator whether the token may read this repository. |
 
+When the script exits non-zero, it prints why on stderr. The agent treats that run as unknown, so a held review is not posted:
+
+| Message | What to do |
+|---|---|
+| `needs jq` | Install `jq` in `/usr/bin`, `/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. The script ignores your `PATH`. |
+| `no repo-context-review binary beside this script` | Run `repo-context-review install user` again, so the binary and the script share `bin/`. |
+| `unexpected --kb-request output`, `kb-check failed` | The binary failed or printed something the script does not expect. Run `install user` again so both come from the same release; report it if it persists. |
+
 ## Turn it off and remove it
 
-1. Note the `token_file` path from your config, then delete the config, under the home folder from step 1 of [Set it up](#set-it-up). The client is off from the next run.
+1. Note the `token_file` path from your config, then delete the config, under the home folder from step 1 of [Set it up](#set-it-up). The client is off from the next run. If `jq` prints an error, `token` stays empty and step 2 deletes nothing: find the token file yourself.
 
    ```bash
-   token=$(jq -r .token_file "$home/.config/repo-context-review/kb.json")
+   eval "home=~$(id -un)"
+   token=$(jq -er .token_file "$home/.config/repo-context-review/kb.json") || token=
    rm "$home/.config/repo-context-review/kb.json"
    ```
 
 2. Delete the token file, and ask the administrator to revoke the token. This removes the path your config named, also when `token_file` is not the default.
 
    ```bash
-   rm "$token"
+   [ -n "$token" ] && rm "$token"
    ```
 
 3. An administrator switches it off for every user with `{"disabled": true}` in `/etc/repo-context-review/kb.json`, or by deleting that file along with the users' files.
