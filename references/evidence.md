@@ -48,7 +48,7 @@ When the change adds or changes a cap on items, rows, bytes or time (a `LIMIT`, 
 
 ## Guides, runbooks and other procedures
 
-Apply this when the change adds or changes a procedure that people or scripts follow: a setup or removal guide, a runbook, a restore, rollback or migration procedure, or the commands in a doc. Walk it step by step, as the reader would run it. Each item is a finding when you can show the step and the code or doc line it conflicts with. When the outcome depends on an environment you cannot see, report it as unconfirmed and name the missing evidence.
+Apply this when the change adds or changes a procedure that people or scripts follow: a setup or removal guide, a runbook, a restore, rollback or migration procedure, or the commands in a doc. Walk it step by step, as the reader would run it. Each item is a finding when you can show the step and the code or doc line it conflicts with, labeled as [finding severity](report.md#finding-severity) says: a race that can bring back or expose data that must stay gone keeps its label however short the window. When the outcome depends on an environment you cannot see, report it as unconfirmed and name the missing evidence.
 
 - **What each command assumes.** For each command, list what it takes for granted: paths such as `~` or `$HOME`, a remote name such as `origin`, the current directory, environment variables and the user it runs as. Compare each with what the code that the step configures actually reads. For example, a script may set `HOME` from the password database and drop `XDG_CONFIG_HOME`, or accept a remote under any name. Report a command that sets up, checks or removes something in a place the code does not read, and compare every other command in the procedure that touches the same files the same way.
 - **Inputs of each step.** For each step, list the data it needs and where that data comes from: the live system, an earlier step or a backup. Report a step whose input another part of the same document, or the code, says is not kept, such as a comparison against a copy that holds no record of the state being compared.
@@ -206,7 +206,7 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 
 ## 操作指南、runbook 和其他程序
 
-變更新增或修改了讓人或腳本照著做的程序時套用：安裝或移除指南、runbook、還原、回復或遷移程序，或文件裡的指令。照讀者實際執行的順序，一步一步走過。下列每一項，只要指得出是哪一步、跟哪一行程式碼或文件衝突，就是 finding。結果取決於你看不到的環境時，列為待確認，寫出缺哪份證據。
+變更新增或修改了讓人或腳本照著做的程序時套用：安裝或移除指南、runbook、還原、回復或遷移程序，或文件裡的指令。照讀者實際執行的順序，一步一步走過。下列每一項，只要指得出是哪一步、跟哪一行程式碼或文件衝突，就是 finding，標籤照 [Finding 嚴重度](report.md#finding-嚴重度)：可能讓必須消失的資料回來或被讀到的 race，不管時間窗多短，標籤都不變。結果取決於你看不到的環境時，列為待確認，寫出缺哪份證據。
 
 - **每個指令的前提。** 逐一列出每個指令預設成立的事：`~` 或 `$HOME` 這類路徑、`origin` 這類 remote 名稱、目前所在的資料夾、環境變數，以及用哪個使用者執行。拿每一項跟這一步設定的程式實際讀的東西比對。例如，腳本可能從密碼資料庫設定 `HOME` 並拿掉 `XDG_CONFIG_HOME`，或接受任何名稱的 remote。指令在程式不會讀的位置設定、檢查或移除東西時就回報；程序裡碰到同一批檔案的其他指令，也要照同樣方式比對。
 - **每一步需要的資料。** 逐一列出每一步需要的資料，以及資料從哪裡來：正在運作的系統、前面的步驟或備份。同一份文件的其他段落或程式碼說這份資料沒有保存時就回報，例如拿來比對的副本，根本沒有記錄要比對的狀態。
