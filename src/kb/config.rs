@@ -1019,8 +1019,8 @@ mod tests {
     }
 
     /// HOME alone says where the user's config is: unset, empty, relative or missing means no
-    /// user config (only the administrator's applies), never a lookup in the password
-    /// database, which would find a home the caller did not name.
+    /// user config (the client stays off), never a lookup in the password database, which
+    /// would find a home the caller did not name.
     #[test]
     fn without_a_usable_home_there_is_no_user_config() {
         use std::ffi::OsString;

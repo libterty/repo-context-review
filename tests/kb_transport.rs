@@ -1278,7 +1278,8 @@ fn copy_with_id(s: &Sandbox, name: &str, id_call: &str, home: Option<&Path>) -> 
 
 /// When the password database gives no usable home (an odd user name, no entry, a missing
 /// folder), the script does not fail: the binary runs with an empty HOME and no
-/// XDG_CONFIG_HOME, so only an administrator's config could switch the client on.
+/// XDG_CONFIG_HOME, so no user config is found and the client stays off: an administrator's
+/// config can only switch it off or limit the endpoints.
 #[test]
 fn a_home_lookup_failure_runs_without_a_user_config() {
     if !usable() {

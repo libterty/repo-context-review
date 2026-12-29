@@ -69,8 +69,9 @@ bin=$dir/repo-context-review
 # environment could point at a config naming another endpoint. It gets the home directory of
 # this user from the password database (~name looks it up; plain ~ would read $HOME) and no
 # XDG_CONFIG_HOME. When there is no usable home (an odd user name, no entry, a missing folder),
-# HOME is empty, so no user config is found and only the administrator's file could switch the
-# client on. The rest of its environment stays, except Git's: see below.
+# HOME is empty, so no user config is found and the client stays off: the administrator's file
+# can only switch it off or limit the endpoints. The rest of its environment stays, except
+# Git's: see below.
 home=""
 if user=$(id -un 2>/dev/null) && [[ "$user" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
   eval "home=~$user"
