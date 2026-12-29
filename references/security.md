@@ -58,6 +58,15 @@ When the change adds or changes a check that compares data with a list (secrets,
 - **URL equivalences.** When the check compares URLs or hosts, try each form a browser opens as the same target: Unicode and IDNA (`xn--`) hosts, percent encoding, the case of scheme and host, dot segments (`/a/../b`), default ports and a trailing dot on the host. Report a form that is opened as the blocked target but compared as another.
 - **Defaults for missing fields.** When a loader feeds the check, read each field it fills with a default when the input lacks it (an empty string, zero, `false`). Report a default that turns the check off, such as an empty ID that skips the ID match; the loader should reject that input.
 
+## Paths the tool reads and writes
+
+Apply this when the change reads, writes or deletes files under a path that a user, a config or a directory listing supplies. The Cleanup and Locks items also apply to paths the tool chooses itself, such as a file in the system's temporary directory. Each item below is a finding when you can show the path and file:line. When the outcome depends on filesystem state you cannot see, report it as unconfirmed, as [finding severity](report.md#finding-severity) says, and name the missing evidence.
+
+- **What an existing path is.** Before writing into a path, the code must check what is already there with a call that does not follow symbolic links (`symlink_metadata`, `lstat`, `O_NOFOLLOW`), not only how the path was built. `exists()`, `is_dir()`, `read_dir` and canonicalization follow links, so a link to an empty directory elsewhere passes the check and the writes land at its target. The no-follow calls check only the last component: a link in a directory between the root the user named and the target still redirects the write. The code must check each of those components too: open each one in turn from the root's file descriptor with `openat` and `O_NOFOLLOW` (`O_DIRECTORY` for directories), after rejecting `..`, empty and absolute components, or on Linux use `openat2` with both `RESOLVE_NO_SYMLINKS` and `RESOLVE_BENEATH`. Either flag alone is not enough: `RESOLVE_BENEATH` follows a link that stays inside the root, and `RESOLVE_NO_SYMLINKS` allows `..`. A single `openat` of the whole relative path with `O_NOFOLLOW` still follows links in the middle. A link above the named root is the user's choice. Report a write target, or a directory between it and the root, that can be a link the code follows.
+- **Entries inside compared roots.** A check that two trees are disjoint, or that one contains a path, covers only the paths it compared. When the code later reads or writes entries it found by listing a tree the user controls, each entry can be a link that resolves outside those roots. Report it unless each entry is resolved and checked as well, or links are refused.
+- **Cleanup.** Cleanup after a failure removes only what this run created. Report cleanup that can remove a file or directory that existed before the run, labeled as [finding severity](report.md#finding-severity) says for data that existed before the run.
+- **Locks released at exit.** A lock kept as a plain file and removed on normal exit stays after a crash, kill or reboot and blocks every later run. Report it, unless the code records the owner and detects a stale lock. Suggest a lock the operating system releases when the process ends (`flock`, `LockFileEx`).
+
 ## Triage existing reports
 
 - For dependency changes, compare both revisions, including lockfile-only changes. Match ecosystem, package identity, resolved version and the advisory's affected range. Distinguish direct and transitive dependencies, build-time and runtime use. Carry forward an identifier, fixed version or severity only if the cited source supplies it. A version range in a manifest alone cannot confirm a deployed version.
@@ -159,6 +168,15 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 - **跳脫的分隔符。** 檢查先用 pattern 抽出一段再比對時（連結目標、引號裡的字串），用跳脫過的 pattern 分隔符測試（`\)`、`\"`、`\\`）。Markdown 也要測 CommonMark 的寫法：反斜線跳脫、`<...>` 連結目標、連結標題、跨多行的參考定義，以及字元參照。抽出來的片段被截斷或改變，導致比對不到讀取端實際打開的內容，就回報。
 - **URL 等價寫法。** 檢查比對 URL 或主機時，測每一種瀏覽器會當成同一個目標打開的寫法：Unicode 和 IDNA（`xn--`）主機名稱、百分比編碼、scheme 和主機的大小寫、點區段（`/a/../b`）、預設 port，以及主機結尾的點。會被當成封鎖的目標打開、比對時卻當成另一個的寫法，就回報。
 - **缺欄位時的預設值。** 有 loader 提供資料給檢查時，逐一看輸入缺欄位時它填預設值的欄位（空字串、零、`false`）。預設值會讓檢查失效時就回報，例如空的 ID 讓 ID 比對直接略過；這種輸入應該被 loader 拒絕。
+
+## 工具讀寫的路徑
+
+變更在使用者、設定檔或目錄列表提供的路徑底下讀取、寫入或刪除檔案時套用。「清理」和「靠結束時移除的 lock」這兩項，也適用於工具自己選的路徑，例如系統暫存資料夾裡的檔案。下列每一項，只要指得出路徑和 file:line，就是 finding。結果取決於你看不到的檔案系統狀態時，照 [Finding 嚴重度](report.md#finding-嚴重度)列為待確認，寫出缺哪份證據。
+
+- **既有路徑是什麼。** 寫進某個路徑之前，程式要用不會跟隨 symbolic link 的呼叫（`symlink_metadata`、`lstat`、`O_NOFOLLOW`）確認那裡已經有什麼，不能只看路徑是怎麼組出來的。`exists()`、`is_dir()`、`read_dir` 和 canonicalize 都會跟隨 link，所以一個指向別處空資料夾的 link 會通過檢查，寫入的東西就落在 link 指向的地方。不跟隨 link 的呼叫只檢查最後一層：使用者指定的根目錄和寫入目標之間的資料夾如果是 link，寫入一樣會被轉走。程式也要逐層檢查這些資料夾：先拒絕 `..`、空的和絕對路徑的層級，再從根目錄的 file descriptor 開始，用 `openat` 加 `O_NOFOLLOW`（資料夾再加 `O_DIRECTORY`）一層一層打開；或在 Linux 上用 `openat2`，同時加 `RESOLVE_NO_SYMLINKS` 和 `RESOLVE_BENEATH`。只加其中一個都不夠：`RESOLVE_BENEATH` 會跟隨留在根目錄內的 link，`RESOLVE_NO_SYMLINKS` 允許 `..`。對整段相對路徑只呼叫一次 `openat` 加 `O_NOFOLLOW`，中間各層的 link 還是會被跟隨。根目錄以上的 link 是使用者自己的選擇。寫入目標，或它和根目錄之間的資料夾，可能是程式會跟隨的 link 時就回報。
+- **比對過的根目錄底下的項目。** 檢查兩棵目錄樹不重疊，或某棵樹包含某個路徑，只涵蓋實際比對過的路徑。程式之後讀寫的項目，如果是列出使用者能控制的目錄樹而得到的，每一項都可能是 link，解析後落在那些根目錄之外。除非每一項也解析並檢查過，或 link 一律拒絕，否則就回報。
+- **清理。** 失敗後的清理只能刪掉這次執行建立的東西。清理可能刪掉執行前就存在的檔案或資料夾時就回報，標籤照 [Finding 嚴重度](report.md#finding-嚴重度)對執行前就存在的資料的規定。
+- **靠結束時移除的 lock。** 用一般檔案當 lock、正常結束時才刪掉，遇到 crash、被 kill 或重開機就會留下來，擋住之後每一次執行。除非程式記下擁有者並能偵測過期的 lock，否則就回報。建議改用程序結束時由作業系統釋放的 lock（`flock`、`LockFileEx`）。
 
 ## 判讀既有報告
 
