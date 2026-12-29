@@ -277,6 +277,12 @@ fn is_odd_space(c: char) -> bool {
         || c == '\u{2800}'
 }
 
+/// Han, Hiragana, Katakana and Hangul.
+fn is_cjk(c: char) -> bool {
+    is_han(c)
+        || matches!(c, '\u{3040}'..='\u{30FF}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7AF}')
+}
+
 /// What a space run is made of: spaces, marks and invisible characters.
 fn in_space_run(c: char) -> bool {
     c.is_whitespace() || c == '\u{2800}' || is_combining_mark(c) || is_invisible(c)
@@ -307,8 +313,16 @@ fn narrow_spaces(no: usize, text: &str, prose: bool, problems: &mut Vec<String>)
             .map_or(chars.len(), |i| index + i);
         let before = start.checked_sub(1).and_then(|i| chars.get(i));
         let after = chars.get(end);
-        inside_word |=
+        let letters =
             before.is_some_and(|c| c.is_alphabetic()) && after.is_some_and(|c| c.is_alphabetic());
+        // An ideographic space is how CJK text spaces words; only there does it pass.
+        let ideographic = chars.get(start..end).is_some_and(|run| {
+            run.iter()
+                .filter(|c| is_odd_space(**c))
+                .all(|c| *c == '\u{3000}')
+        });
+        let cjk = before.is_some_and(|c| is_cjk(*c)) && after.is_some_and(|c| is_cjk(*c));
+        inside_word |= letters && !(ideographic && cjk);
         index = end.max(index + 1);
     }
     let separator = prose && chars.iter().any(|c| matches!(c, '\u{2028}' | '\u{2029}'));

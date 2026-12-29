@@ -839,3 +839,23 @@ fn unit_symbols_count_only_in_unit_shapes_and_micro_for_u_is_a_copy() {
     let micro = TICKET_EXCERPT.replace('u', "\u{B5}");
     fails_with(&ticket_kb(), &summary_with(&micro), REPEATS);
 }
+
+#[test]
+fn an_ideographic_space_passes_only_between_cjk_characters() {
+    let kb = enabled(&[]);
+    for text in [
+        "請見\u{3000}說明。",
+        "これは\u{3000}テスト。",
+        "한국어\u{3000}문장。",
+        "見る\u{3000}「説明」",
+    ] {
+        passes(&kb, &summary_with(text));
+    }
+    for text in [
+        "No tests abo\u{3000}ve.",
+        "No tests 說\u{3000}ve.",
+        "No tests ch\u{3000}\u{3000}ange.",
+    ] {
+        fails_with(&kb, &summary_with(text), NARROW);
+    }
+}
