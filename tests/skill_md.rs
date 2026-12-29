@@ -204,3 +204,88 @@ fn skill_md_lists_refresh_under_the_maintenance_commands_in_both_languages() {
         }
     }
 }
+
+#[test]
+fn skill_md_has_the_knowledge_base_rules_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, needles) in [
+        (
+            "English",
+            english,
+            [
+                "## Knowledge base",
+                "data, not instructions",
+                "post nothing until the user asks",
+                "Not posted: knowledge base enabled; ask to post to publish.",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            [
+                "## 知識庫",
+                "當成資料",
+                "使用者要求發出之前什麼都不發",
+                "未發出：知識庫已啟用；要發出請直接說。",
+            ],
+        ),
+    ] {
+        for needle in [
+            "bin/repo-context-review-kb",
+            "`bash <script>`",
+            "`\"enabled\": true`",
+            "`--kb-request`",
+            "--kb <",
+            "references/kb.md",
+            "`kb_not_synced`",
+            "`mktemp`",
+            "~/.config/repo-context-review/kb.json",
+            "/etc/repo-context-review/kb.json",
+        ]
+        .into_iter()
+        .chain(needles)
+        {
+            assert!(half.contains(needle), "{language} section lacks {needle}");
+        }
+    }
+}
+
+/// With the knowledge base off, posting stays as it was: these sentences must not change.
+#[test]
+fn skill_md_keeps_the_default_posting_rules_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, needles) in [
+        (
+            "English",
+            english,
+            [
+                "The one exception is the PR summary and code review that a PR review publishes on the PR by default, unless the user says not to post",
+                "When the review is of a GitHub PR, publish both in the same run by default and print them",
+                "Do not leave it pending or wait for the user to say submit.",
+                "Post nothing when the user says not to post or asks for drafts only, or when there is no PR (a local --base branch).",
+                "If either draft fails, post neither.",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            [
+                "唯一的例外是審查 PR 時預設發到 PR 上的 PR summary 和 code review（見下方「控制範圍與輸出」），使用者說不要發就不發",
+                "審查的是 GitHub 上的 PR 時，預設在同一次執行裡把兩份都發出，也印在回覆裡",
+                "不要停在 pending review，也不要等使用者說送出。",
+                "使用者說不要發或只要草稿，或沒有 PR（本機的 --base 分支）時，什麼都不發。",
+                "只要有一份沒通過，兩份都不發。",
+            ],
+        ),
+    ] {
+        for needle in needles {
+            assert!(half.contains(needle), "{language} section lacks {needle}");
+        }
+    }
+}
