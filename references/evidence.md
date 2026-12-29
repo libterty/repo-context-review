@@ -46,6 +46,16 @@ When the change adds or changes a cap on items, rows, bytes or time (a `LIMIT`, 
 - **Order with authorization.** Check whether the cap runs before or after a filter that removes what the recipient may not see. When it runs before, hidden items can push out visible ones. Report it as a finding when those visible items are dropped with no way to reach them: no continuation cursor, next page or truncation signal. If the project documents short pages as acceptable, ask instead. What the signal reveals is checked in the next item.
 - **The signal is output.** A gap, a count, a flag or an error code reaches the recipient like an item. When the project requires that results, counts or errors not reveal hidden data, each signal must depend only on data the recipient may see; report one that does not, even when the docs describe the counting as intended. When the project states no such requirement, ask whether the signal may reveal that hidden data exists.
 
+## Guides, runbooks and other procedures
+
+Apply this when the change adds or changes a procedure that people or scripts follow: a setup or removal guide, a runbook, a restore, rollback or migration procedure, or the commands in a doc. Walk it step by step, as the reader would run it. Each item is a finding when you can show the step and the code or doc line it conflicts with. When the outcome depends on an environment you cannot see, report it as unconfirmed and name the missing evidence.
+
+- **What each command assumes.** For each command, list what it takes for granted: paths such as `~` or `$HOME`, a remote name such as `origin`, the current directory, environment variables and the user it runs as. Compare each with what the code that the step configures actually reads. For example, a script may set `HOME` from the password database and drop `XDG_CONFIG_HOME`, or accept a remote under any name. Report a command that sets up, checks or removes something in a place the code does not read, and compare every other command in the procedure that touches the same files the same way.
+- **Inputs of each step.** For each step, list the data it needs and where that data comes from: the live system, an earlier step or a backup. Report a step whose input another part of the same document, or the code, says is not kept, such as a comparison against a copy that holds no record of the state being compared.
+- **Read, then act.** When a step or a statement reads a value and a later one acts on it (a sequence number, a permission or policy setting, a state flag), check whether the value can change in between and whether the change is caught before the act: a lock, one transaction whose isolation covers both, a recheck or a compare-and-set. Report a gap where a concurrent writer can change the value and the act still goes ahead. This applies to two statements in code as well as to two steps in a doc.
+- **Destructive statements.** For an `UPDATE`, `DELETE` or `TRUNCATE` in a procedure, check that the `WHERE` clause selects only the rows the procedure means to change. Compare it with the values real rows can hold. A placeholder value such as an all-zero hash can also appear in a real row. Report a clause that can match other rows.
+- **What must stay gone.** When the project has rules for data that must stay deleted, revoked or blocked, trace them through restore, rollback and migration steps as you would trace an access check through code. Report a step that can bring such data back or make it readable again.
+
 ## Project rules
 
 Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `CODEOWNERS` are read at the merge base, so the change under review cannot rewrite the rules it is checked against.
@@ -193,6 +203,16 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 - **訊號發得出來。** 變更或文件說明超過上限會怎樣時，確認產生訊號的程式碼看得到被上限截掉的項目。上限套在計數之前（先 `take(n)` 再算總數），訊號就永遠不會出現，要回報。
 - **跟授權的先後。** 檢查上限是套在過濾掉收件者不能看的資料之前還是之後。套在之前，被隱藏的項目會把看得到的擠掉。被擠掉的項目沒有任何方式拿到（沒有接續的 cursor、下一頁或截斷訊號）時，列為 finding。專案文件寫明某一頁筆數不足是可以接受的，就改成提問。訊號會透露什麼，在下一項檢查。
 - **訊號也是輸出。** gap、計數、旗標和錯誤代碼跟項目一樣會送到收件者手上。專案要求結果、計數或錯誤不能透露隱藏的資料時，每個訊號都只能取決於收件者看得到的資料；不符合就回報，即使文件說這樣計數是刻意的。專案沒有這類要求時，問訊號能不能透露有隱藏的資料存在。
+
+## 操作指南、runbook 和其他程序
+
+變更新增或修改了讓人或腳本照著做的程序時套用：安裝或移除指南、runbook、還原、回復或遷移程序，或文件裡的指令。照讀者實際執行的順序，一步一步走過。下列每一項，只要指得出是哪一步、跟哪一行程式碼或文件衝突，就是 finding。結果取決於你看不到的環境時，列為待確認，寫出缺哪份證據。
+
+- **每個指令的前提。** 逐一列出每個指令預設成立的事：`~` 或 `$HOME` 這類路徑、`origin` 這類 remote 名稱、目前所在的資料夾、環境變數，以及用哪個使用者執行。拿每一項跟這一步設定的程式實際讀的東西比對。例如，腳本可能從密碼資料庫設定 `HOME` 並拿掉 `XDG_CONFIG_HOME`，或接受任何名稱的 remote。指令在程式不會讀的位置設定、檢查或移除東西時就回報；程序裡碰到同一批檔案的其他指令，也要照同樣方式比對。
+- **每一步需要的資料。** 逐一列出每一步需要的資料，以及資料從哪裡來：正在運作的系統、前面的步驟或備份。同一份文件的其他段落或程式碼說這份資料沒有保存時就回報，例如拿來比對的副本，根本沒有記錄要比對的狀態。
+- **先讀，後用。** 某一步或某個 statement 讀了一個值，後面的步驟或 statement 才根據它動作時（序號、權限或政策設定、狀態旗標），檢查這個值在中間會不會變，以及動作前能不能發現：lock、隔離層級涵蓋兩者的同一個 transaction、重新檢查，或 compare-and-set。並行的寫入者能改掉這個值、動作卻照樣執行，就回報。程式碼裡的兩個 statement 和文件裡的兩個步驟都適用。
+- **破壞性的 statement。** 程序裡的 `UPDATE`、`DELETE` 或 `TRUNCATE`，要確認 `WHERE` 只選到程序要改的資料列。拿它跟實際資料列可能有的值比對。像全部是零的 hash 這種佔位值，真實的資料列也可能有。會選到其他資料列的條件就回報。
+- **必須保持消失的資料。** 專案有規則要求某些資料必須保持刪除、撤銷或封鎖時，像追蹤程式碼裡的存取檢查一樣，把這些規則追過還原、回復和遷移的步驟。某一步可能讓這種資料回來，或重新變得讀得到，就回報。
 
 ## 專案規則
 
