@@ -13,7 +13,7 @@ use common::{BIN, Fixture};
 const SKILL_DIR: &str = "skills/repo-context-review";
 /// Local-only profiles: ignored by git and never embedded in the public binary.
 const PRIVATE_PROFILES: &str = "references/projects/secrets";
-const DOCS: [&str; 9] = [
+const DOCS: [&str; 10] = [
     "SKILL.md",
     "references/evidence.md",
     "references/security.md",
@@ -22,6 +22,7 @@ const DOCS: [&str; 9] = [
     "references/report.md",
     "references/map.md",
     "references/profiles.md",
+    "references/kb.md",
     "references/projects/public/floci/profile.md",
 ];
 

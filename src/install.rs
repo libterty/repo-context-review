@@ -17,7 +17,7 @@ pub(crate) const AGENT_DIRS: [&str; 2] = [".agents", ".claude"];
 
 /// Relative path inside the skill directory and the embedded bytes. `review` also reads the
 /// embedded public profiles when the binary does not run from an install.
-pub(crate) const DOCS: [(&str, &[u8]); 9] = [
+pub(crate) const DOCS: [(&str, &[u8]); 10] = [
     ("SKILL.md", include_bytes!("../SKILL.md")),
     (
         "references/evidence.md",
@@ -44,6 +44,7 @@ pub(crate) const DOCS: [(&str, &[u8]); 9] = [
         "references/profiles.md",
         include_bytes!("../references/profiles.md"),
     ),
+    ("references/kb.md", include_bytes!("../references/kb.md")),
     (
         "references/projects/public/floci/profile.md",
         include_bytes!("../references/projects/public/floci/profile.md"),
