@@ -31,7 +31,7 @@ After the table, list scope changes: behavior in the diff that no ticket asks fo
 ## Findings and comments
 
 - A requirement that is `missing`, `partial` or `conflicts`, where the change claims to deliver it, is a finding. Put it in the findings list with the rest, ordered by severity, and write a draft comment that quotes the ticket wording exactly, except for an issue from another repository that is not public, as above.
-- If the PR description says the work is split and a requirement belongs to a later change, mark it `missing` with that note. It is not a finding when the PR leaves that ticket open (`Part of #N`, `Refs #N`). When the PR closes the ticket anyway, it is a finding: closing marks the requirement as delivered. Suggest finishing it or linking with `Part of #N` instead.
+- If the PR description says the work is split and a requirement belongs to a later change, mark it `missing` with that note. It is not a finding when the PR leaves that ticket open (`Part of #N`, `Refs #N`). When the PR closes the ticket anyway, it is a finding: closing marks the requirement as delivered. Suggest finishing it, or linking with `Part of #N` instead and removing the issue from Development.
 - A known limit or pending piece the PR description or its docs list ("no extra handling for confidential items", "budgets pending", "no recheck before sharing") is not settled by being written down. Compare it with the requirements and with the rules. One that contradicts a requirement of a ticket the PR closes marks that row `conflicts`, and it is a finding. One that breaks a [project rule](evidence.md#project-rules) or an `active` [profile rule](evidence.md#profile-rules), with no matching requirement row, is a finding under that rule. Only the ticket or rule itself can waive it.
 - A requirement that is unclear, or looks wrong, is a question for the ticket. Put it in the report, not in a PR comment.
 - Quote only the sentence you need. Do not copy customer data, credentials or internal details from a ticket into drafts, nor the wording of an issue from another repository that is not public (see above).
@@ -69,7 +69,7 @@ PR 會關閉的 issue 改用唯讀的 `gh issue view <N> --json title,body,comme
 ## Finding 和 comment
 
 - 變更聲稱要交付、但狀態是 `missing`、`partial` 或 `conflicts` 的需求，算 finding。跟其他 finding 一起依嚴重度排序，comment 草稿要照原文引用 ticket；其他 repo 裡不公開的 issue 例外，見上方。
-- PR 描述說明工作有拆分、這條需求屬於之後的變更時，標成 `missing` 並註明。PR 沒有關閉那張 ticket（`Part of #N`、`Refs #N`）時，不列為 finding。PR 照樣關閉那張 ticket 時就是 finding：關閉代表需求已經交付。建議把它做完，或改用 `Part of #N` 連結。
+- PR 描述說明工作有拆分、這條需求屬於之後的變更時，標成 `missing` 並註明。PR 沒有關閉那張 ticket（`Part of #N`、`Refs #N`）時，不列為 finding。PR 照樣關閉那張 ticket 時就是 finding：關閉代表需求已經交付。建議把它做完，或改用 `Part of #N` 連結，並把 issue 從 Development 移除。
 - PR 描述或文件列出的已知限制或待補項目（「機密資料沒有額外處理」「預算待定」「分享前不再檢查一次」），不會因為寫出來就算解決。拿它跟需求和規則比對。跟 PR 會關閉的 ticket 的需求矛盾，就把那一列標成 `conflicts`，列為 finding。違反[專案規則](evidence.md#專案規則)或 `active` 的[設定檔規則](evidence.md#設定檔規則)、又沒有對應的需求列時，依那條規則列為 finding。只有 ticket 或規則本身能豁免它。
 - 需求寫得不清楚或看起來有誤，是要回到 ticket 討論的問題。寫在報告裡，不要寫成 PR comment。
 - 只引用需要的那一句。不要把 ticket 裡的客戶資料、憑證或內部細節貼進 comment 草稿；也不要把其他 repo 裡不公開的 issue 的文字貼進草稿（見上方）。
