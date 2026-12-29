@@ -93,14 +93,13 @@ If your skill is installed under `~/.agents` instead, use `~/.agents/skills/repo
 ## What changes while it is on
 
 - The agent runs the script for every map, trace and review, and adds a `Knowledge base:` line to the report with the gaps it met. Items from the service are leads: the agent checks code items in the repository, and a finding never rests on an item alone.
-- PR reviews are not posted until you ask. The agent prints both drafts and ends with `Not posted: knowledge base enabled; ask to post to publish.`
-- The drafts cite only code that is public in the PR. Evidence IDs, ticket links and text from the service stay in the report. `repo-context-review check-draft --kb` refuses a draft that copies them, but not one that paraphrases them, so the agent's rules are what keep them out.
-- The code review has no inline comments, because `check-draft` checks only the two bodies: each finding stays in the review body with its file:line link.
-- When you ask to post, the agent runs the script again. Every run that first printed `"enabled": true` must print `"enabled": true` again, with results and no failed one. So a held review is not posted, even when you ask, when `results` is empty (the repository is not in `repos` or not synced, as with `kb_repo_not_mapped` and `kb_not_synced`, there is nothing to query, or the token or endpoint was refused), when any result failed, or when the script fails. Fix the cause and review again. Switching the knowledge base off after the drafts were held does not release them: review again.
-- When the script could not run, such as when the PR head is not in your clone and the agent reads the PR through `gh`, and a config file exists, the agent holds the drafts as if the knowledge base were on. When you ask to post, it runs the script again. If that prints `"enabled": false`, the drafts are posted, since they used no item. If the head is missing, the agent asks before fetching it, and posts nothing when the script still cannot run.
-- The agent saves each output of the script that prints `"enabled": true`, from any map, trace or review, in its own `mktemp` file under `/tmp`, readable only by you, and keeps it until the conversation ends: every review in that conversation checks its drafts against all of them. If one is lost, or the agent opened a locator, no review is posted in that conversation; review again in a new one. The agent writes the two drafts to `/tmp/repo-context-review-kb-draft.*` files and deletes them after posting or when you drop them. It cannot tell when a conversation ends, so the saved outputs stay until you run the cleanup command in [Turn it off and remove it](#turn-it-off-and-remove-it).
+- Once the script printed `"enabled": true` in a conversation, the agent posts nothing to GitHub for the rest of that conversation, even when you ask: no PR summary, no review, no inline comment and no edit of something it posted earlier. It prints both drafts and ends with `Not posted: knowledge base used in this conversation; post the drafts yourself, or review again in a new conversation with the knowledge base off.` It also writes no public profile in that conversation, such as `research … expose`.
+- The same holds when the script could not run and a config file exists, such as when the PR head is not in your clone and the agent reads the PR through `gh`: the agent cannot tell whether the knowledge base was used.
+- The drafts cite only code that is public in the PR. Evidence IDs, ticket links and text from the service stay in the report. `repo-context-review check-draft --kb` refuses a draft that copies them, but not one that paraphrases them, so the agent's rules are what keep them out. Read the drafts before you post them.
+- The code review has no inline comments, because you post the body yourself and `check-draft` checks only the two bodies: each finding stays in the review body with its file:line link.
+- The agent saves each output of the script that prints `"enabled": true`, from any map, trace or review, in its own `mktemp` file under `/tmp`, readable only by you, and keeps it until the conversation ends: every review in that conversation checks its drafts against all of them before printing them. If one is lost, or the agent opened a locator, it says the drafts could not be checked against everything it read; do not post them as they are. The agent writes the two drafts to `/tmp/repo-context-review-kb-draft.*` files and deletes them when you are done with them. It cannot tell when a conversation ends, so the saved outputs stay until you run the cleanup command in [Turn it off and remove it](#turn-it-off-and-remove-it).
 
-When the script prints `"enabled": false`, reviews and posting work exactly as before.
+When no run in a conversation printed `"enabled": true` and none failed while a config file exists, reviews and posting work exactly as before.
 
 ## Administrators
 
@@ -137,7 +136,7 @@ When it is on but nothing came back, the output has gaps instead:
 | `kb_unavailable` | The service did not answer in time. A proxy or a private CA is not supported yet. |
 | `kb_access_denied` | Ask the administrator whether the token may read this repository. |
 
-When the script exits non-zero, it prints why on stderr. The agent treats that run as unknown, so a held review is not posted:
+When the script exits non-zero, it prints why on stderr. The agent treats that run as unknown, so when a config file exists it posts nothing for the rest of that conversation:
 
 | Message | What to do |
 |---|---|
@@ -170,7 +169,7 @@ When the script exits non-zero, it prints why on stderr. The agent treats that r
 
 5. The script stays in each skill's `bin/`, and `install user` and the upgrade put it back. Without a config it connects to nothing. Removing the skill folders removes it with everything else.
 
-Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its draft files after posting. The agent keeps its saved outputs until the conversation ends, and since it cannot tell when that is, they stay behind. Drafts stay too when a session ends with drafts held, and an interrupted run can leave the script's folder, which can hold raw answers from the service. Remove them all with this cleanup command:
+Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its draft files when you are done with them. The agent keeps its saved outputs until the conversation ends, and since it cannot tell when that is, they stay behind. Drafts stay too when a session ends before you are done with them, and an interrupted run can leave the script's folder, which can hold raw answers from the service. Remove them all with this cleanup command:
 
 ```bash
 find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +

@@ -76,7 +76,7 @@ repo-context-review install project
 
 只要其中一個目的地已存在，安裝就會停止。更新前先備份並移開已安裝的目錄。要解除安裝，只需移除這些目錄。
 
-**選用的知識庫。** 自 1.9.0 起，在 macOS 或 Linux 上用 `install user` 安裝時，審查可以向團隊的知識庫服務查詢決策、ticket 和事故。沒寫設定檔就不會啟用。啟用期間，PR 審查要等你要求才會發出。設定與移除方式見[使用選用的知識庫](docs/guides/knowledge-base.zh-TW.md)。
+**選用的知識庫。** 自 1.9.0 起，在 macOS 或 Linux 上用 `install user` 安裝時，審查可以向團隊的知識庫服務查詢決策、ticket 和事故。沒寫設定檔就不會啟用。一段對話裡用過知識庫，Agent 在同一段對話裡不會再在 PR 上發任何東西，會把草稿印出來讓你自己發。設定與移除方式見[使用選用的知識庫](docs/guides/knowledge-base.zh-TW.md)。
 
 ## 在既有專案裡使用
 

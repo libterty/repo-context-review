@@ -93,14 +93,13 @@ skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.ag
 ## 啟用期間有什麼不同
 
 - 每次 map、trace、review，Agent 都會執行這支腳本，並在報告加一行 `知識庫：`，列出遇到的缺口。服務回傳的項目只是線索：程式碼項目 Agent 會回到 repo 查證，finding 也不會只靠一個項目成立。
-- PR 審查在你要求之前不會發出。Agent 會把兩份草稿印出來，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`
-- 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡。`repo-context-review check-draft --kb` 擋得下照抄這些內容的草稿，改寫過的抓不到，所以真正把它們擋在外面的是 Agent 的規則。
-- code review 沒有 inline comment，因為 `check-draft` 只檢查兩份本文：每個問題都留在 review 本文裡，附上 file:line 連結。
-- 你要求發出時，Agent 會再跑一次腳本。原本印出 `"enabled": true` 的每一次，再跑都要印出 `"enabled": true`、有結果，而且沒有任何一個失敗。所以 `results` 是空的（repo 不在 `repos` 裡或還沒同步，也就是 `kb_repo_not_mapped`、`kb_not_synced`，或沒有可以查的東西、token 或 endpoint 被拒絕）、有任何結果失敗，或腳本本身失敗時，就算你要求，暫停的審查也不會發出。修好原因之後再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出，要重新審一次。
-- 腳本跑不了（例如 PR 的 head 不在你的 clone 裡，Agent 改用 `gh` 讀 PR），而設定檔存在時，Agent 會當成知識庫啟用，把草稿暫停。你要求發出時，它會再跑一次腳本；印出 `"enabled": false` 就照常發出，因為草稿沒有用到任何項目。head 不在本機時，Agent 會先問過你才 fetch；腳本還是跑不了，就什麼都不發。
-- 不論是 map、trace 還是 review，腳本印出 `"enabled": true` 的輸出，Agent 都會各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，留到這段對話結束：這段對話裡的每次審查都要拿草稿和這些檔案逐一比對。有任何一份不見了，或 Agent 打開過 locator，這段對話裡就不會發出任何審查，要換一段新的對話重新審查。兩份草稿寫在 `/tmp/repo-context-review-kb-draft.*` 檔案裡，發出後或你說不要了就刪掉。Agent 沒辦法知道對話什麼時候結束，所以存下的輸出會一直留著，直到你執行[關閉與移除](#關閉與移除)裡的清理指令。
+- 一段對話裡只要腳本印出過 `"enabled": true`，Agent 在這段對話接下來都不會在 GitHub 上發任何東西，就算你要求也一樣：不發 PR summary、review、inline comment，先前發過的也不改。它會把兩份草稿印出來，最後一行寫 `未發出：這段對話用過知識庫；請自己發出草稿，或關閉知識庫後在新的對話裡重新審查。` 這段對話裡它也不會寫公開的設定檔，例如 `research … expose`。
+- 腳本跑不了而設定檔存在時也一樣，例如 PR 的 head 不在你的 clone 裡，Agent 改用 `gh` 讀 PR：Agent 沒辦法判斷有沒有用到知識庫。
+- 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡。`repo-context-review check-draft --kb` 擋得下照抄這些內容的草稿，改寫過的抓不到，所以真正把它們擋在外面的是 Agent 的規則。發出前請自己讀過草稿。
+- code review 沒有 inline comment，因為本文是你自己發，而 `check-draft` 只檢查兩份本文：每個問題都留在 review 本文裡，附上 file:line 連結。
+- 不論是 map、trace 還是 review，腳本印出 `"enabled": true` 的輸出，Agent 都會各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，留到這段對話結束：這段對話裡的每次審查，印出草稿前都要拿草稿和這些檔案逐一比對。有任何一份不見了，或 Agent 打開過 locator，它會說草稿沒辦法和讀過的所有內容比對，這時不要原封不動發出去。兩份草稿寫在 `/tmp/repo-context-review-kb-draft.*` 檔案裡，你用完就會刪掉。Agent 沒辦法知道對話什麼時候結束，所以存下的輸出會一直留著，直到你執行[關閉與移除](#關閉與移除)裡的清理指令。
 
-腳本印出 `"enabled": false` 時，審查和發出都和以前完全一樣。
+一段對話裡沒有任何一次印出 `"enabled": true`，也沒有在設定檔存在時失敗的執行，審查和發出都和以前完全一樣。
 
 ## 管理者
 
@@ -137,7 +136,7 @@ skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.ag
 | `kb_unavailable` | 服務沒有及時回應。目前還不支援 proxy 和私有憑證機構。 |
 | `kb_access_denied` | 問管理者這個 token 能不能讀這個 repo。 |
 
-腳本的 exit code 不是 0 時，原因會印在 stderr。Agent 會把那次執行當成狀態不明，暫停的審查也不會發出：
+腳本的 exit code 不是 0 時，原因會印在 stderr。Agent 會把那次執行當成狀態不明，設定檔存在時，這段對話接下來都不會發出任何東西：
 
 | 訊息 | 怎麼處理 |
 |---|---|
@@ -170,7 +169,7 @@ skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.ag
 
 5. 腳本會留在每個 skill 的 `bin/` 裡，`install user` 和升級也會把它放回去。沒有設定檔，它什麼都不會連。移除 skill 資料夾，它就跟著其他檔案一起移除。
 
-除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，Agent 發出後會刪掉草稿檔。Agent 存下的輸出要留到這段對話結束，而它沒辦法知道對話什麼時候結束，所以這些檔案會留下來。session 結束時還有暫停的草稿，草稿檔也會留下來；執行中途被打斷，腳本的資料夾也可能留下來，裡面可能有服務回傳的原始內容。用這個清理指令全部刪掉：
+除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，你用完草稿，Agent 就會刪掉草稿檔。Agent 存下的輸出要留到這段對話結束，而它沒辦法知道對話什麼時候結束，所以這些檔案會留下來。session 結束時你還沒用完草稿，草稿檔也會留下來；執行中途被打斷，腳本的資料夾也可能留下來，裡面可能有服務回傳的原始內容。用這個清理指令全部刪掉：
 
 ```bash
 find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +

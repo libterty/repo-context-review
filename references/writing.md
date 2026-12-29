@@ -2,7 +2,7 @@
 
 This guide covers the map, trace and review reports and the PR comment drafts that follow a review. The first section applies to both. The sections after it add rules for PR comments only.
 
-The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review always ends with two drafts, even when it has no findings: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. For a GitHub PR, both go on the PR in the same run by default: the PR summary as a comment, then the code review as a submitted review ([Publish the summary and the review](#publish-the-summary-and-the-review)). They stay in the reply only when the user asks for that, or while the knowledge base is enabled and the user has not asked to post ([knowledge base evidence](kb.md#drafts-and-posting)). Never post anything else from a review, such as a summary you wrote yourself.
+The review report and the PR comment have different readers. The report goes to the person who asked for the review. It keeps the evidence, the commands that were run, the coverage gaps and anything still unverified. The PR comment goes to the author. It says what breaks, why, and what to change. A PR or branch review always ends with two drafts, even when it has no findings: a PR summary and a code review with its inline comments ([Posted review](#posted-review)). Local reviews of staged or worktree changes get them only on request. For a GitHub PR, both go on the PR in the same run by default: the PR summary as a comment, then the code review as a submitted review ([Publish the summary and the review](#publish-the-summary-and-the-review)). They stay in the reply only when the user asks for that, or in a conversation that used the knowledge base, where nothing is posted even when the user asks ([knowledge base evidence](kb.md#drafts-and-posting)). Never post anything else from a review, such as a summary you wrote yourself.
 
 ## Rules for reports and comments
 
@@ -53,7 +53,7 @@ Both bodies use `<details>` sections so a reader can open only what they need. G
 
 - Put a blank line after `<summary>…</summary>`, and after `<dd>` if you indent with `<dl><dd>`, before any Markdown. Without it, lists, tables, fences and links show as raw text.
 - Put a blank line before `</details>` when the section ends with Markdown.
-- Inside `<summary>` write HTML only: `<code>` for badges, `<b>` for bold, `<a href="…">` for a link; while the knowledge base is enabled, put the link in the section body as Markdown instead ([Drafts and posting](kb.md#drafts-and-posting)). Markdown inside `<summary>` is not rendered. Escape `<` as `&lt;` inside HTML, such as `<code>🕐 &lt;10 Minutes</code>`.
+- Inside `<summary>` write HTML only: `<code>` for badges, `<b>` for bold, `<a href="…">` for a link; in a conversation that used the knowledge base, put the link in the section body as Markdown instead ([Drafts and posting](kb.md#drafts-and-posting)). Markdown inside `<summary>` is not rendered. Escape `<` as `&lt;` inside HTML, such as `<code>🕐 &lt;10 Minutes</code>`.
 - Use only tags GitHub keeps: `details`, `summary`, `code`, `b`, `sub`, `br`, `pre`, `a`, `dl`, `dd`. No styles, scripts or images.
 - A Mermaid fence inside `<details>` renders when the section is opened. Check it on the rendered page.
 
@@ -159,7 +159,7 @@ Each finding is a collapsed section:
 - Then the description: what a user or operator would observe, the cause, and the evidence, in a short paragraph.
 - Then a collapsed `Fix prompt` section with a fenced `text` block the author can paste into their own coding agent. It has three parts: `Issue` (one or two sentences), `Focus lines` (one bullet per range, as `path[start-end]` or `path[line]` with repository-relative paths and head line numbers; for a deleted line write `path[line] (deleted, base)`), and `Recommended fix` (what to change and which test to add). Write it so it stands alone: no links, no reviewer context, nothing from a private profile, and no step that pushes, posts, deletes data or reaches the network.
 
-Each finding that has a line to change also gets an inline comment, as before ([One finding, one comment](#one-finding-one-comment)). The inline comment stays short; the finding in the body carries the description and the fix prompt. While the knowledge base is enabled there are no inline comments: each finding stays in the body with its file:line link ([Drafts and posting](kb.md#drafts-and-posting)).
+Each finding that has a line to change also gets an inline comment, as before ([One finding, one comment](#one-finding-one-comment)). The inline comment stays short; the finding in the body carries the description and the fix prompt. In a conversation that used the knowledge base there are no inline comments: each finding stays in the body with its file:line link ([Drafts and posting](kb.md#drafts-and-posting)).
 
 For the diagram:
 
@@ -186,7 +186,7 @@ After the review is posted, check the rendered diagram.
 1. Open the PR page in a browser and find the review.
 2. Expand its Diagram section if it is collapsed.
 3. Look at the drawn diagram, such as in a screenshot, and compare each node and edge label with the source. The page's text is always complete, even where the drawing cuts a label off, so reading the text proves nothing.
-4. If a label is cut off, shorten or reword it, and check that the flowchart starts with the `init` line above. Update the review body with `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` and `body`, after `check-draft` passes on the new file in the same command, and check again. While the knowledge base is enabled, do not edit the review: say in your reply which label is cut ([Drafts and posting](kb.md#drafts-and-posting)).
+4. If a label is cut off, shorten or reword it, and check that the flowchart starts with the `init` line above. Update the review body with `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` and `body`, after `check-draft` passes on the new file in the same command, and check again. In a conversation that used the knowledge base nothing is posted, so skip this check and say so ([Drafts and posting](kb.md#drafts-and-posting)).
 
 Say in your reply whether you checked the rendered diagram, and how, such as "checked in a browser screenshot: all 6 labels show in full". If you have no browser tool, say plainly that the diagram was not checked on the rendered page, and give the user the PR link to check it. Never say it was checked when it was not.
 
@@ -195,13 +195,13 @@ Say in your reply whether you checked the rendered diagram, and how, such as "ch
 After a review of a GitHub PR, publish both bodies in the same run, without waiting to be asked: the PR summary as a PR comment, then the code review as a submitted review with its inline comments. Do this when there are no findings too. Print both bodies in your reply as well.
 
 - Post nothing when the user says not to post or asks for drafts only, or when the review has no PR (a local `--base` branch). Print both drafts and say they were not posted.
-- While the knowledge base is enabled, post nothing until the user asks, and end with `Not posted: knowledge base enabled; ask to post to publish.` While it is enabled, the drafts are always plain Markdown, and the code review has no inline comments: each finding stays in the body with its file:line link. Before you print them, check both bodies with `--kb` against every saved output, as in [Drafts and posting](kb.md#drafts-and-posting). When the user asks, follow that section: run the script again, apply the gate, check both bodies against every new output, then post.
+- In a conversation that used the knowledge base, post nothing, even when the user asks, and end with `Not posted: knowledge base used in this conversation; post the drafts yourself, or review again in a new conversation with the knowledge base off.` The drafts are then always plain Markdown, and the code review has no inline comments, since the user posts the body: each finding stays in it with its file:line link. Before you print them, check both bodies with `--kb` against every saved output, as in [Drafts and posting](kb.md#drafts-and-posting).
 - If the head moved after the review, review the new head again before you post. Never post a draft made for another commit, and never write a shorter substitute.
 - Run `repo-context-review check-draft` on both bodies before anything is posted: `--kind summary` and `--kind review`, both with `--head` set to the full reviewed head SHA and `--base` set to the full SHA of the merge base the review links old content to (`old` in the review JSON). It also checks that each body ends with its marker for that SHA, so a body posted without it, or with a stale one, cannot be found by the next run and posted twice. Post only a body that passed, unchanged, in the same command as the check. If either body fails, post neither; fix what it lists and check again. It also prints `Warning: not found at …` for each backticked name that neither commit contains. Warnings do not block posting, but check each warned name: fix a misspelled or invented name, and keep it only when you have confirmed where it comes from.
 - When the score line has `(5/5 once CI passes)`, read the check runs on the reviewed commit once more after both bodies pass `check-draft`, as in the [CI passed](report.md#confidence-score) merge check:
   - Every check finished and passed: raise the score to 5, drop `(5/5 once CI passes)`, rewrite the reason, and run `check-draft` again.
   - A check failed: drop `(5/5 once CI passes)`, name the failed check in the reason, run `check-draft` again, and tell the user, because a failing build or test may point at a problem the review missed.
-  - Checks still running: ask the user whether to post after CI finishes, or to post now and update the score once CI finishes. To wait, watch the checks, for example with `gh pr checks <number> --watch`, then apply the two cases above before posting. When no one can answer, such as in a scheduled run, post now. While the knowledge base is enabled, wait for CI; never post now to update later ([Drafts and posting](kb.md#drafts-and-posting)).
+  - Checks still running: ask the user whether to post after CI finishes, or to post now and update the score once CI finishes. To wait, watch the checks, for example with `gh pr checks <number> --watch`, then apply the two cases above before posting. When no one can answer, such as in a scheduled run, post now. In a conversation that used the knowledge base nothing is posted, so do not ask: print the drafts with the score as it stands ([Drafts and posting](kb.md#drafts-and-posting)).
   This is the one question before posting; in every other case the bodies go out without asking.
 - Before you post, read what is already on the PR, so a rerun or a retry never posts an entry twice. Your login is `gh api user --jq .login`. List with `--paginate`, so an entry past the first page still counts: `gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` and `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`. Count only entries whose `user.login` is yours.
   - A PR summary is already posted when one of your comments has the marker `<!-- repo-context-review summary sha=<full head sha> -->`.
@@ -215,8 +215,8 @@ After a review of a GitHub PR, publish both bodies in the same run, without wait
 - Retry a `gh` call that fails with a transient error up to 3 more times, waiting 2, 4 and then 8 seconds: a host name that does not resolve, a TLS handshake timeout, a connection reset, or an HTTP 5xx. Never retry a 4xx, such as 403 or 422; report it. Before you retry a post, read the PR again as above: a request that timed out may still have been stored. If that read fails too, stop: post nothing more, and say in the status line which entry may or may not be posted.
 - Read both back by id: `GET /repos/{owner}/{repo}/issues/comments/{comment_id}` and `GET /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`. The comment's `body` matches the summary file. The review's `body` matches the review file, its `commit_id` is the reviewed head, and its `state` is `COMMENTED` (`APPROVED` or `CHANGES_REQUESTED` when the user asked for that).
 - End your reply with one status line that names each step and its result, followed by both links (each entry's `html_url`), such as `Published: summary posted, review submitted (COMMENT), both read back. Summary: <link> · Review: <link>`. When a step failed, name the entry that is missing, the step that failed and the error `gh` returned, such as `Not published: summary posted; review not submitted (HTTP 502 after 3 retries). Summary: <link>`. Never call the review published while an entry is missing.
-- To change a body after it is posted, run `check-draft` on the new file and send it in the same command: `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}` for the summary, `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body` for the review. Inline comments are not changed that way. Never change or delete an entry you did not post. While the knowledge base is enabled, never change a posted body ([Drafts and posting](kb.md#drafts-and-posting)).
-- When you posted a review with `(5/5 once CI passes)`, update it once CI on the reviewed commit finishes. Update only a review that has your marker for that commit. Change the score line as above, 5/5 when every check passed or 4/5 naming the failed check, and add one line under it that says what changed and which CI run it rests on, such as `<sub>Score updated after CI: every check passed on 3f1c9a7 (<run link>); it was 4/5 when posted.</sub>`. Run `check-draft` on the new body and send it with `PUT` as above in the same command, then read it back. If the session ends before CI finishes, say in the status line that the score is still 4/5 and which review to update. While the knowledge base is enabled, no review goes out before CI finishes, so there is none to update ([Drafts and posting](kb.md#drafts-and-posting)).
+- To change a body after it is posted, run `check-draft` on the new file and send it in the same command: `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}` for the summary, `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` with `body` for the review. Inline comments are not changed that way. Never change or delete an entry you did not post. In a conversation that used the knowledge base, never change a posted body, even one posted before it was used ([Drafts and posting](kb.md#drafts-and-posting)).
+- When you posted a review with `(5/5 once CI passes)`, update it once CI on the reviewed commit finishes. Update only a review that has your marker for that commit. Change the score line as above, 5/5 when every check passed or 4/5 naming the failed check, and add one line under it that says what changed and which CI run it rests on, such as `<sub>Score updated after CI: every check passed on 3f1c9a7 (<run link>); it was 4/5 when posted.</sub>`. Run `check-draft` on the new body and send it with `PUT` as above in the same command, then read it back. If the session ends before CI finishes, say in the status line that the score is still 4/5 and which review to update. In a conversation that used the knowledge base, do not update it: say in the status line which review still shows 4/5 ([Drafts and posting](kb.md#drafts-and-posting)).
 
 ### Links to evidence
 
@@ -299,13 +299,13 @@ What the drafts do with them:
 8. On the rendered page, does every `<details>` section open with its lists, tables and diagram rendered, not shown as raw Markdown?
 9. Does any inline comment or finding repeat an open thread, or raise a settled one again without saying what got worse?
 10. Does every file, type, function and domain concept go by the name the repository uses at the reviewed commit, or at the base for a name the change removes or renames, not a word you made up?
-11. With the knowledge base enabled, does any draft repeat, link or name a knowledge base item, or use HTML beyond the bare layout tags, such as `<a href>` in `<summary>`, and does the code review have inline comments ([Drafts and posting](kb.md#drafts-and-posting))?
+11. In a conversation that used the knowledge base, does any draft repeat, link or name a knowledge base item, or use HTML beyond the bare layout tags, such as `<a href>` in `<summary>`, does the code review have inline comments, and does the reply end with the not-posted line instead of posting ([Drafts and posting](kb.md#drafts-and-posting))?
 
 # 寫出讓人看得懂、能直接動手的報告和 PR comment
 
 這份指引適用於 map、trace、review 的報告，以及審查後附上的 PR comment 草稿。第一節兩者都適用，後面幾節是 PR comment 另外要守的規則。
 
-審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面一定附上兩份草稿，沒有問題也一樣：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。審查 GitHub 上的 PR 時，預設在同一次執行裡把兩份都發到 PR 上：PR summary 發成 comment，接著把 code review 送出成 review（見[發出 summary 和 review](#發出-summary-和-review)）。只有使用者要求時，或知識庫啟用、使用者還沒要求發出時，才只留在回覆裡（見[使用知識庫證據](kb.md#草稿與發出)）。審查結果不要用其他形式發到 PR 上，例如自己另外寫的摘要。
+審查報告和 PR comment 的讀者不同。報告寫給要求審查的人，保留證據、跑過的指令、沒掃到的範圍和還沒驗證的地方。PR comment 寫給 PR 作者，只講哪裡會壞、為什麼、要怎麼改。審查 PR 或分支時，報告後面一定附上兩份草稿，沒有問題也一樣：PR summary，以及 code review 和底下的 inline comment（見[發到 PR 上的內容](#發到-pr-上的內容)）。審查本機的暫存或工作區修改時，使用者要求才寫。審查 GitHub 上的 PR 時，預設在同一次執行裡把兩份都發到 PR 上：PR summary 發成 comment，接著把 code review 送出成 review（見[發出 summary 和 review](#發出-summary-和-review)）。只有使用者要求時，或這段對話用過知識庫時（這時就算使用者要求也什麼都不發），才只留在回覆裡（見[使用知識庫證據](kb.md#草稿與發出)）。審查結果不要用其他形式發到 PR 上，例如自己另外寫的摘要。
 
 ## 報告和 comment 共用的規則
 
@@ -358,7 +358,7 @@ What the drafts do with them:
 
 - `<summary>…</summary>` 後面先空一行，用 `<dl><dd>` 縮排的話 `<dd>` 後面也要空一行，再接 Markdown。沒空行的話，條列、表格、程式碼區塊和連結都會變成原始文字。
 - 區塊最後是 Markdown 時，`</details>` 前面也要空一行。
-- `<summary>` 裡面只能寫 HTML：標籤用 `<code>`，粗體用 `<b>`，連結用 `<a href="…">`；知識庫啟用時改用 Markdown 把連結寫在段落內文（見[草稿與發出](kb.md#草稿與發出)）。`<summary>` 裡寫 Markdown 不會顯示。HTML 裡的 `<` 要寫成 `&lt;`，例如 `<code>🕐 &lt;10 Minutes</code>`。
+- `<summary>` 裡面只能寫 HTML：標籤用 `<code>`，粗體用 `<b>`，連結用 `<a href="…">`；這段對話用過知識庫時，改用 Markdown 把連結寫在段落內文（見[草稿與發出](kb.md#草稿與發出)）。`<summary>` 裡寫 Markdown 不會顯示。HTML 裡的 `<` 要寫成 `&lt;`，例如 `<code>🕐 &lt;10 Minutes</code>`。
 - 只用 GitHub 會保留的標籤：`details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd`。不要用 style、script 或圖片。
 - 放在 `<details>` 裡的 Mermaid 區塊，打開區塊就會顯示。要在 PR 頁面上確認。
 
@@ -464,7 +464,7 @@ https://github.com/<owner>/<repo>/pull/<number>/files#diff-<路徑的 sha256>
 - 接著一小段說明：使用者或維運會看到什麼、原因和證據。
 - 最後是收合的 `Fix prompt` 區塊，放一個 `text` 程式碼區塊，讓作者貼給自己的 coding agent。分成三段：`Issue`（一到兩句）、`Focus lines`（一個範圍一點，寫成 `path[start-end]` 或 `path[line]`，路徑從 repo 根目錄算，行號用 head 的；被刪掉的行寫 `path[line] (deleted, base)`），和 `Recommended fix`（要改什麼、要加哪個測試）。內容要能單獨看懂：不放連結、不放審查過程、不放私有設定檔的內容，也不要有 push、發文、刪資料或連網的步驟。
 
-有要改的行的 finding，照舊另外發一則 inline comment（見[一個問題一則 comment](#一個問題一則-comment)）。inline comment 維持簡短，說明和 fix prompt 放在本文的 finding 裡。知識庫啟用時沒有 inline comment，每個 finding 都留在本文，附上 file:line 連結（見[草稿與發出](kb.md#草稿與發出)）。
+有要改的行的 finding，照舊另外發一則 inline comment（見[一個問題一則 comment](#一個問題一則-comment)）。inline comment 維持簡短，說明和 fix prompt 放在本文的 finding 裡。這段對話用過知識庫時沒有 inline comment，每個 finding 都留在本文，附上 file:line 連結（見[草稿與發出](kb.md#草稿與發出)）。
 
 圖的規則：
 
@@ -491,7 +491,7 @@ review 發出後，檢查畫出來的圖。
 1. 用瀏覽器打開 PR 頁面，找到這份 review。
 2. Diagram 區塊收起來的話，把它展開。
 3. 看畫出來的圖（例如截圖），把每個節點和連線的標籤跟原始碼對一遍。就算畫面上的標籤被切掉，頁面裡的文字還是完整的，所以讀文字證明不了什麼。
-4. 有標籤被切掉時，把它縮短或換個說法，並確認 flowchart 開頭有上面那行 `init`。新的檔案先在同一個指令裡通過 `check-draft`，再用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body` 更新 review 本文，然後再檢查一次。知識庫啟用時不要改 review，在回覆裡說是哪個標籤被切掉（見[草稿與發出](kb.md#草稿與發出)）。
+4. 有標籤被切掉時，把它縮短或換個說法，並確認 flowchart 開頭有上面那行 `init`。新的檔案先在同一個指令裡通過 `check-draft`，再用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body` 更新 review 本文，然後再檢查一次。這段對話用過知識庫時什麼都不發，這一步就跳過，並在回覆裡說沒有檢查（見[草稿與發出](kb.md#草稿與發出)）。
 
 回覆裡要說有沒有檢查畫出來的圖、怎麼檢查的，例如「用瀏覽器截圖檢查過：6 個標籤都完整顯示」。沒有瀏覽器工具時，直接說沒有在 PR 頁面上檢查圖，並附上 PR 連結請使用者自己看。沒檢查就不能說檢查過。
 
@@ -500,13 +500,13 @@ review 發出後，檢查畫出來的圖。
 審查 GitHub 上的 PR 後，不用等使用者要求，就在同一次執行裡把兩份都發出：PR summary 發成 PR comment，接著把 code review 連同 inline comment 送出成 review。沒有問題時也一樣。兩份內容也都要印在回覆裡。
 
 - 使用者說不要發、只要草稿，或這次審查沒有 PR（本機的 `--base` 分支）時，什麼都不發。兩份草稿照樣印出，並說明沒有發出。
-- 知識庫啟用時，使用者要求之前什麼都不發，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。` 啟用期間草稿一律用純 Markdown 寫，code review 也沒有 inline comment，每個 finding 都留在本文，附上 file:line 連結。印出之前，照[草稿與發出](kb.md#草稿與發出)用每份存下的輸出加 `--kb` 檢查兩份本文。使用者要求後照同一段做：再跑一次腳本、套用發出條件、用每份新的輸出檢查兩份本文，然後發出。
+- 這段對話用過知識庫時，就算使用者要求也什麼都不發，最後一行寫 `未發出：這段對話用過知識庫；請自己發出草稿，或關閉知識庫後在新的對話裡重新審查。` 這時草稿一律用純 Markdown 寫，code review 也沒有 inline comment，因為本文是使用者自己發：每個 finding 都留在本文，附上 file:line 連結。印出之前，照[草稿與發出](kb.md#草稿與發出)用每份存下的輸出加 `--kb` 檢查兩份本文。
 - 審查之後 head 有變，先重新審查新的 head 再發。不要發針對其他 commit 寫的草稿，也不要自己另外寫一份精簡版。
 - 發出任何東西之前，兩份本文都先跑 `repo-context-review check-draft`：`--kind summary` 和 `--kind review`，`--head` 都帶審查的 head 完整 SHA，`--base` 都帶審查時舊內容連結用的 merge base 完整 SHA（review JSON 的 `old`）。它也會檢查每份本文的結尾是不是那個 SHA 的記號；少了記號或記號是舊的 SHA，下一次執行就找不到這份已經發出的內容，會再發一次。只發通過檢查的本文，內容不要再改，而且要和檢查寫在同一個指令。只要有一份沒通過，兩份都不發；照它列出的問題修正後再檢查一次。兩個 commit 都找不到的 backtick 名稱，它會各印一行 `Warning: not found at …`。Warning 不會擋住發文，但每個被警告的名稱都要查過：拼錯或不存在的名稱要改掉，確認過出處的才保留。
 - 分數那一行有 `(5/5 once CI passes)` 時，兩份本文都通過 `check-draft` 之後，照[CI 通過](report.md#confidence-score-1)那項合併前檢查，再讀一次審查的 commit 上的 check run：
   - 全部跑完而且都通過：分數改成 5，拿掉 `(5/5 once CI passes)`，改寫理由，再跑一次 `check-draft`。
   - 有檢查失敗：拿掉 `(5/5 once CI passes)`，在理由裡寫出失敗的是哪一項，再跑一次 `check-draft`，並告訴使用者，因為建置或測試失敗可能代表審查漏掉了問題。
-  - 還在跑：問使用者要等 CI 跑完再發，還是先發、等 CI 跑完再更新分數。要等的話，就盯著檢查跑完，例如用 `gh pr checks <number> --watch`，再照上面兩種情況處理後發出。沒有人可以回答時（例如排程執行），就先發。知識庫啟用時要等 CI 跑完，不要先發再更新（見[草稿與發出](kb.md#草稿與發出)）。
+  - 還在跑：問使用者要等 CI 跑完再發，還是先發、等 CI 跑完再更新分數。要等的話，就盯著檢查跑完，例如用 `gh pr checks <number> --watch`，再照上面兩種情況處理後發出。沒有人可以回答時（例如排程執行），就先發。這段對話用過知識庫時什麼都不發，所以不用問，草稿照目前的分數印出來（見[草稿與發出](kb.md#草稿與發出)）。
   這是發出前唯一要問的問題，其他情況都直接發，不用問。
 - 發出前，先讀 PR 上已經有什麼，重跑或重試時才不會重複發。自己的帳號用 `gh api user --jq .login` 查。列表要加 `--paginate`，第一頁以後的內容才不會漏掉：`gh api --paginate repos/{owner}/{repo}/issues/{number}/comments` 和 `gh api --paginate repos/{owner}/{repo}/pulls/{number}/reviews`。只算 `user.login` 是自己的那些。
   - 自己的 comment 裡，有一則帶著記號 `<!-- repo-context-review summary sha=<完整 head SHA> -->`，就代表 PR summary 已經發過。
@@ -520,8 +520,8 @@ review 發出後，檢查畫出來的圖。
 - `gh` 遇到暫時性的錯誤時，最多再試 3 次，分別等 2、4、8 秒：主機名稱解析不到、TLS handshake timeout、連線被重設，或 HTTP 5xx。4xx（例如 403、422）一律不重試，直接回報。重試發出之前，照上面的方式再讀一次 PR：逾時的 request 可能其實已經存進去了。這次讀取也失敗時就停下來，不再發任何東西，並在狀態那一行說明哪一份不確定有沒有發出。
 - 用 id 把兩份都讀回來：`GET /repos/{owner}/{repo}/issues/comments/{comment_id}` 和 `GET /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}`。comment 的 `body` 要和 summary 檔案一致。review 的 `body` 要和 review 檔案一致，`commit_id` 是審查的 head，`state` 是 `COMMENTED`（使用者要求核准或要求修改時是 `APPROVED` 或 `CHANGES_REQUESTED`）。
 - 回覆最後用一行狀態列出每一步和結果，後面附兩份的連結（各自的 `html_url`），例如 `已發出：summary 已發、review 已送出（COMMENT）、兩份都讀回確認。Summary：<連結> · Review：<連結>`。有一步失敗時，寫出缺哪一份、哪一步失敗、`gh` 回的錯誤，例如 `未完成：summary 已發；review 沒有送出（重試 3 次後仍是 HTTP 502）。Summary：<連結>`。還缺一份時，不能說已經發出。
-- 發出後要改本文，新的檔案先跑 `check-draft`，並在同一個指令裡送出：summary 用 `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}`，review 用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`。inline comment 不能用這個方式改。不是你發的內容，不要改也不要刪。知識庫啟用時，已經發出的本文一律不改（見[草稿與發出](kb.md#草稿與發出)）。
-- 帶著 `(5/5 once CI passes)` 發出的 review，等審查的 commit 上的 CI 跑完後要更新。只更新有自己那個 commit 記號的 review。分數那一行照上面改：全部通過就改成 5/5，有失敗就維持 4/5 並寫出失敗的檢查；再在下面加一行，寫出改了什麼、依據哪一次 CI，例如 `<sub>Score updated after CI: every check passed on 3f1c9a7 (<run link>); it was 4/5 when posted.</sub>`。新的本文先跑 `check-draft`，在同一個指令裡照上面用 `PUT` 送出，再讀回來確認。CI 還沒跑完這次執行就結束的話，在狀態那一行寫出分數還是 4/5，以及要更新哪一份 review。知識庫啟用時，CI 跑完之前不會發出 review，所以沒有要更新的（見[草稿與發出](kb.md#草稿與發出)）。
+- 發出後要改本文，新的檔案先跑 `check-draft`，並在同一個指令裡送出：summary 用 `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}`，review 用 `PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}` 帶 `body`。inline comment 不能用這個方式改。不是你發的內容，不要改也不要刪。這段對話用過知識庫時，已經發出的本文一律不改，用知識庫之前發的也一樣（見[草稿與發出](kb.md#草稿與發出)）。
+- 帶著 `(5/5 once CI passes)` 發出的 review，等審查的 commit 上的 CI 跑完後要更新。只更新有自己那個 commit 記號的 review。分數那一行照上面改：全部通過就改成 5/5，有失敗就維持 4/5 並寫出失敗的檢查；再在下面加一行，寫出改了什麼、依據哪一次 CI，例如 `<sub>Score updated after CI: every check passed on 3f1c9a7 (<run link>); it was 4/5 when posted.</sub>`。新的本文先跑 `check-draft`，在同一個指令裡照上面用 `PUT` 送出，再讀回來確認。CI 還沒跑完這次執行就結束的話，在狀態那一行寫出分數還是 4/5，以及要更新哪一份 review。這段對話用過知識庫時不要更新，在狀態那一行寫出哪一份 review 還是 4/5（見[草稿與發出](kb.md#草稿與發出)）。
 
 ### 證據連結
 
@@ -604,7 +604,7 @@ gh api repos/<parent-owner>/<parent-repo>/commits/<head>/pulls --paginate --jq '
 8. 在 PR 頁面上，每個 `<details>` 區塊打開後，條列、表格和圖都有正常顯示，而不是原始的 Markdown 嗎？
 9. 有沒有 inline comment 或 finding 重複了還沒解決的討論串，或重提已經處理的問題卻沒寫出哪裡變糟？
 10. 每個檔案、型別、函式和領域概念，用的都是審查的 commit 上 repo 裡的名字（PR 刪掉或改名的名字看 base 上的），不是自己造的詞嗎？
-11. 知識庫啟用時，有沒有草稿重複、連到或寫出知識庫項目，或用了不帶屬性的排版標籤以外的 HTML，例如 `<summary>` 裡的 `<a href>`？code review 有沒有 inline comment（見[草稿與發出](kb.md#草稿與發出)）？
+11. 這段對話用過知識庫時，有沒有草稿重複、連到或寫出知識庫項目，或用了不帶屬性的排版標籤以外的 HTML，例如 `<summary>` 裡的 `<a href>`？code review 有沒有 inline comment？回覆最後是不是寫了未發出那一行，而不是發出去（見[草稿與發出](kb.md#草稿與發出)）？
 
 ## 範例
 
