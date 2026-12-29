@@ -656,3 +656,21 @@ fn quoted_code_passes_only_when_the_repository_has_it() {
         (Some(1), copied(no, '8'))
     );
 }
+
+// ---- outward items (pilot: blocked like internal ones) ----
+
+#[test]
+fn outward_items_are_blocked_in_the_pilot() {
+    let fx = plain();
+    let mut outward = ticket_item();
+    outward["use"] = json!("outward");
+    outward["sensitivity"] = json!("public");
+    let draft = summary_with(TICKET_EXCERPT);
+    let no = line_of(&draft, "Finance");
+    // An item marked outward in the answer to the internal request is internal.
+    let kb = enabled(&[("internal", vec![outward.clone()])]);
+    assert_eq!(run_json(&fx, &kb, &draft), (Some(1), copied(no, '1')));
+    // An outward item of the outward request is blocked too for now.
+    let kb = enabled(&[("outward", vec![outward])]);
+    assert_eq!(run_json(&fx, &kb, &draft), (Some(1), copied(no, '1')));
+}

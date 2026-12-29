@@ -190,6 +190,16 @@ mod run {
             0,
             "repo-context-review check-draft --kind summary --head abc --base abc summary.md && gh pr comment 1 --body-file summary.md",
         ),
+        // `--kb FILE` before the draft: the draft is still the last word, so it counts. After
+        // the draft, the knowledge base file is the last word and the draft is not checked.
+        (
+            0,
+            "repo-context-review check-draft --kind summary --head abc --kb /tmp/kb.json summary.md && gh pr comment 1 --body-file summary.md",
+        ),
+        (
+            2,
+            "repo-context-review check-draft --kind summary --head abc summary.md --kb kb.json && gh pr comment 1 --body-file summary.md",
+        ),
         // A relative path is read from where `cd` left the command.
         (2, "cd sub && gh issue comment 1 --body-file reply.md"),
         (0, "cd sub && gh issue comment 1 --body-file ../reply.md"),
