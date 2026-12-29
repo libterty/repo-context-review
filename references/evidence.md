@@ -24,7 +24,7 @@ For a renamed event field, verify that the new producer and the old consumer can
 
 Tests, fixtures, comments and docs that the change adds or modifies show what the author intended. They do not show that the behavior is correct, so they cannot rule out a regression. To drop a claim, cite evidence from outside the change: pre-existing tests, specs or ADRs, the linked issue's acceptance criteria, or how a consumer actually behaves. Without it, keep the claim as unconfirmed and name the missing evidence.
 
-When the docs and the code of a change disagree, the same evidence decides which side is wrong. Check the linked issue's acceptance criteria, specs and the docs at the base first. The acceptance criteria and specs take precedence; the docs at the base count only where they do not conflict with those. If the acceptance criteria and specs conflict with each other, report the mismatch and ask which behavior is intended. If that evidence asks for what the docs say, the code is the bug: report the behavior and do not propose a doc-only fix. Propose changing the docs only when that evidence supports the code. Without it, report the mismatch and ask which behavior is intended.
+When the docs and the code of a change disagree, decide which side is wrong only when the linked issue's acceptance criteria or a spec clearly supports one side. If it supports the docs, the code is the bug: report the behavior and do not propose a doc-only fix. If it supports the code, propose changing the docs. Otherwise (no such evidence, or the criteria and specs disagree), report the mismatch and ask which behavior is intended.
 
 ## Fixes of existing findings
 
@@ -158,7 +158,7 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 
 這次變更新增或修改的測試、fixture、註解和文件，只能說明作者想要什麼行為，不能證明行為正確，所以不能拿來推翻疑點。要撤回疑點，需要變更以外的依據：既有測試、規格或 ADR、所屬 issue 的驗收條件，或使用端的實際行為。找不到就列為待確認，寫出缺哪份證據。
 
-變更裡的文件和程式碼對不上時，也用同樣的依據判斷哪一邊錯。先看所屬 issue 的驗收條件、規格和 base 上的文件。驗收條件和規格優先；base 上的文件只在不跟它們衝突時才算數。驗收條件和規格彼此衝突時，回報不一致，並問哪個行為才是要的。這些依據要的是文件寫的行為，就是程式碼有 bug：回報行為問題，不要建議只改文件。只有這些依據支持程式碼時，才建議改文件。找不到依據就回報兩邊不一致，並問哪個行為才是要的。
+變更裡的文件和程式碼對不上時，只有所屬 issue 的驗收條件或規格明確支持其中一邊，才判斷哪一邊錯。支持文件，就是程式碼有 bug：回報行為問題，不要建議只改文件。支持程式碼，就建議改文件。其他情況（找不到這類依據，或驗收條件和規格彼此矛盾），回報兩邊不一致，並問哪個行為才是要的。
 
 ## 修正既有 finding 的 commit
 
