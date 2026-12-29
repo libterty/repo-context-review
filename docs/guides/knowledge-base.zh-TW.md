@@ -93,11 +93,11 @@ skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.ag
 ## 啟用期間有什麼不同
 
 - 每次 map、trace、review，Agent 都會執行這支腳本，並在報告加一行 `知識庫：`，列出遇到的缺口。服務回傳的項目只是線索：程式碼項目 Agent 會回到 repo 查證，finding 也不會只靠一個項目成立。
-- 一段對話裡只要腳本印出過 `"enabled": true`，Agent 在這段對話接下來都不會在 GitHub 上發任何東西，就算你要求也一樣：不發 PR summary、review、inline comment，先前發過的也不改。它會把兩份草稿印出來，最後一行寫 `未發出：這段對話用過知識庫；請自己發出草稿，或關閉知識庫後在新的對話裡重新審查。` 這段對話裡它也不會寫公開的設定檔，例如 `research … expose`。
+- 一段對話裡只要腳本印出過 `"enabled": true`，Agent 在這段對話接下來都不會在 GitHub 上發任何東西，就算你要求也一樣：不發 PR summary、review、inline comment，先前發過的也不改。它會把兩份草稿印出來，最後一行寫 `未發出：這段對話用過知識庫；請自己發出草稿，或關閉知識庫後在新的對話裡重新審查。` 這段對話裡它也不會寫公開的設定檔：不執行 `research … expose`，也不對公開的設定檔做 `refresh` 或 `suggest-rules`。
 - 腳本跑不了而設定檔存在時也一樣，例如 PR 的 head 不在你的 clone 裡，Agent 改用 `gh` 讀 PR：Agent 沒辦法判斷有沒有用到知識庫。
 - 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡。`repo-context-review check-draft --kb` 擋得下照抄這些內容的草稿，改寫過的抓不到，所以真正把它們擋在外面的是 Agent 的規則。發出前請自己讀過草稿。
 - code review 沒有 inline comment，因為本文是你自己發，而 `check-draft` 只檢查兩份本文：每個問題都留在 review 本文裡，附上 file:line 連結。
-- 不論是 map、trace 還是 review，腳本印出 `"enabled": true` 的輸出，Agent 都會各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，留到這段對話結束：這段對話裡的每次審查，印出草稿前都要拿草稿和這些檔案逐一比對。有任何一份不見了，或 Agent 打開過 locator，它會說草稿沒辦法和讀過的所有內容比對，這時不要原封不動發出去。兩份草稿寫在 `/tmp/repo-context-review-kb-draft.*` 檔案裡，你用完就會刪掉。Agent 沒辦法知道對話什麼時候結束，所以存下的輸出會一直留著，直到你執行[關閉與移除](#關閉與移除)裡的清理指令。
+- 不論是 map、trace 還是 review，腳本印出 `"enabled": true` 的輸出，Agent 都會各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，留到這段對話結束：這段對話裡的每次審查，印出草稿前都要拿草稿和這些檔案逐一比對。有任何一份不見了，或 Agent 打開過 locator，它會說草稿沒辦法和讀過的所有內容比對，這時不要原封不動發出去。兩份草稿寫在 `/tmp/repo-context-review-kb-draft.*` 檔案裡，你用完後，Agent 就會刪掉。Agent 沒辦法知道對話什麼時候結束，所以存下的輸出會一直留著，直到你執行[關閉與移除](#關閉與移除)裡的清理指令。
 
 一段對話裡沒有任何一次印出 `"enabled": true`，也沒有在設定檔存在時失敗的執行，審查和發出都和以前完全一樣。
 

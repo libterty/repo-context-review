@@ -299,7 +299,7 @@ fn skill_md_keeps_the_default_posting_rules_in_both_languages() {
 
 /// The one rule while the knowledge base is used, in the SKILL.md rules of both languages: no
 /// post for the rest of the conversation, not even on request, and no public profile.
-const SKILL_NO_POST: [(&str, &str); 7] = [
+const SKILL_NO_POST: [(&str, &str); 8] = [
     (
         "post nothing to GitHub for the rest of the conversation, even when the user asks",
         "這段對話接下來都不在 GitHub 上發任何東西，就算使用者要求也一樣",
@@ -309,6 +309,10 @@ const SKILL_NO_POST: [(&str, &str); 7] = [
         "不發 PR summary、review、inline comment，也不改已經發出的本文",
     ),
     ("`research … expose`", "`research … expose`"),
+    (
+        "`refresh` or `suggest-rules` of a public profile",
+        "`refresh` 或 `suggest-rules`",
+    ),
     (
         "Before you print them, run `check-draft` on both drafts once per saved output",
         "印出之前，每份存下的輸出都要拿來對兩份草稿各跑一次 `check-draft`",
@@ -394,6 +398,8 @@ fn kb_md_posts_nothing_once_the_knowledge_base_was_used_in_both_languages() {
             [
                 "post nothing to GitHub: no PR summary, no review, no inline comment and no edit of a posted body, even when the user asks",
                 "`research … expose`",
+                "`refresh` or `suggest-rules` of a public profile",
+                "if [ -z \"$ran\" ]; then",
                 "Before you print the drafts, run `check-draft` on both drafts once per output saved in this conversation",
                 "never from what you remember of the items",
                 "without `--kb`",
@@ -409,6 +415,8 @@ fn kb_md_posts_nothing_once_the_knowledge_base_was_used_in_both_languages() {
             [
                 "什麼都不在 GitHub 上發：不發 PR summary、review、inline comment，也不改已經發出的本文，就算使用者要求也一樣",
                 "`research … expose`",
+                "`refresh` 或 `suggest-rules`",
+                "if [ -z \"$ran\" ]; then",
                 "印出草稿之前，這段對話裡存下的每份輸出都要拿來對兩份草稿各跑一次 `check-draft`",
                 "不能憑記憶中的項目內容",
                 "不加 `--kb`",

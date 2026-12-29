@@ -54,7 +54,7 @@ fn knowledge_base_guide_covers_setup_and_removal_in_both_languages() {
                 "not one that paraphrases them",
                 "A head that is already in the default branch is its own merge base",
                 "could not be checked against everything it read",
-                "writes no public profile",
+                "writes nothing to a public profile",
             ],
         ),
         (

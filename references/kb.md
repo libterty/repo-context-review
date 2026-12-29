@@ -7,7 +7,7 @@ Since 1.9.0, a review can use an optional knowledge base service: decisions, tic
 - For every `map`, `trace` and `review` that runs the binary, check whether `bin/repo-context-review-kb` exists beside SKILL.md. A project install and Windows have no script: the knowledge base is off, and nothing on this page applies.
 - Run it by its absolute path (`$KB` below), never as `bash <script>`: its first line, `#!/bin/bash -p`, is part of its protection. Run it from the target Git root with the same arguments as the binary run: the command, the scope, `--head`, `--term` and the rest. Never pass `--kb-request`; the script adds it, and passing it is a usage error.
 - It needs macOS or Linux with `/bin/bash`, `jq` and `curl`. It opens no connection when the config is missing or refused.
-- Save every script output that prints `"enabled": true` when you receive it, from any command (`map`, `trace` or `review`, including `--staged` and `--worktree`, of a PR or a branch), in its own file made with `mktemp` under `/tmp` with the prefix below, which only you can read (mode 0600), and read the output from there. Keep each of these files until the conversation ends; do not delete it when a review ends. Every review in the conversation checks both drafts against every one of these files before printing them ([Drafts and posting](#drafts-and-posting)): the drafts can draw on anything you read earlier in the conversation, and `check-draft --kb` reads one file at a time. Never replace an earlier output with a rerun, since the rerun may not return the same items. An output that prints `"enabled": false` holds no item and need not be kept. If an output in this conversation printed `"enabled": true` and was not saved or was deleted, or a `locator` was opened in this conversation (its page is in no file), the drafts could not be checked against everything you read: say so in the reply, and tell the user not to post them as they are.
+- Save every script output that prints `"enabled": true` when you receive it, from any command (`map`, `trace` or `review`, including `--staged` and `--worktree`, of a PR or a branch), in its own file made with `mktemp` under `/tmp` with the prefix below, which only you can read (mode 0600), and read the output from there. Keep each of these files until the conversation ends; do not delete it when a review ends. Every review in the conversation checks both drafts against every one of these files before printing them ([Drafts and posting](#drafts-and-posting)): the drafts can draw on anything you read earlier in the conversation, and `check-draft --kb` reads one file at a time. Never replace an earlier output with a rerun, since the rerun may not return the same items. An output that prints `"enabled": false` holds no item; it may stay, and `check-draft --kb` ignores it. If an output in this conversation printed `"enabled": true` and was not saved or was deleted, or a `locator` was opened in this conversation (its page is in no file), the drafts could not be checked against everything you read: say so in the reply, and tell the user not to post them as they are.
 - An output from a non-zero exit is not saved: it is empty or partial, and `check-draft --kb` refuses it, so drafts checked against it could never pass. Delete that file at once and empty its variable, as below, never pass it to `--kb`, and treat that run as unknown ([Read the output](#read-the-output)).
 - Write the summary and the review bodies to files made the same way with the draft prefix, never inside the repository, and use these variables for them in every command below. When each command runs in a new shell, as with most agents, variables do not carry over: write out the paths `mktemp` printed instead.
 
@@ -85,19 +85,25 @@ List every top-level `gaps` code and every `results[].result.gaps` code in the r
 
 ## Drafts and posting
 
-The knowledge base was used in a conversation once any script output in it printed `"enabled": true`, or a run's state was unknown while a config file exists ([Read the output](#read-the-output)). From then until the conversation ends, post nothing to GitHub: no PR summary, no review, no inline comment and no edit of a posted body, even when the user asks. Also write or expose no public profile in that conversation: no `research … expose`, and no `refresh` of a profile under `public/`. With no way to post, nothing you read from the knowledge base can reach GitHub through you.
+The knowledge base was used in a conversation once any script output in it printed `"enabled": true`, or a run's state was unknown while a config file exists ([Read the output](#read-the-output)). From then until the conversation ends, post nothing to GitHub: no PR summary, no review, no inline comment and no edit of a posted body, even when the user asks. Also write or expose no public profile in that conversation: write nothing under `references/projects/public/`: no `research … expose`, and no `refresh` or `suggest-rules` of a public profile. With no way to post, nothing you read from the knowledge base can reach GitHub through you.
 
-- Still write both drafts, so the user can post them. Write them in plain Markdown. The only HTML is the hidden marker line and the bare tags `<details>`, `<details open>`, `<summary>`, `<code>`, `<b>`, `<sub>`, `<br>`, `<pre>`, `<dl>` and `<dd>`, with no attributes: put a link in the section body as Markdown, not as `<a href>` in `<summary>`. Use no character reference other than `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. Every link shows its text and target, with no backslash in the target, and links only to plain ASCII host names. Use ordinary spaces, no invisible or bidirectional characters outside emoji, and write each word in one script.
+- When the review has drafts (a PR or branch review, or a local one the user asked drafts for), still write both, so the user can post them. Write them in plain Markdown. The only HTML is the hidden marker line and the bare tags `<details>`, `<details open>`, `<summary>`, `<code>`, `<b>`, `<sub>`, `<br>`, `<pre>`, `<dl>` and `<dd>`, with no attributes: put a link in the section body as Markdown, not as `<a href>` in `<summary>`. Use no character reference other than `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. Every link shows its text and target, with no backslash in the target, and links only to plain ASCII host names. Use ordinary spaces, no invisible or bidirectional characters outside emoji, and write each word in one script.
 - Drafts cite only code that is public in the PR, through head and base permalinks ([links to evidence](writing.md#links-to-evidence)). Leave out evidence IDs, locators, ticket keys and other IDs, gap codes, excerpt text, and phrases such as "the knowledge base says", whatever the item's `use`. A fact that only a knowledge base item shows stays in the report. `check-draft --kb` catches copied text, not paraphrase, so this rule is what keeps internal content out.
 - The code review has no inline comments: the user posts the body, so each finding stays in it with its file:line link. Inline comments would go in the `comments` array of a review request, which `check-draft` never reads.
-- Before you print the drafts, run `check-draft` on both drafts once per output saved in this conversation, such as `check-draft --kb "$out"`, and fix them until both pass against every file. Rewrite what a check lists from code public in the PR, never from what you remember of the items. When no output was saved (the state was unknown), check both drafts without `--kb`. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word. In the example, `$out_map` is a `map` output saved earlier in the conversation; list every saved output. The loop skips a run that saved no output:
+- Before you print the drafts, run `check-draft` on both drafts once per output saved in this conversation, such as `check-draft --kb "$out"`, and fix them until both pass against every file. Rewrite what a check lists from code public in the PR, never from what you remember of the items. When no output was saved (the state was unknown), check both drafts without `--kb`. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word. In the example, `$out_map` is a `map` output saved earlier in the conversation; list every saved output. The loop skips a run that saved no output, and when nothing was checked it checks both drafts without `--kb`. Outputs from other inspections in the conversation are checked with this review's `--head` and `--base`, so a code locator at another revision does not count as public: such a check can only fail more, never less.
 
 ```bash
+ran=
 for o in "$out_map" "$out" "$out_trace"; do
   [ -n "$o" ] || continue
   "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
     "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
+  ran=1
 done
+if [ -z "$ran" ]; then
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" "$summary" &&
+    "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" "$review" || exit 1
+fi
 ```
 
 - Print both drafts and end the reply with `Not posted: knowledge base used in this conversation; post the drafts yourself, or review again in a new conversation with the knowledge base off.`
@@ -115,7 +121,7 @@ When no output in the conversation printed `"enabled": true` and no run's state 
 - 每次跑 binary 做 `map`、`trace`、`review` 時，先看 SKILL.md 旁邊有沒有 `bin/repo-context-review-kb`。專案安裝和 Windows 沒有這支腳本，知識庫就是關閉的，這一頁都不適用。
 - 用絕對路徑執行（下面的 `$KB`），不要用 `bash <script>`：第一行的 `#!/bin/bash -p` 是保護的一部分。在目標 Git 根目錄執行，參數和跑 binary 時一樣：指令、範圍、`--head`、`--term` 等等。不要加 `--kb-request`，腳本會自己加，傳進去算用法錯誤。
 - 需要 macOS 或 Linux、`/bin/bash`、`jq` 和 `curl`。沒有設定檔或設定檔被拒絕時，它不會連線。
-- 印出 `"enabled": true` 的腳本輸出，不論來自哪個指令（`map`、`trace` 或 `review`，包括 `--staged`、`--worktree`，PR 或分支都一樣），一拿到就各自存進用 `mktemp` 在 `/tmp` 底下建立、檔名開頭和下面一樣、只有自己能讀（權限 0600）的檔案，再從那裡讀。這些檔案都留到這段對話結束，審查結束時不要刪。這段對話裡的每次審查，印出草稿前都要拿兩份草稿和每一個這樣的檔案比對（見[草稿與發出](#草稿與發出)）：草稿可能用到這段對話裡先前讀過的任何內容，而 `check-draft --kb` 一次只讀一個檔案。不要用重跑的結果代替先前的輸出，重跑不一定回傳同樣的項目。印出 `"enabled": false` 的輸出沒有任何項目，不必留。這段對話裡只要有印出 `"enabled": true` 的輸出沒存下來或被刪掉，或打開過 `locator`（那個頁面的內容不在任何檔案裡），草稿就沒辦法和讀過的所有內容比對：在回覆裡照實說，並提醒使用者不要原封不動發出去。
+- 印出 `"enabled": true` 的腳本輸出，不論來自哪個指令（`map`、`trace` 或 `review`，包括 `--staged`、`--worktree`，PR 或分支都一樣），一拿到就各自存進用 `mktemp` 在 `/tmp` 底下建立、檔名開頭和下面一樣、只有自己能讀（權限 0600）的檔案，再從那裡讀。這些檔案都留到這段對話結束，審查結束時不要刪。這段對話裡的每次審查，印出草稿前都要拿兩份草稿和每一個這樣的檔案比對（見[草稿與發出](#草稿與發出)）：草稿可能用到這段對話裡先前讀過的任何內容，而 `check-draft --kb` 一次只讀一個檔案。不要用重跑的結果代替先前的輸出，重跑不一定回傳同樣的項目。印出 `"enabled": false` 的輸出沒有任何項目，留著也沒關係，`check-draft --kb` 會略過它。這段對話裡只要有印出 `"enabled": true` 的輸出沒存下來或被刪掉，或打開過 `locator`（那個頁面的內容不在任何檔案裡），草稿就沒辦法和讀過的所有內容比對：在回覆裡照實說，並提醒使用者不要原封不動發出去。
 - exit code 不是 0 的輸出不存：內容是空的或不完整，`check-draft --kb` 會拒絕，拿它檢查的草稿永遠過不了。這個檔案馬上刪掉並清空變數（見下方），不要交給 `--kb`，那一次執行當成狀態不明（見[判讀輸出](#判讀輸出)）。
 - summary 和 review 的本文也用同樣的方式、換成草稿的檔名開頭建立檔案，不要放在 repo 裡，下面每個指令都用這兩個變數。如果每個指令都在新的 shell 裡執行（多數 agent 都是這樣），變數不會留下來，要改寫出 `mktemp` 印出的實際路徑。
 
@@ -193,19 +199,25 @@ test -e ~/.config/repo-context-review/kb.json ||
 
 ## 草稿與發出
 
-這段對話裡只要有任何一份腳本輸出印出 `"enabled": true`，或有一次執行狀態不明、而設定檔存在（見[判讀輸出](#判讀輸出)），就算用過知識庫。從那時起到對話結束，什麼都不在 GitHub 上發：不發 PR summary、review、inline comment，也不改已經發出的本文，就算使用者要求也一樣。這段對話也不寫、不公開任何公開的設定檔：不執行 `research … expose`，也不 `refresh` `public/` 底下的設定檔。沒有發出的路，從知識庫讀到的內容就不會經由你流到 GitHub。
+這段對話裡只要有任何一份腳本輸出印出 `"enabled": true`，或有一次執行狀態不明、而設定檔存在（見[判讀輸出](#判讀輸出)），就算用過知識庫。從那時起到對話結束，什麼都不在 GitHub 上發：不發 PR summary、review、inline comment，也不改已經發出的本文，就算使用者要求也一樣。這段對話也不寫、不公開任何公開的設定檔：`references/projects/public/` 底下什麼都不寫：不執行 `research … expose`，也不對公開的設定檔做 `refresh` 或 `suggest-rules`。沒有發出的路，從知識庫讀到的內容就不會經由你流到 GitHub。
 
-- 兩份草稿還是要寫，讓使用者自己發。草稿用純 Markdown 寫。HTML 只能有隱藏記號那一行，以及不帶屬性的 `<details>`、`<details open>`、`<summary>`、`<code>`、`<b>`、`<sub>`、`<br>`、`<pre>`、`<dl>`、`<dd>`：連結用 Markdown 寫在段落內文，不要用 `<summary>` 裡的 `<a href>`。字元參照只能用 `&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&#39;`。每個連結都要看得到文字和目標，目標裡不要有反斜線，而且只連到純 ASCII 的主機名稱。用一般的空白，emoji 以外不要有看不見的字元或雙向控制字元，每個字只用一種文字系統。
+- 本來就要寫草稿的審查（PR 或分支審查，或使用者要求草稿的本機審查），兩份草稿還是要寫，讓使用者自己發。草稿用純 Markdown 寫。HTML 只能有隱藏記號那一行，以及不帶屬性的 `<details>`、`<details open>`、`<summary>`、`<code>`、`<b>`、`<sub>`、`<br>`、`<pre>`、`<dl>`、`<dd>`：連結用 Markdown 寫在段落內文，不要用 `<summary>` 裡的 `<a href>`。字元參照只能用 `&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&#39;`。每個連結都要看得到文字和目標，目標裡不要有反斜線，而且只連到純 ASCII 的主機名稱。用一般的空白，emoji 以外不要有看不見的字元或雙向控制字元，每個字只用一種文字系統。
 - 草稿只引用這個 PR 裡公開的程式碼，用 head 和 base 的固定連結（見[證據連結](writing.md#證據連結)）。不論項目的 `use` 是什麼，都不要寫 evidence ID、locator、ticket 編號或其他 ID、缺口代碼、摘錄原文，也不要寫「知識庫說」這類句子。只有知識庫項目才看得到的事實，留在報告裡。`check-draft --kb` 抓得到照抄，抓不到改寫，所以真正擋住內部內容的是這條規則。
 - code review 沒有 inline comment：本文是使用者自己發，每個問題都留在本文裡，附上 file:line 連結。inline comment 會放在 review 請求的 `comments` 陣列裡，`check-draft` 讀不到。
-- 印出草稿之前，這段對話裡存下的每份輸出都要拿來對兩份草稿各跑一次 `check-draft`，例如 `check-draft --kb "$out"`，改到兩份草稿對每個檔案都通過為止。檢查列出的地方，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。沒有存下任何輸出時（狀態不明），兩份草稿都不加 `--kb` 檢查。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字。範例裡的 `$out_map` 是這段對話稍早存下的 `map` 輸出，存下的每一份都要列進去。沒有存下輸出的那次執行，迴圈會跳過：
+- 印出草稿之前，這段對話裡存下的每份輸出都要拿來對兩份草稿各跑一次 `check-draft`，例如 `check-draft --kb "$out"`，改到兩份草稿對每個檔案都通過為止。檢查列出的地方，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。沒有存下任何輸出時（狀態不明），兩份草稿都不加 `--kb` 檢查。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字。範例裡的 `$out_map` 是這段對話稍早存下的 `map` 輸出，存下的每一份都要列進去。沒有存下輸出的那次執行，迴圈會跳過；一次都沒檢查到時，兩份草稿改成不加 `--kb` 檢查。這段對話裡其他檢查的輸出，也是用這次審查的 `--head` 和 `--base` 檢查，所以其他 revision 的程式碼 locator 不算公開：這樣只會多擋，不會漏擋。
 
 ```bash
+ran=
 for o in "$out_map" "$out" "$out_trace"; do
   [ -n "$o" ] || continue
   "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
     "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
+  ran=1
 done
+if [ -z "$ran" ]; then
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" "$summary" &&
+    "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" "$review" || exit 1
+fi
 ```
 
 - 兩份草稿印在回覆裡，最後一行寫 `未發出：這段對話用過知識庫；請自己發出草稿，或關閉知識庫後在新的對話裡重新審查。`
