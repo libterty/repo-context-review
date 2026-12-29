@@ -16,7 +16,20 @@ use serde_json::{Value, json};
 
 const LINKED: &str = "links an internal knowledge base item";
 const REPEATS: &str = "repeats text of an internal knowledge base item";
-const HIDES: &str = "hides text with an invisible character or an HTML character reference";
+const HTML: &str = "has HTML other than the hidden marker";
+const REFERENCE: &str = "has an HTML character reference other than";
+const EMPTY_LINK: &str = "has a link or image with empty or invisible text or target";
+const BIDI: &str = "has a bidirectional control character";
+const INVISIBLE: &str = "has an invisible character outside an emoji";
+const MIXED: &str = "mixes Latin with letters of another script";
+const FOREIGN: &str = "links a host with non-ASCII letters or an xn-- label";
+const KEY: &str = "repeats a key-like value of an internal knowledge base item";
+
+/// Fails, for whichever reason: a disguise either still shows the copy or is refused itself.
+fn fails(kb: &Value, draft: &str) {
+    let (code, stderr) = run_json(&plain(), kb, draft);
+    assert_eq!(code, Some(1), "{draft:?}: {stderr}");
+}
 
 fn fails_with(kb: &Value, draft: &str, needle: &str) {
     let (code, stderr) = run_json(&plain(), kb, draft);
@@ -118,7 +131,7 @@ fn hidden_or_disguised_copies_still_fail() {
         "Also re<b></b>funds above the monthly ceiling require a second look.",
         "Also refunds above the monthly ceiling require a<br>second look.",
     ] {
-        fails_with(&kb, &summary_with(text), REPEATS);
+        fails(&kb, &summary_with(text));
     }
 }
 
@@ -138,32 +151,169 @@ fn disguised_evidence_ids_still_fail() {
     }
 }
 
+// ---- plain text only (round 2) ----
+
 #[test]
-fn invisible_characters_and_character_references_in_prose_fail_closed() {
+fn each_hiding_place_is_refused_by_itself() {
     let kb = enabled(&[]);
-    for text in [
-        "No tests\u{200B} change.",
-        "No tests &#99;hange.",
-        "No tests&#x20;change.",
+    for (text, needle) in [
+        ("No tests change.<!-- note -->", HTML),
+        ("No tests change.<!--\n  -->", HTML),
+        ("No tests <span\n  >change</span>.", HTML),
+        ("No tests <span title=\"x>y\">change</span>.", HTML),
+        ("No tests <b title=\"x\">change</b>.", HTML),
+        (
+            "No tests <a href=\"https://example.invalid\">change</a>.",
+            HTML,
+        ),
+        ("No tests&ZeroWidthSpace;change.", REFERENCE),
+        ("No tests &InvisibleTimes;change.", REFERENCE),
+        ("No tests &#99;hange.", REFERENCE),
+        ("No tests &#99hange.", REFERENCE),
+        ("No tests &#x63hange.", REFERENCE),
+        ("No tests &copy change.", REFERENCE),
+        ("No tests[](#) change.", EMPTY_LINK),
+        ("No tests ![](x.png) change.", EMPTY_LINK),
+        ("No tests [change]() here.", EMPTY_LINK),
+        (
+            "No tests [\u{200B} ](https://example.invalid) change.",
+            EMPTY_LINK,
+        ),
+        ("No tests \u{202E}egnahc.", BIDI),
+        ("No tests `\u{2067}change`.", BIDI),
+        ("No tests\u{200B} change.", INVISIBLE),
+        ("No tests\u{2060} change.", INVISIBLE),
+        ("No te\u{200D}sts change.", INVISIBLE),
+        ("No tests x\u{FE0F} change.", INVISIBLE),
+        ("No tests \u{E0067}\u{E007F} change.", INVISIBLE),
+        ("No tests ch\u{0585}nge.", MIXED),
+        ("No tests F\u{0131}nance.", MIXED),
+        ("No tests \u{1D00}bove.", MIXED),
+        ("No tests \u{13AA}bove.", MIXED),
+        ("See PA\u{04AE}-1234.", MIXED),
+        ("No tests \u{FF52}efunds.", MIXED),
     ] {
-        let draft = summary_with(text);
-        let no = line_of(&draft, "No tests");
-        let (code, stderr) = run_json(&plain(), &kb, &draft);
-        assert_eq!(code, Some(1), "{text:?}");
-        assert!(stderr.contains(&format!("line {no}: {HIDES}")), "{stderr}");
+        fails_with(&kb, &summary_with(text), needle);
     }
+    for (fenced, needle) in [
+        ("\u{202E}egnahc", BIDI),
+        ("te\u{200B}sts", INVISIBLE),
+        ("ch\u{0430}nge", MIXED),
+    ] {
+        let draft = summary_with(&format!("Log:\n\n  ```text\n  {fenced}\n  ```"));
+        fails_with(&kb, &draft, needle);
+    }
+}
+
+#[test]
+fn ordinary_drafts_and_the_allowed_sequences_pass() {
+    let kb = ticket_kb();
     for text in [
-        "No tests change for `&#99;`.",
-        "No tests change. \u{1F9D1}\u{200D}\u{1F4BB}",
-        "No tests change &amp; none move.",
+        "No tests change; R&D, Q&A, AT&T, `List<Item>`, a < b, &amp; &lt; &gt; &quot; &#39; all fine.",
+        "說明：用 API 呼叫 `payable_cents()`，金額改成元。Русский текст и Ελληνικά тоже.",
+        "Emoji \u{2764}\u{FE0F} 1\u{FE0F}\u{20E3} #\u{FE0F}\u{20E3} \u{21A9}\u{FE0E} \u{1F9D1}\u{200D}\u{1F4BB} done.",
+        "Flag \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} done.",
+        "Persian \u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645} done.",
+        "IVS \u{845B}\u{E0100} done.",
+        "Line one<br>line two, naïve café, São Paulo, Straße, <https://example.invalid/docs>.",
     ] {
         passes(&kb, &summary_with(text));
     }
-    // Only with --kb.
-    passes(
-        &json!({"enabled": false}),
-        &summary_with("No tests\u{200B} change."),
+}
+
+#[test]
+fn the_hidden_marker_is_the_only_comment_allowed() {
+    let kb = enabled(&[]);
+    passes(&kb, &summary());
+    let body = summary();
+    let marker_at = body.rfind("<!-- repo-context-review").expect("marker");
+    let short = format!(
+        "{}<!-- repo-context-review summary sha=3f1c9a7 -->\n",
+        &body[..marker_at]
     );
+    let (code, stderr) = run_json(&plain(), &kb, &short);
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains(HTML), "{stderr}");
+}
+
+#[test]
+fn www_and_protocol_relative_links_count_and_foreign_hosts_are_refused() {
+    let kb = enabled(&[(
+        "internal",
+        vec![doc_item(
+            '5',
+            "DOC-55",
+            "https://www.example.invalid/pages/secret-plan",
+            None,
+        )],
+    )]);
+    for text in [
+        "See www.example.invalid/pages/secret-plan.",
+        "See [plan](//www.example.invalid/pages/secret-plan).",
+        "See (//www.example.invalid/pages/secret-plan).",
+        "See https://www.ex%61mple.invalid/pages/secret-plan.",
+        "See [plan](https://www\u{3002}example\u{3002}invalid/pages/secret-plan).",
+    ] {
+        fails_with(&kb, &summary_with(text), LINKED);
+    }
+    for text in [
+        "See https://b\u{FC}cher.example.invalid/x.",
+        "See https://xn--bcher-kva.example.invalid/x.",
+        "See https://\u{FF57}\u{FF57}\u{FF57}.example.invalid/x.",
+    ] {
+        fails_with(&enabled(&[]), &summary_with(text), FOREIGN);
+    }
+}
+
+#[test]
+fn a_permalink_needs_the_sha_as_a_literal_segment() {
+    let fx = plain();
+    let encoded = format!(
+        "https://scm.example.invalid/example-org/shop/blob/foo%2F{OTHER}/orders/pricing.py"
+    );
+    let mut item = code_item('3', OTHER, None);
+    item["locator"] = json!(encoded);
+    let kb = enabled(&[("internal", vec![item])]);
+    let draft = summary_with(&format!("It was at {encoded}."));
+    let (code, stderr) = run(
+        &fx,
+        HEAD,
+        &["--base", OTHER],
+        kb.to_string().as_bytes(),
+        &draft,
+    );
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains(LINKED), "{stderr}");
+}
+
+#[test]
+fn key_like_values_fail_however_they_are_split() {
+    let kb = enabled(&[(
+        "internal",
+        vec![
+            doc_item(
+                '6',
+                "MSG-6",
+                "https://chat.example.invalid/m/6",
+                Some("prod secret: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+            ),
+            doc_item(
+                '2',
+                "MSG-2",
+                "https://chat.example.invalid/m/2",
+                Some("token AKIAIOSFODNN7EXAMPLE"),
+            ),
+        ],
+    )]);
+    for text in [
+        "Use wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY in the config.",
+        "Use `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`.",
+        "Value AKIAIOSFODNN 7EXAMPLE here.",
+        "Value AKIAIOSFODNN-7EXAMPLE here.",
+        "Value AKIA**IOSF**ODNN7EXAMPLE here.",
+    ] {
+        fails_with(&kb, &summary_with(text), KEY);
+    }
 }
 
 // ---- 3. locators ----
@@ -449,4 +599,42 @@ fn a_failed_search_counts_as_not_found() {
     let (code, stderr) = in_repo(&fx, &head, &kb, &quoted);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(stderr.contains(REPEATS), "{stderr}");
+}
+
+#[test]
+fn sloppy_or_schemeless_spellings_of_a_locator_still_fail() {
+    let kb = enabled(&[(
+        "internal",
+        vec![doc_item(
+            '4',
+            "DOC-9",
+            "https://wiki.example.invalid/pages/secret-plan",
+            None,
+        )],
+    )]);
+    for text in [
+        "See [p](https:/wiki.example.invalid/pages/secret-plan).",
+        "See [p](https:\\\\wiki.example.invalid\\pages\\secret-plan).",
+        "See wiki.example.invalid/pages/secret-plan for it.",
+    ] {
+        fails_with(&kb, &summary_with(text), LINKED);
+    }
+}
+
+#[test]
+fn a_part_of_a_dotted_key_like_value_fails() {
+    let kb = enabled(&[(
+        "internal",
+        vec![doc_item(
+            '7',
+            "MSG-7",
+            "https://chat.example.invalid/m/7",
+            Some("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N"),
+        )],
+    )]);
+    fails_with(
+        &kb,
+        &summary_with("Token eyJhbGciOiJIUzI1NiJ9 .eyJzdWIiOiIxMjM0In0 works."),
+        KEY,
+    );
 }

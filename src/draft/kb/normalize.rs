@@ -14,14 +14,21 @@ use super::super::rx;
 
 static ENTITY: LazyLock<Regex> =
     LazyLock::new(|| rx(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});"));
-static NUMERIC_ENTITY: LazyLock<Regex> =
-    LazyLock::new(|| rx(r"&#(?:[0-9]{1,7}|[xX][0-9a-fA-F]{1,6});"));
 /// An HTML tag or comment.
 static TAG: LazyLock<Regex> = LazyLock::new(|| rx(r"<[A-Za-z/!][^<>]*>"));
 /// A URL up to whitespace or angle brackets; trailing punctuation is trimmed afterwards.
-static BARE_URL: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)https?://[^\s<>]+"));
-/// The target of a Markdown link, which may be followed by text with no space.
-static LINK_URL: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)\]\(\s*<?(https?://[^)\s>]+)"));
+/// Browsers also read `https:/host` and `https:\\host` as `https://host`.
+static BARE_URL: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)https?:[/\\]+[^\s<>]+"));
+static SCHEME: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)^(https?):[/\\]+"));
+/// The target of a Markdown link, which may be followed by text with no space: a URL, a
+/// protocol-relative `//host/...` or a `www.` name.
+static LINK_URL: LazyLock<Regex> =
+    LazyLock::new(|| rx(r"(?i)\]\(\s*<?((?:https?:[/\\]+|[/\\]{2})[^)\s>]+|www\.[^)\s>]+)"));
+/// A `www.` name GitHub turns into a link, not inside a longer name or a URL.
+static WWW: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)(?:^|[^A-Za-z0-9.@/_-])(www\.[^\s<>]+)"));
+/// A protocol-relative link, `//host/...`, after a space, a bracket, a quote or `=`.
+static PROTOCOL_RELATIVE: LazyLock<Regex> =
+    LazyLock::new(|| rx(r#"(?:^|[\s(\[<"'=])(//[^\s<>/][^\s<>]*)"#));
 
 /// Named character references decoded here. Others stay as written; GitHub renders them, but
 /// they cannot spell an ASCII letter or digit.
@@ -235,6 +242,18 @@ pub(super) fn decode_entities(text: &str) -> String {
         .into_owned()
 }
 
+/// `text` without HTML tags, as a reader sees it: `<b>`, `<code>` and `<sub>` sit inside a
+/// word and leave nothing; any other tag breaks the line or the block and leaves a space.
+pub(super) fn strip_layout_tags(text: &str) -> String {
+    TAG.replace_all(text, |c: &Captures<'_>| {
+        let tag = c.get(0).map_or("", |m| m.as_str()).to_ascii_lowercase();
+        let name = tag.trim_start_matches(['<', '/']);
+        let inline = ["b>", "code>", "sub>"].iter().any(|n| name.starts_with(n));
+        if inline { "" } else { " " }
+    })
+    .into_owned()
+}
+
 /// `text` without HTML tags and comments, each replaced by `with`.
 pub(super) fn strip_tags(text: &str, with: &str) -> String {
     TAG.replace_all(text, with).into_owned()
@@ -258,34 +277,65 @@ pub(super) fn fold(text: &str, markdown: bool) -> String {
         .collect()
 }
 
-/// Whether prose (inline code already removed) hides text from a reader: a numeric character
-/// reference, or an invisible character other than the joiner and variation selector inside an
-/// emoji sequence.
-pub(super) fn hides_text(prose: &str) -> bool {
-    if NUMERIC_ENTITY.is_match(prose) {
-        return true;
-    }
-    let decoded = decode_entities(prose);
-    let mut before: Option<char> = None;
-    for c in decoded.chars() {
-        let in_emoji = matches!(c, '\u{200D}' | '\u{FE0F}')
-            && before.is_some_and(|b| !b.is_ascii() && !b.is_alphanumeric());
-        if is_invisible(c) && !in_emoji {
-            return true;
-        }
-        before = Some(c);
-    }
-    false
+/// Every link target in a line, as written, with `https:` or `https://` put in front of a
+/// protocol-relative or `www.` one: bare URLs, autolinks, `href` values, `www.` names,
+/// `//host/...` and Markdown link targets, also when text follows the closing parenthesis.
+pub(super) fn link_targets(line: &str) -> Vec<String> {
+    let with_scheme = |target: &str| {
+        let www = target
+            .get(..4)
+            .is_some_and(|w| w.eq_ignore_ascii_case("www."));
+        let target = if target.starts_with("//") || target.starts_with("\\\\") {
+            format!("https:{target}")
+        } else if www {
+            format!("https://{target}")
+        } else {
+            target.to_owned()
+        };
+        SCHEME
+            .replace(&target.replace('\\', "/"), "$1://")
+            .into_owned()
+    };
+    let group = |c: Captures<'_>| c.get(1).map(|m| m.as_str().to_owned());
+    let mut out: Vec<String> = BARE_URL
+        .find_iter(line)
+        .map(|m| m.as_str().to_owned())
+        .collect();
+    out.extend(LINK_URL.captures_iter(line).filter_map(group));
+    out.extend(WWW.captures_iter(line).filter_map(group));
+    out.extend(PROTOCOL_RELATIVE.captures_iter(line).filter_map(group));
+    out.iter().map(|t| with_scheme(t)).collect()
 }
 
-/// Every URL in a folded line, normalized: bare URLs, autolinks, `href` values and Markdown link
-/// targets, also when text follows the closing parenthesis.
-pub(super) fn urls(line: &str) -> Vec<String> {
-    let bare = BARE_URL.find_iter(line).map(|m| m.as_str());
-    let linked = LINK_URL
-        .captures_iter(line)
-        .filter_map(|c| c.get(1).map(|m| m.as_str()));
-    bare.chain(linked).filter_map(normal_url).collect()
+/// The host of a link target, percent-decoded, with the ideographic and fullwidth full stops
+/// made `.`. `None` when it is not an `http` or `https` URL.
+pub(super) fn host(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let cut = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    let authority = rest.get(..cut).unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = match host_port.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => host_port.split(':').next().unwrap_or(""),
+    };
+    let dots = |c: char| match c {
+        '\u{3002}' | '\u{FF0E}' | '\u{FF61}' => '.',
+        other => other,
+    };
+    Some(percent_decode(host).chars().map(dots).collect())
+}
+
+/// A host this tool cannot compare without IDNA: non-ASCII, or with an `xn--` label.
+pub(super) fn is_foreign_host(host: &str) -> bool {
+    !host.is_ascii()
+        || host.split('.').any(|label| {
+            label
+                .get(..4)
+                .is_some_and(|p| p.eq_ignore_ascii_case("xn--"))
+        })
 }
 
 /// Bytes of `%XX` decoded; anything else kept.
@@ -321,18 +371,10 @@ pub(super) fn normal_url(url: &str) -> Option<String> {
     let url = url.trim_end_matches([
         '.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '\'', '"', '`', '*', '_',
     ]);
-    let (scheme, rest) = url.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return None;
-    }
+    let host = host(url)?.trim_end_matches('.').to_lowercase();
+    let rest = url.split_once("://").map_or("", |(_, rest)| rest);
     let cut = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
-    let (authority, remainder) = rest.split_at(cut);
-    let host_port = authority.rsplit('@').next().unwrap_or("");
-    let host = match host_port.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or(""),
-        None => host_port.split(':').next().unwrap_or(""),
-    };
-    let host = host.trim_end_matches('.').to_lowercase();
+    let remainder = rest.get(cut..).unwrap_or("");
     let path = remainder
         .split(['?', '#'])
         .next()
@@ -388,12 +430,22 @@ mod tests {
     }
 
     #[test]
-    fn hidden_text_is_seen() {
-        assert!(hides_text("a\u{200B}b"));
-        assert!(hides_text("a &#x41; b"));
-        assert!(hides_text("a&shy;b"));
-        assert!(!hides_text("a &amp; b"));
-        assert!(!hides_text("\u{1F9D1}\u{200D}\u{1F4BB} \u{2728}\u{FE0F}"));
-        assert!(hides_text("a\u{200D}b"));
+    fn link_targets_include_www_and_protocol_relative_ones() {
+        assert_eq!(
+            link_targets("see www.a.invalid/x, [p](//b.invalid/y)z and (//c.invalid/w)"),
+            [
+                "https://b.invalid/y",
+                "https://www.a.invalid/x,",
+                "https://b.invalid/y)z",
+                "https://c.invalid/w)",
+            ]
+        );
+        let www = host("https://www.ex%61mple.invalid/p");
+        assert_eq!(www.as_deref(), Some("www.example.invalid"));
+        let dots = host("https://a\u{3002}b\u{FF61}c/p");
+        assert_eq!(dots.as_deref(), Some("a.b.c"));
+        assert!(is_foreign_host("xn--bcher-kva.example"));
+        assert!(is_foreign_host("b\u{FC}cher.example"));
+        assert!(!is_foreign_host("books.example"));
     }
 }

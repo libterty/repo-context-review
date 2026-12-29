@@ -14,10 +14,10 @@ use super::parse::{Draft, INLINE_CODE, parse_sections, split_lines};
 use super::{rx, short};
 
 /// The most names looked up in one draft, which bounds the number of `git grep` runs. The
-/// copied-text check of `--kb` looks up at most as many code spans.
+/// public-text check of `--kb` runs at most as many `git grep`s, at the head and base together.
+pub(super) const MAX_LOOKUPS: usize = 50;
 /// The largest file a multi-line quote is compared with.
 const MAX_FILE_BYTES: usize = 1024 * 1024;
-pub(super) const MAX_LOOKUPS: usize = 50;
 
 /// A call, line or line-range suffix after a name: `()`, `:12`, `:12-30`, `#L12-L30`.
 static SUFFIX: LazyLock<Regex> = LazyLock::new(|| rx(r"(?:\(\)|:\d+(?:-\d+)?|#L\d+(?:-L\d+)?)$"));

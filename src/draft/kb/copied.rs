@@ -6,9 +6,11 @@ use std::collections::HashMap;
 
 use super::super::names::{Lookup, MAX_LOOKUPS};
 use super::super::parse::{INLINE_CODE, Line};
-use super::normalize::{fold, strip_tags};
+use super::normalize::{fold, strip_layout_tags, strip_tags};
 use super::{KbItem, Needles};
 use crate::git::Git;
+use regex::Regex;
+use std::sync::LazyLock;
 
 /// A run is copied when it reaches this weight: 8 words (3 each) or 12 characters of a script
 /// written without spaces (2 each), or a mix in proportion.
@@ -18,9 +20,11 @@ const UNSPACED_WEIGHT: u32 = 2;
 /// An excerpt too short to hold a copied run is matched whole when it has at least this many
 /// characters after normalization.
 const MIN_WHOLE_EXCERPT: usize = 20;
-/// An excerpt word at least this long with letters and digits is a key-like value, refused
-/// wherever it appears.
-const MIN_KEY: usize = 16;
+/// A key-like value in an excerpt: at least 16 of these characters, with letters and digits.
+static KEY: LazyLock<Regex> = LazyLock::new(|| super::super::rx(r"[A-Za-z0-9+/=_.-]{16,}"));
+/// Letters and digits a key-like value keeps once separators are dropped; fewer than this is
+/// not compared, as it would match ordinary text.
+const MIN_SQUASHED_KEY: usize = 12;
 /// Markdown emphasis marks, dropped so `**rounds** down` reads as `rounds down`.
 const EMPHASIS: [char; 3] = ['*', '_', '~'];
 /// The most files a multi-line quote is compared with.
@@ -48,7 +52,7 @@ impl Token {
 
 /// Han, Kana, Hangul, Yi, and the scripts of Southeast Asia that put no space between words
 /// (Thai, Lao, Khmer, Myanmar): one token per character.
-fn is_unspaced(c: char) -> bool {
+pub(super) fn is_unspaced(c: char) -> bool {
     matches!(c,
         '\u{0E00}'..='\u{0EFF}'
         | '\u{1000}'..='\u{109F}'
@@ -130,26 +134,45 @@ fn normalized_len(tokens: &[Token]) -> usize {
     chars + spaces
 }
 
-fn is_key_like(word: &str) -> bool {
-    word.chars().count() >= MIN_KEY
-        && word.chars().any(char::is_alphabetic)
-        && word.chars().any(char::is_numeric)
+/// Lower-case letters and digits of `text`, nothing else.
+fn squash(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The key-like values of an excerpt: each as written, and squashed.
+fn key_values(excerpt: &str) -> Vec<(String, String)> {
+    // Each value, and each of its parts between separators that is long enough by itself, so
+    // part of a dotted token (a JWT segment) is found too.
+    let parts = |v: &str| {
+        let mut all = vec![v.to_owned()];
+        all.extend(
+            v.split(['+', '/', '=', '_', '.', '-'])
+                .filter(|p| p.len() >= 16 && *p != v)
+                .map(str::to_owned),
+        );
+        all
+    };
+    KEY.find_iter(excerpt)
+        .flat_map(|m| parts(m.as_str()))
+        .filter(|v| {
+            v.chars().any(|c| c.is_ascii_alphabetic()) && v.chars().any(|c| c.is_ascii_digit())
+        })
+        .map(|v| (v.clone(), squash(&v)))
+        .filter(|(_, squashed)| squashed.len() >= MIN_SQUASHED_KEY)
+        .collect()
 }
 
 /// What a draft is matched against, from every blocked excerpt: each shortest copied run, the
-/// whole excerpt when it is too short to hold one (by length in tokens), and its key-like words.
-/// Values index the blocked items.
+/// whole excerpt when it is too short to hold one (by length in tokens), and its key-like
+/// values (squashed, labelled with the item and the value as written). Values index the
+/// blocked items.
 struct Excerpts {
     runs: HashMap<String, usize>,
     whole: HashMap<usize, HashMap<String, usize>>,
-    keys: Needles<usize>,
-}
-
-/// What a match found.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Found {
-    Copy,
-    Key,
+    keys: Needles<(usize, String)>,
 }
 
 impl Excerpts {
@@ -174,8 +197,8 @@ impl Excerpts {
                 let by_len = whole.entry(toks.len()).or_default();
                 by_len.entry(key(toks.iter())).or_insert(index);
             }
-            for word in toks.iter().filter(|t| is_key_like(&t.text)) {
-                keys.push((word.text.clone(), index));
+            for (written, squashed) in key_values(excerpt) {
+                keys.push((squashed, (index, written)));
             }
         }
         Excerpts {
@@ -189,8 +212,8 @@ impl Excerpts {
         self.runs.is_empty() && self.whole.is_empty() && self.keys.words.is_empty()
     }
 
-    /// Every `(start, end, item, found)` where the draft repeats an excerpt.
-    fn matches(&self, draft: &[Placed]) -> Vec<(usize, usize, usize, Found)> {
+    /// Every `(start, end, item)` where the draft repeats an excerpt.
+    fn matches(&self, draft: &[Placed]) -> Vec<(usize, usize, usize)> {
         let toks: Vec<Token> = draft.iter().map(|p| p.token.clone()).collect();
         let mut out = Vec::new();
         for start in 0..toks.len() {
@@ -198,17 +221,12 @@ impl Excerpts {
             let run = end.and_then(|end| toks.get(start..end));
             let item = run.and_then(|r| self.runs.get(&key(r.iter())));
             if let (Some(end), Some(&item)) = (end, item) {
-                out.push((start, end, item, Found::Copy));
+                out.push((start, end, item));
             }
             for (&len, keys) in &self.whole {
                 let end = start + len;
                 if let Some(&item) = toks.get(start..end).and_then(|w| keys.get(&key(w.iter()))) {
-                    out.push((start, end, item, Found::Copy));
-                }
-            }
-            if let Some(token) = toks.get(start) {
-                for (&item, _, _) in self.keys.find(&token.text) {
-                    out.push((start, start + 1, item, Found::Key));
+                    out.push((start, end, item));
                 }
             }
         }
@@ -246,10 +264,10 @@ impl Cut {
         self.segments.push(Segment { line, text, fence });
     }
 
-    /// A prose line: stretches of prose, with tags replaced by `tags` and character references
-    /// decoded, between inline code spans, shown as written.
-    fn push_prose(&mut self, line: usize, raw: &str, tags: &str) {
-        let prose = |text: &str| fold(&strip_tags(text, tags), true);
+    /// A prose line: stretches of prose, with tags dropped as a reader sees them and character
+    /// references decoded, between inline code spans, shown as written.
+    fn push_prose(&mut self, line: usize, raw: &str) {
+        let prose = |text: &str| fold(&strip_layout_tags(text), true);
         let mut last = 0;
         for span in INLINE_CODE.find_iter(raw) {
             self.push(line, prose(raw.get(last..span.start()).unwrap_or("")), None);
@@ -263,12 +281,12 @@ impl Cut {
 
 /// The draft's tokens and segments. Fence lines hold no tokens; each line inside a fence is a
 /// segment of its own, marked with the fence's opening line.
-fn draft_tokens(lines: &[Line], tags: &str) -> Cut {
+fn draft_tokens(lines: &[Line]) -> Cut {
     let mut cut = Cut::default();
     let mut block = 0;
     for (index, line) in lines.iter().enumerate() {
         if line.prose {
-            cut.push_prose(index, &line.text, tags);
+            cut.push_prose(index, &line.text);
             continue;
         }
         let trimmed = line.text.trim();
@@ -358,8 +376,7 @@ fn public_text<'a>(run: &[Placed], segments: &'a [Segment]) -> Option<Public<'a>
 }
 
 /// One line per place the draft repeats a blocked item's excerpt or key-like value, unless the
-/// same text is in the repository at `head` or `base`. Prose is read twice, with tags removed
-/// and with tags as spaces, so neither `re<b></b>funds` nor `a<br>second` hides a copy.
+/// same text is in the repository at `head` or `base`.
 pub(super) fn problems(
     lines: &[Line],
     blocked: &[&KbItem],
@@ -372,58 +389,92 @@ pub(super) fn problems(
     }
     let git = Git::toplevel().ok().map(Git::at);
     let mut code = CodeCheck {
-        at: Vec::new(),
+        at: lookups(git.as_ref(), head, base),
         greps: 0,
         found: HashMap::new(),
     };
-    let mut opened = false;
-    let mut seen: Vec<(usize, usize, Found)> = Vec::new();
+    let mut problems = copies(lines, &excerpts, blocked, &mut code);
+    problems.extend(keys(lines, &excerpts, blocked, &mut code));
+    problems
+}
+
+fn copies(
+    lines: &[Line],
+    excerpts: &Excerpts,
+    blocked: &[&KbItem],
+    code: &mut CodeCheck<'_>,
+) -> Vec<String> {
+    let Cut { placed, segments } = draft_tokens(lines);
+    let mut seen: Vec<(usize, usize)> = Vec::new();
     let mut problems = Vec::new();
-    for tags in ["", " "] {
-        let Cut { placed, segments } = draft_tokens(lines, tags);
-        for (start, end, item, found) in excerpts.matches(&placed) {
-            let (Some(run), Some(blocked_item)) = (placed.get(start..end), blocked.get(item))
-            else {
-                continue;
-            };
-            let Some(line) = run
-                .first()
-                .and_then(|p| segments.get(p.segment))
-                .map(|s| s.line)
-            else {
-                continue;
-            };
-            if seen.contains(&(line, item, found)) {
-                continue;
-            }
-            if !opened {
-                code.at = lookups(git.as_ref(), head, base);
-                opened = true;
-            }
-            let public = match public_text(run, &segments) {
-                Some(Public::Text(text)) => code.has_text(text),
-                Some(Public::Lines(lines)) => code.has_lines(&lines),
-                None => false,
-            };
-            if public {
-                continue;
-            }
-            seen.push((line, item, found));
-            problems.push(message(line + 1, found, &blocked_item.short_id()));
+    for (start, end, item) in excerpts.matches(&placed) {
+        let (Some(run), Some(blocked_item)) = (placed.get(start..end), blocked.get(item)) else {
+            continue;
+        };
+        let Some(line) = run
+            .first()
+            .and_then(|p| segments.get(p.segment))
+            .map(|s| s.line)
+        else {
+            continue;
+        };
+        if seen.contains(&(line, item)) {
+            continue;
+        }
+        let public = match public_text(run, &segments) {
+            Some(Public::Text(text)) => code.has_text(text),
+            Some(Public::Lines(lines)) => code.has_lines(&lines),
+            None => false,
+        };
+        if !public {
+            seen.push((line, item));
+            problems.push(format!(
+                "line {}: repeats text of an internal knowledge base item ({}); restate it with code public in this PR or leave it out.",
+                line + 1,
+                blocked_item.short_id()
+            ));
         }
     }
     problems
 }
 
-fn message(no: usize, found: Found, id: &str) -> String {
-    match found {
-        Found::Copy => format!(
-            "line {no}: repeats text of an internal knowledge base item ({id}); restate it with code public in this PR or leave it out."
-        ),
-        Found::Key => format!(
-            "line {no}: repeats a key-like value of an internal knowledge base item ({id}); leave it out."
-        ),
+/// Key-like values, compared squashed with the whole draft squashed, so spaces, hyphens,
+/// slashes, emphasis or line breaks inside one do not hide it. A value passes only when it is
+/// in the repository exactly as the excerpt writes it.
+fn keys(
+    lines: &[Line],
+    excerpts: &Excerpts,
+    blocked: &[&KbItem],
+    code: &mut CodeCheck<'_>,
+) -> Vec<String> {
+    if excerpts.keys.words.is_empty() {
+        return Vec::new();
     }
+    // The squashed draft, and for each of its bytes the line it came from.
+    let mut squashed = String::new();
+    let mut line_of: Vec<usize> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let part = squash(&fold(&line.text, line.prose));
+        line_of.extend(std::iter::repeat_n(index, part.len()));
+        squashed.push_str(&part);
+    }
+    let mut seen: Vec<(usize, usize)> = Vec::new();
+    let mut problems = Vec::new();
+    for ((item, written), start, _) in excerpts.keys.find(&squashed) {
+        let (Some(&line), Some(blocked_item)) = (line_of.get(start), blocked.get(*item)) else {
+            continue;
+        };
+        if seen.contains(&(line, *item)) || code.has_text(written) {
+            continue;
+        }
+        seen.push((line, *item));
+        problems.push(format!(
+            "line {}: repeats a key-like value of an internal knowledge base item ({}); leave it out.",
+            line + 1,
+            blocked_item.short_id()
+        ));
+    }
+    problems
 }
 
 #[cfg(test)]
@@ -467,9 +518,23 @@ mod tests {
     }
 
     #[test]
-    fn key_like_words_mix_letters_and_digits() {
-        assert!(is_key_like("akiaiosfodnn7example"));
-        assert!(!is_key_like("akiaiosfodnn7ex"));
-        assert!(!is_key_like("abcdefghijklmnopq"));
+    fn key_like_values_mix_letters_and_digits() {
+        let keys =
+            key_values("prod: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY, AKIAIOSFODNN7EXAMPLE");
+        assert_eq!(
+            keys,
+            [
+                (
+                    "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_owned(),
+                    "wjalrxutnfemik7mdengbpxrficyexamplekey".to_owned()
+                ),
+                (
+                    "AKIAIOSFODNN7EXAMPLE".to_owned(),
+                    "akiaiosfodnn7example".to_owned()
+                ),
+            ]
+        );
+        assert!(key_values("abcdefghijklmnopqrst and 2026-01-04T09:00:00Z").is_empty());
+        assert_eq!(squash("AKIA IOSF-odnn_7/x"), "akiaiosfodnn7x");
     }
 }

@@ -172,13 +172,11 @@ fn an_evidence_id_fails_anywhere_even_in_code_or_a_comment() {
         }
         let (code, stderr) = run_json(&fx, &kb, &draft);
         assert_eq!(code, Some(1), "{text}");
-        assert_eq!(
-            stderr,
-            format!(
-                "line {no}: names knowledge base evidence ev-1111111…; evidence IDs stay in the report.\n"
-            ),
-            "{text}"
+        // A comment is also refused as HTML; the evidence ID line is what this test is about.
+        let named = format!(
+            "line {no}: names knowledge base evidence ev-1111111…; evidence IDs stay in the report.\n"
         );
+        assert!(stderr.ends_with(&named), "{text}: {stderr}");
     }
     // Code at the head is exempt from everything but its evidence ID.
     let kb = enabled(&[("internal", vec![code_item('2', HEAD, None)])]);

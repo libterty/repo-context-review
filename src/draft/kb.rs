@@ -19,10 +19,13 @@ use crate::kb::check::{MAX_BODY, is_gap_code};
 
 mod copied;
 mod normalize;
+mod plain;
 
 use aho_corasick::{AhoCorasick, MatchKind};
 
-use normalize::{fold, hides_text, normal_url, strip_tags, urls};
+use normalize::{
+    decode_entities, fold, host, is_foreign_host, link_targets, normal_url, strip_tags,
+};
 
 /// What the drafts are checked against: every item of every result, in order. Empty when the
 /// knowledge base is off.
@@ -170,13 +173,12 @@ impl KbItem {
     }
 
     /// A link every reader of the pull request can open: the item is code at `head` or `base`,
-    /// and its locator is a permalink with that full SHA as a path segment.
+    /// and its locator, as written, is a permalink with that full SHA as a path segment. The
+    /// locator is not decoded first, so `foo%2F<sha>` is one segment, not the SHA.
     fn public_link(&self, head: &str, base: Option<&str>) -> bool {
         let at = self.revision.to_ascii_lowercase();
         let pinned = self.is_code() && (at == head || base == Some(at.as_str()));
-        pinned
-            && normal_url(&fold(&self.locator, false))
-                .is_some_and(|url| url.split('/').skip(3).any(|segment| segment == at))
+        pinned && raw_path_segments(&self.locator).any(|segment| segment.eq_ignore_ascii_case(&at))
     }
 
     /// Whether the draft may not repeat or point at this item.
@@ -219,19 +221,14 @@ pub(super) fn problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> V
             })
             .collect(),
     );
-    let mut problems = Vec::new();
+    let mut problems = plain::problems(&lines);
     for (index, line) in lines.iter().enumerate() {
         let no = index + 1;
         let folded = fold(&line.text, true);
         let untagged = fold(&strip_tags(&line.text, ""), true);
         let views = [folded.as_str(), untagged.as_str()];
-        if line.prose && hides_text(&without_code(&line.text)) {
-            problems.push(format!(
-                "line {no}: hides text with an invisible character or an HTML character reference; write it plainly."
-            ));
-        }
         evidence_ids(no, &views, &kb.items, &mut problems);
-        locators(no, &folded, &links, &mut problems);
+        locators(no, &line.text, &folded, &links, &mut problems);
         native_ids(no, &views, &ids, &mut problems);
         if line.prose {
             gap_codes(no, &line.text, &mut problems);
@@ -261,9 +258,53 @@ fn evidence_ids(no: usize, views: &[&str], items: &[KbItem], problems: &mut Vec<
     }
 }
 
-/// A link to a blocked item's locator (`links`, normalized) anywhere in the folded line.
-fn locators(no: usize, folded: &str, links: &[String], problems: &mut Vec<String>) {
-    if urls(folded).iter().any(|url| links.contains(url)) {
+/// The path segments of a URL as written: no decoding, no folding.
+fn raw_path_segments(url: &str) -> impl Iterator<Item = &str> {
+    let rest = url.split_once("://").map_or("", |(_, rest)| rest);
+    let path = rest.find('/').and_then(|i| rest.get(i..)).unwrap_or("");
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    path.split('/')
+}
+
+/// `page` (`host/path`) in `text`, not inside a longer host name or path segment.
+fn names_page(text: &str, page: &str) -> bool {
+    let part_of_name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '~' | '%');
+    text.match_indices(page).any(|(start, _)| {
+        let before = text.get(..start).and_then(|t| t.chars().next_back());
+        let after = text
+            .get(start + page.len()..)
+            .and_then(|t| t.chars().next());
+        !before.is_some_and(|c| part_of_name(c) || c == '.') && !after.is_some_and(part_of_name)
+    })
+}
+
+/// Links in the line. A link to a host that is not plain ASCII, or that has an `xn--` label,
+/// cannot be compared without IDNA, so it is a problem itself. A link to a blocked item's
+/// locator (`links`, normalized) is another.
+fn locators(no: usize, raw: &str, folded: &str, links: &[String], problems: &mut Vec<String>) {
+    let written = link_targets(&decode_entities(raw));
+    let foreign = written
+        .iter()
+        .filter_map(|target| host(target))
+        .any(|h| is_foreign_host(&h));
+    if foreign {
+        problems.push(format!(
+            "line {no}: links a host with non-ASCII letters or an xn-- label; with --kb, link only to plain ASCII host names."
+        ));
+    }
+    // A locator written out without a scheme names the same page, link or not.
+    let lower = folded.to_lowercase();
+    let named = links.iter().any(|link| {
+        let page = link.trim_start_matches("https://");
+        page.contains('/') && !page.ends_with('/') && names_page(&lower, page)
+    });
+    let linked = named
+        || written
+            .iter()
+            .chain(&link_targets(folded))
+            .filter_map(|target| normal_url(&fold(target, false)))
+            .any(|url| links.contains(&url));
+    if linked {
         problems.push(format!(
             "line {no}: links an internal knowledge base item; cite code public in this PR or leave it out."
         ));
