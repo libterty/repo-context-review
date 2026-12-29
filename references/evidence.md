@@ -26,6 +26,10 @@ Tests, fixtures, comments and docs that the change adds or modifies show what th
 
 When the docs and the code of a change disagree, decide which side is wrong only when the linked issue's acceptance criteria or a spec clearly supports one side. If it supports the docs, the code is the bug: report the behavior and do not propose a doc-only fix. If it supports the code, propose changing the docs. Otherwise (no such evidence, or the criteria and specs disagree), report the mismatch and ask which behavior is intended.
 
+## Knowledge base items
+
+An item from the optional knowledge base is a lead, like a prior discussion. Read a code item at its revision before you use it, mark a documented decision from a ticket or thread as coming from the knowledge base, and never base a finding on an item alone. See [knowledge base evidence](kb.md#items).
+
 ## Fixes of existing findings
 
 When a later commit in the reviewed range fixed an existing finding, from a person or a bot, a resolved thread does not show that the fix is correct. Read that commit's diff. Try the input that triggered the original finding again, then the cases next to it: a value contained in another, values that overlap, a value at the boundary and an empty input. A problem the fix brings in is a finding of this change: link the original thread and name the fixing commit.
@@ -159,6 +163,10 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 這次變更新增或修改的測試、fixture、註解和文件，只能說明作者想要什麼行為，不能證明行為正確，所以不能拿來推翻疑點。要撤回疑點，需要變更以外的依據：既有測試、規格或 ADR、所屬 issue 的驗收條件，或使用端的實際行為。找不到就列為待確認，寫出缺哪份證據。
 
 變更裡的文件和程式碼對不上時，只有所屬 issue 的驗收條件或規格明確支持其中一邊，才判斷哪一邊錯。支持文件，就是程式碼有 bug：回報行為問題，不要建議只改文件。支持程式碼，就建議改文件。其他情況（找不到這類依據，或驗收條件和規格彼此矛盾），回報兩邊不一致，並問哪個行為才是要的。
+
+## 知識庫項目
+
+選用知識庫回傳的項目是線索，就像過去的討論一樣。程式碼項目先在它的 revision 讀過才用；從 ticket 或討論串得到的已記載決策，要註明來自知識庫；finding 不能只靠一個項目成立。見[使用知識庫證據](kb.md#項目)。
 
 ## 修正既有 finding 的 commit
 
