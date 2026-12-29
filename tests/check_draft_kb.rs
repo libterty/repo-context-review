@@ -4,7 +4,6 @@
 
 // Tests spawn the built binary and write fixture files.
 #![allow(clippy::disallowed_methods)]
-#![allow(dead_code)] // TEMP: helpers for the checks of the next phase
 
 mod common;
 
@@ -268,4 +267,197 @@ fn without_kb_the_output_is_unchanged() {
     ]);
     assert_eq!(out.status.code(), Some(0));
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
+}
+
+// ---- evidence IDs, locators, native IDs and gap codes ----
+
+/// A code item for `service.py` at `revision`.
+fn code_item(digit: char, revision: &str, excerpt: Option<&str>) -> Value {
+    item(
+        digit,
+        json!({"type": "file", "native_id": "orders/pricing.py", "revision": revision}),
+        "https://scm.example.invalid/example-org/shop/blob/main/orders/pricing.py",
+        excerpt,
+    )
+}
+
+#[test]
+fn an_evidence_id_fails_anywhere_even_in_code_or_a_comment() {
+    let fx = plain();
+    let id = evidence_id('1');
+    let kb = enabled(&[("internal", vec![ticket_item()])]);
+    for (text, needle) in [
+        (format!("See {id}."), "See ev-"),
+        (format!("Cites `{}`.", &id[..10]), "Cites"),
+        (format!("No tests change.\n\n```text\n{id}\n```"), "```text"),
+        (format!("No tests change. <!-- {id} -->"), "<!--"),
+    ] {
+        let draft = summary_with(&text);
+        let mut no = line_of(&draft, needle);
+        if needle == "```text" {
+            no += 1;
+        }
+        let (code, stderr) = run_json(&fx, &kb, &draft);
+        assert_eq!(code, Some(1), "{text}");
+        assert_eq!(
+            stderr,
+            format!(
+                "line {no}: names knowledge base evidence ev-1111111…; evidence IDs stay in the report.\n"
+            ),
+            "{text}"
+        );
+    }
+    // Code at the head is exempt from everything but its evidence ID.
+    let kb = enabled(&[("internal", vec![code_item('2', HEAD, None)])]);
+    let (code, stderr) = run_json(
+        &fx,
+        &kb,
+        &summary_with(&format!("See {}.", evidence_id('2'))),
+    );
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("ev-2222222…"), "{stderr}");
+}
+
+#[test]
+fn a_link_to_an_internal_item_fails_however_it_is_written() {
+    let fx = plain();
+    let kb = enabled(&[("internal", vec![ticket_item()])]);
+    for link in [
+        format!("[the ticket]({TICKET_LOCATOR})"),
+        format!("{TICKET_LOCATOR}/"),
+        format!("{TICKET_LOCATOR}#comment-3"),
+        format!("{TICKET_LOCATOR}?focus=1."),
+        "<HTTPS://Tracker.Example.Invalid/browse/PAY-1234>".to_owned(),
+    ] {
+        let draft = summary_with(&format!("Agreed in {link}"));
+        let no = line_of(&draft, "Agreed in");
+        let (code, stderr) = run_json(&fx, &kb, &draft);
+        assert_eq!(code, Some(1), "{link}");
+        assert!(
+            stderr.contains(&format!(
+                "line {no}: links an internal knowledge base item; cite code public in this PR or leave it out."
+            )),
+            "{link}: {stderr}"
+        );
+    }
+    let other = summary_with("See https://tracker.example.invalid/browse/PAY-12345.");
+    assert_eq!(run_json(&fx, &kb, &other), (Some(0), String::new()));
+}
+
+#[test]
+fn code_at_the_base_is_exempt_only_with_base() {
+    let fx = plain();
+    let locator = "https://scm.example.invalid/example-org/shop/blob/main/orders/pricing.py";
+    let excerpt = "def payable_cents(items): return sum(items) // the cents of every order line";
+    let kb = enabled(&[("internal", vec![code_item('3', OTHER, Some(excerpt))])]);
+    let draft = summary_with(&format!("It was `{excerpt}` at {locator}."));
+    let with_base = run(
+        &fx,
+        HEAD,
+        &["--base", OTHER],
+        kb.to_string().as_bytes(),
+        &draft,
+    );
+    assert_eq!(with_base, (Some(0), String::new()));
+    let (code, stderr) = run_json(&fx, &kb, &draft);
+    assert_eq!(code, Some(1));
+    assert!(
+        stderr.contains("links an internal knowledge base item"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_native_id_fails_as_a_whole_word_unless_short_or_numeric() {
+    let fx = plain();
+    let kb = enabled(&[("internal", vec![ticket_item()])]);
+    for text in ["Agreed in PAY-1234.", "Agreed in `pay-1234`.", "(PAY-1234)"] {
+        let draft = summary_with(text);
+        let no = line_of(&draft, text);
+        let (code, stderr) = run_json(&fx, &kb, &draft);
+        assert_eq!(code, Some(1), "{text}");
+        assert_eq!(
+            stderr,
+            format!(
+                "line {no}: names an internal knowledge base item by its ID (ev-1111111…); cite code public in this PR or leave it out.\n"
+            ),
+            "{text}"
+        );
+        assert!(!stderr.contains("PAY-1234"));
+    }
+    for text in [
+        "Agreed in PAY-12345.",
+        "Agreed in XPAY-1234.",
+        "No tests change.",
+    ] {
+        assert_eq!(
+            run_json(&fx, &kb, &summary_with(text)),
+            (Some(0), String::new()),
+            "{text}"
+        );
+    }
+    for native_id in ["42", "AB"] {
+        let kb = enabled(&[(
+            "internal",
+            vec![item(
+                '4',
+                json!({"type": "issue", "native_id": native_id, "revision": "1"}),
+                "https://tracker.example.invalid/browse/X-1",
+                None,
+            )],
+        )]);
+        let draft = summary_with(&format!("Line {native_id} keeps {native_id} cents."));
+        assert_eq!(
+            run_json(&fx, &kb, &draft),
+            (Some(0), String::new()),
+            "{native_id}"
+        );
+    }
+}
+
+/// Every gap code in src/kb and every code the transport script adds.
+fn every_gap_code() -> Vec<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut codes = Vec::new();
+    let pattern = regex::Regex::new(r#"code: "(kb_[a-z_]+)""#).expect("regex");
+    for file in ["src/kb/check.rs", "src/kb/request.rs"] {
+        let text = std::fs::read_to_string(root.join(file)).expect("read");
+        codes.extend(pattern.captures_iter(&text).map(|c| c[1].to_owned()));
+    }
+    let script =
+        std::fs::read_to_string(root.join("scripts/repo-context-review-kb")).expect("script");
+    let refuse = regex::Regex::new(r"refuse (kb_[a-z_]+)").expect("regex");
+    codes.extend(refuse.captures_iter(&script).map(|c| c[1].to_owned()));
+    assert!(codes.len() >= 25, "{codes:?}");
+    codes
+}
+
+#[test]
+fn a_gap_code_in_prose_fails_and_in_inline_code_passes() {
+    let fx = plain();
+    let kb = enabled(&[]);
+    for code in every_gap_code() {
+        let draft = summary_with(&format!("The base was {code} here."));
+        let no = line_of(&draft, "The base was");
+        assert_eq!(
+            run_json(&fx, &kb, &draft),
+            (
+                Some(1),
+                format!("line {no}: {code} is a report detail, not for the author.\n")
+            ),
+            "{code}"
+        );
+        let quoted = summary_with(&format!("The base was `{code}` here."));
+        assert_eq!(
+            run_json(&fx, &kb, &quoted),
+            (Some(0), String::new()),
+            "{code}"
+        );
+    }
+    // Only with --kb: the same draft passes without it, and with the client off.
+    let draft = summary_with("The base was kb_not_synced here.");
+    assert_eq!(
+        run_json(&fx, &json!({"enabled": false}), &draft),
+        (Some(0), String::new())
+    );
 }
