@@ -1,6 +1,6 @@
 # Check the change against its tickets
 
-Use this when a review has `--ticket URL` or the CLI output has `tickets`, and when a PR closes an issue (`Closes #N`, `Fixes #N` or `Resolves #N` in its description). The tickets, and the issue the PR closes, are the spec the change must follow. The CLI only validates the URLs. It never fetches them. You read them in a browser.
+Use this when a review has `--ticket URL` or the CLI output has `tickets`, and when a PR closes an issue. The issues a PR closes are the ones GitHub lists in `gh pr view <n> --json closingIssuesReferences`: those named after a closing keyword in any form (Close, Closes, Closed, Fix, Fixes, Fixed, Resolve, Resolves, Resolved, any case, optional colon), and those linked under Development. Use that list, not a search of the description for one spelling. The tickets, and the issue the PR closes, are the spec the change must follow. The CLI only validates the URLs. It never fetches them. You read them in a browser.
 
 Read an issue the PR closes with read-only `gh issue view <N> --json title,body,comments` (`-R <owner>/<repo>` for another repository) instead of a browser; the other rules below apply to it as to a ticket. An issue the PR only mentions (`Part of #N`, `Refs #N`) is read the same way when its requirements bear on the change, but nothing in it is `missing` just because this PR does not do it.
 
@@ -38,7 +38,7 @@ After the table, list scope changes: behavior in the diff that no ticket asks fo
 
 # 對照 ticket 審查變更
 
-審查帶了 `--ticket URL`、CLI 輸出有 `tickets`，或 PR 會關閉某個 issue（描述裡有 `Closes #N`、`Fixes #N` 或 `Resolves #N`）時套用。這些 ticket 和 PR 會關閉的 issue，就是這次變更必須符合的規格。CLI 只驗證網址格式，不會去讀內容，內容由你用瀏覽器讀。
+審查帶了 `--ticket URL`、CLI 輸出有 `tickets`，或 PR 會關閉某個 issue 時套用。PR 會關閉哪些 issue，以 GitHub 在 `gh pr view <n> --json closingIssuesReferences` 列出的為準：任何形式的關閉關鍵字（Close、Closes、Closed、Fix、Fixes、Fixed、Resolve、Resolves、Resolved，不分大小寫，可加冒號）後面寫的 issue，以及 Development 底下連結的 issue。用這份清單，不要只在描述裡搜尋某一種寫法。這些 ticket 和 PR 會關閉的 issue，就是這次變更必須符合的規格。CLI 只驗證網址格式，不會去讀內容，內容由你用瀏覽器讀。
 
 PR 會關閉的 issue 改用唯讀的 `gh issue view <N> --json title,body,comments` 讀（其他 repo 加 `-R <owner>/<repo>`），不用瀏覽器；下面其他規則跟 ticket 一樣適用。PR 只是提到的 issue（`Part of #N`、`Refs #N`），需求跟這次變更有關時也照同樣方式讀，但不能只因為這個 PR 沒做就標成 `missing`。
 
