@@ -110,7 +110,7 @@ fi
 - Before that line, tell the user that the checks catch copied text, not paraphrase, so they should read the drafts before posting them. If an output that printed `"enabled": true` was not saved or was deleted, or a locator was opened, say that the drafts could not be checked against everything you read and that they should not post them as they are.
 - Keep the saved outputs ([Run the script](#run-the-script)), and delete the draft files when the user is done with them.
 
-When no output in the conversation printed `"enabled": true` and no run's state was unknown, review and post exactly as without the knowledge base.
+When no output in the conversation printed `"enabled": true` and no run's state was unknown while a config file exists, review and post exactly as without the knowledge base.
 
 # 使用知識庫證據
 
@@ -224,4 +224,4 @@ fi
 - 在那一行前面告訴使用者：檢查抓得到照抄、抓不到改寫，發出前要自己讀過草稿。有印出 `"enabled": true` 的輸出沒存下來或被刪掉，或打開過 locator 時，要說草稿沒辦法和讀過的所有內容比對，請使用者不要原封不動發出去。
 - 存下的輸出留著（見[執行腳本](#執行腳本)），使用者用完草稿就刪掉草稿檔。
 
-這段對話裡沒有任何輸出印出 `"enabled": true`，也沒有狀態不明的執行時，審查和發出都和沒有知識庫時完全一樣。
+這段對話裡沒有任何輸出印出 `"enabled": true`，也沒有在設定檔存在時狀態不明的執行，審查和發出都和沒有知識庫時完全一樣。

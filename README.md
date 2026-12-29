@@ -22,10 +22,10 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 ## Why this repo
 
-- **Local and read-only by default.** The binary runs on your machine and never uses the network. There is no upload or indexing service. The agent reads the code it needs and sends that only to its configured model. [Limits and data handling](#limits-and-data-handling), [SKILL.md](SKILL.md)
+- **Local and read-only by default.** The binary runs on your machine and never uses the network. There is no upload service; an optional [knowledge base](docs/guides/knowledge-base.md) is off until you configure it. The agent reads the code it needs and sends that only to its configured model. [Limits and data handling](#limits-and-data-handling), [SKILL.md](SKILL.md)
 - **Traces the change, not just the diff.** It follows callers up to two hops, reads the project's rule files at the merge base and never at the PR head, and with `--plan advanced` lists earlier reverts of the changed paths. [Limits and data handling](#limits-and-data-handling), [Identify the component](SKILL.md#identify-the-component-and-its-controls), [Options](#options)
 - **Drafts are checked before they are posted.** `check-draft` fails a PR summary or code review that does not match the posted format. [Check a draft before posting](#check-a-draft-before-posting)
-- **One run publishes both, or nothing if you say so.** The PR summary and the code review go on the PR in the same run. The agent retries network errors, never posts the same entry twice, reads both back and says which one is missing if a step fails. Say "don't post" to keep them in the reply. [Publish the summary and the review](references/writing.md#publish-the-summary-and-the-review)
+- **One run publishes both, or nothing if you say so.** The PR summary and the code review go on the PR in the same run. The agent retries network errors, never posts the same entry twice, reads both back and says which one is missing if a step fails. Say "don't post" to keep them in the reply. In a conversation that used the [knowledge base](docs/guides/knowledge-base.md), nothing is posted, even when you ask. [Publish the summary and the review](references/writing.md#publish-the-summary-and-the-review)
 
 ## What you get
 
@@ -167,7 +167,7 @@ repo-context-review review --base origin/main --head HEAD --focus src/fim --term
 
 ### Agent commands
 
-Ask your agent for these, for example `/repo-context-review research https://github.com/owner/repo`. They are not binary subcommands: the agent runs them, and they are the only requests that change files. The binary stays network-free; `upgrade` and the read-only `gh` calls of `suggest-rules`, `research` and `refresh` are the only network use.
+Ask your agent for these, for example `/repo-context-review research https://github.com/owner/repo`. They are not binary subcommands: the agent runs them, and they are the only requests that change files. The binary stays network-free; `upgrade` and the read-only `gh` calls of `suggest-rules`, `research` and `refresh` are the only network use, besides `bin/repo-context-review-kb`, which queries the knowledge base on each map, trace and review once you configure it.
 
 | Command | Purpose |
 |---|---|
