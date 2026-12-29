@@ -218,23 +218,23 @@ fn is_unit_symbol(c: char) -> bool {
     )
 }
 
-/// A unit right after a number: an optional ASCII prefix letter, one unit symbol and at most
-/// one ASCII letter after it, as in `9µs` or `10kΩ`.
-fn unit_word(word: &[char], after_digit: bool) -> bool {
+/// A unit: an optional ASCII prefix letter, one unit symbol and at most one ASCII letter after
+/// it, as in `µs`, `9µs` or `10kΩ`. The copy check reads `µ` as `u`, so a unit cannot hide a
+/// copied word.
+fn unit_word(word: &[char]) -> bool {
     let Some(at) = word.iter().position(|c| is_unit_symbol(*c)) else {
         return false;
     };
     let (before, after) = word.split_at(at);
     let after = after.get(1..).unwrap_or(&[]);
-    after_digit
-        && before.len() <= 1
+    before.len() <= 1
         && after.len() <= 1
         && before.iter().chain(after).all(char::is_ascii_alphabetic)
 }
 
 /// Whether one word (a run of letters) mixes Latin with another script.
-fn mixes(word: &[char], after_digit: bool) -> bool {
-    if unit_word(word, after_digit) {
+fn mixes(word: &[char]) -> bool {
+    if unit_word(word) {
         return false;
     }
     let kinds: Vec<Letter> = word.iter().filter_map(|c| letter(*c)).collect();
@@ -244,20 +244,14 @@ fn mixes(word: &[char], after_digit: bool) -> bool {
 /// A word, a run of letters, that has Latin letters and letters of another script.
 fn mixed_script(no: usize, text: &str, problems: &mut Vec<String>) {
     let mut word: Vec<char> = Vec::new();
-    let mut after_digit = false;
-    let mut before: Option<char> = None;
     let mut mixed = false;
     for c in text.chars().chain(std::iter::once(' ')) {
         if letter(c).is_some() {
-            if word.is_empty() {
-                after_digit = before.is_some_and(|b| b.is_ascii_digit());
-            }
             word.push(c);
         } else if !word.is_empty() {
-            mixed |= mixes(&word, after_digit);
+            mixed |= mixes(&word);
             word.clear();
         }
-        before = Some(c);
     }
     if mixed {
         problems.push(format!(
@@ -288,9 +282,9 @@ fn in_space_run(c: char) -> bool {
     c.is_whitespace() || c == '\u{2800}' || is_combining_mark(c) || is_invisible(c)
 }
 
-/// A run of spaces with an odd one in it between two letters, anywhere, or a line or paragraph
-/// separator in prose: a reader sees one word, or no break at all, where the text has two.
-fn narrow_spaces(no: usize, text: &str, prose: bool, problems: &mut Vec<String>) {
+/// A run of spaces with an odd one in it between two letters, or a line or paragraph separator
+/// or lone carriage return, anywhere: a reader sees one word, or no break at all, where the text has two.
+fn narrow_spaces(no: usize, text: &str, problems: &mut Vec<String>) {
     let chars: Vec<char> = text.chars().collect();
     let mut inside_word = false;
     let mut index = 0;
@@ -315,17 +309,23 @@ fn narrow_spaces(no: usize, text: &str, prose: bool, problems: &mut Vec<String>)
         let after = chars.get(end);
         let letters =
             before.is_some_and(|c| c.is_alphabetic()) && after.is_some_and(|c| c.is_alphabetic());
-        // An ideographic space is how CJK text spaces words; only there does it pass.
+        // An ideographic space is how CJK text spaces words; only next to CJK does it pass.
         let ideographic = chars.get(start..end).is_some_and(|run| {
             run.iter()
                 .filter(|c| is_odd_space(**c))
                 .all(|c| *c == '\u{3000}')
         });
-        let cjk = before.is_some_and(|c| is_cjk(*c)) && after.is_some_and(|c| is_cjk(*c));
+        // At least one side CJK or full-width: `これは　API`, `ＡＰＩ　設定`.
+        let wide = |c: &char| is_cjk(*c) || ('\u{FF00}'..='\u{FFEF}').contains(c);
+        let cjk = before.is_some_and(wide) || after.is_some_and(wide);
         inside_word |= letters && !(ideographic && cjk);
         index = end.max(index + 1);
     }
-    let separator = prose && chars.iter().any(|c| matches!(c, '\u{2028}' | '\u{2029}'));
+    // A line or paragraph separator, or a carriage return without its line feed, breaks the line
+    // for some readers and not for others, in prose and in code.
+    let separator = chars
+        .iter()
+        .any(|c| matches!(c, '\u{2028}' | '\u{2029}' | '\r'));
     if inside_word || separator {
         problems.push(format!(
             "line {no}: has a narrow space between letters or a line or paragraph separator; use a normal space or line break."
@@ -341,7 +341,7 @@ pub(super) fn problems(lines: &[Line]) -> Vec<String> {
     for (index, line) in lines.iter().enumerate() {
         let no = index + 1;
         characters(no, &line.text, &mut problems);
-        narrow_spaces(no, &line.text, line.prose, &mut problems);
+        narrow_spaces(no, &line.text, &mut problems);
         if line.prose {
             let prose = without_code(&line.text);
             html(no, &line.text, &prose, &mut problems);

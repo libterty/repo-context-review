@@ -841,21 +841,84 @@ fn unit_symbols_count_only_in_unit_shapes_and_micro_for_u_is_a_copy() {
 }
 
 #[test]
-fn an_ideographic_space_passes_only_between_cjk_characters() {
+fn an_ideographic_space_passes_only_next_to_cjk_characters() {
     let kb = enabled(&[]);
     for text in [
         "請見\u{3000}說明。",
         "これは\u{3000}テスト。",
         "한국어\u{3000}문장。",
         "見る\u{3000}「説明」",
+        // Next to CJK on one side it passes too (round 5): `使用　Rust`.
+        "No tests 說\u{3000}ve.",
     ] {
         passes(&kb, &summary_with(text));
     }
     for text in [
         "No tests abo\u{3000}ve.",
-        "No tests 說\u{3000}ve.",
         "No tests ch\u{3000}\u{3000}ange.",
     ] {
         fails_with(&kb, &summary_with(text), NARROW);
+    }
+}
+
+// ---- round 5: false positives ----
+
+#[test]
+fn units_without_a_digit_cjk_spacing_and_footnotes_pass() {
+    let kb = enabled(&[]);
+    for text in [
+        "No tests change; it takes 5 \u{B5}s, 5\u{A0}\u{B5}s or 5\u{2009}\u{B5}s, reported in \u{B5}s and `\u{B5}s`.",
+        "これは\u{3000}API\u{3000}の設定です。",
+        "使用\u{3000}Rust\u{3000}實作。",
+        "呼叫\u{3000}parse()\u{3000}之後。",
+        "\u{FF21}\u{FF30}\u{FF29}\u{3000}設定。",
+        "See [docs](https://example.test \"C:\\docs\") for paths.",
+        "See [r] for paths.\n\n  [r]: https://example.test \"C:\\docs\"",
+        "Matches digits[^1].\n\n  [^1]: The pattern is `\\d+`.",
+        "Uses [the regex](`\\d+`) here.",
+    ] {
+        passes(&kb, &summary_with(text));
+    }
+    for text in [
+        "Count \u{B5}sers.",
+        "Count 2\u{3BC}sers.",
+        "Count 1\u{3A9}rders.",
+    ] {
+        fails_with(&kb, &summary_with(text), MIXED);
+    }
+    fails_with(&kb, &summary_with("No tests abo\u{3000}ve."), NARROW);
+    fails_with(
+        &kb,
+        &summary_with("See [t](https://a.invalid/x\\.y \"title\") here."),
+        BACKSLASH,
+    );
+}
+
+#[test]
+fn backslashes_in_nested_definitions_and_after_bracketed_text_are_refused() {
+    let kb = enabled(&[]);
+    let url = "https://tracker.example.invalid/browse/P\\AY-1234";
+    for text in [
+        format!("See [r].\n\n  1. - [r]: {url}"),
+        format!("See [r].\n\n  > - > [r]: {url}"),
+        format!("See [r].\n\n\t[r]: {url}"),
+        format!("See [`]`]({url})."),
+        format!("See [a [b] c]({url})."),
+        format!("See [a \\] c]({url})."),
+    ] {
+        fails_with(&kb, &summary_with(&text), BACKSLASH);
+    }
+}
+
+#[test]
+fn line_separators_and_lone_carriage_returns_are_refused_in_code_too() {
+    let kb = enabled(&[]);
+    for text in [
+        "Log:\n\n  ```text\n  abo\u{2028}ve\n  ```".to_owned(),
+        "Log:\n\n  ```text\n  abo\u{2029}ve\n  ```".to_owned(),
+        "Log:\n\n  ```text\n  abo\rve\n  ```".to_owned(),
+        "No tests abo\rve.".to_owned(),
+    ] {
+        fails_with(&kb, &summary_with(&text), NARROW);
     }
 }
