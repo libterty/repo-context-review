@@ -76,6 +76,8 @@ repo-context-review install project
 
 The installer stops if a destination exists. To update, back up and move the installed directories first. To uninstall, remove only those directories.
 
+**Optional knowledge base.** Since 1.9.0, a review installed with `install user` on macOS or Linux can ask your team's knowledge base service for decisions, tickets and incidents. It is off until you write a config file. While it is on, PR reviews are posted only when you ask. See [Use an optional knowledge base](docs/guides/knowledge-base.md) for setup and removal.
+
 ## Try it in an existing project
 
 In **Claude Code** use `/repo-context-review`. In **Codex** use `$repo-context-review`. Ask in English or Traditional Chinese.

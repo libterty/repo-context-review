@@ -10,7 +10,7 @@ Since 1.9.0, a review can use an optional knowledge base service: decisions, tic
 - For a PR or branch review that will have drafts, write its standard output to a file made with `mktemp` under `/tmp`, which only you can read (mode 0600), and read the output from there. For `map` and `trace`, read the output directly.
 
 ```bash
-out=$(mktemp /tmp/repo-context-review-kb.XXXXXX)
+out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out"
 ```
 
@@ -90,7 +90,7 @@ When the knowledge base is off, posting works exactly as without it.
 - 會有草稿的 PR 或分支審查，把標準輸出寫進用 `mktemp` 在 `/tmp` 底下建立、只有自己能讀（權限 0600）的檔案，再從那裡讀。`map` 和 `trace` 直接讀輸出即可。
 
 ```bash
-out=$(mktemp /tmp/repo-context-review-kb.XXXXXX)
+out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out"
 ```
 

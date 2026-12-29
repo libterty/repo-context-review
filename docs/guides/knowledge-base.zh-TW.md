@@ -1,0 +1,146 @@
+# 使用選用的知識庫
+
+[English](knowledge-base.md) · [安裝與指令](../../README.zh-TW.md)
+
+自 1.9.0 起，審查可以向知識庫服務查詢這個 repo 的證據：團隊建好索引的決策、ticket、事故和程式碼。沒寫設定檔就不會啟用，要關掉也只要一個 `rm`。這一頁說明它會送出什麼、怎麼設定、啟用期間有什麼不同，以及怎麼移除。Agent 要遵守的規則在 [references/kb.md](../../references/kb.md)，完整行為見[契約](../reference/json-and-cli.zh-TW.md#--kb-request)。
+
+## 會送出什麼
+
+`repo-context-review` binary 維持離線。只有 `install user` 放在它旁邊的傳輸腳本 `bin/repo-context-review-kb` 會連線，而且要有受信任的設定檔才會。每個請求帶著你的 token 送到 `<endpoint>/v1/query`，內容只有：
+
+- 設定檔裡對應這個 checkout remote 的 repo、受眾、接收結果的模型，以及各項上限；
+- revision：審查的 head 和預設分支的 merge base，一定不是 head 本身；
+- 最多 50 個變更檔案的路徑，以及在那個 merge base 上已經存在的名稱。
+
+diff、head commit 的 SHA、工作區內容、只有 head 才有的名稱，以及審查會略過的檔案（例如 `.env*` 和金鑰），一律不送。
+
+## 需要什麼
+
+- 用 `repo-context-review install user` 安裝 1.9.0 以後的版本。專案安裝沒有這支腳本，知識庫在那裡一律關閉。
+- macOS 或 Linux，有 `/bin/bash`、`jq` 和 `curl`。
+- 試行期間不支援：Windows、沒有 `/bin/bash` 的系統（例如 NixOS）、HTTP proxy，以及私有憑證機構（`curl` 只信任系統的憑證庫）。
+- 向服務管理者拿到：endpoint（服務的基本網址，不含 `/v1`）、token，以及 `repos`、`recipients_model`、`audiences` 要填的值。
+
+## 設定
+
+1. 建立設定資料夾，群組和其他人都不能寫入。
+
+   ```bash
+   mkdir -p ~/.config/repo-context-review
+   chmod 700 ~/.config/repo-context-review
+   ```
+
+2. 把 token 存進只有自己能讀的檔案。貼上 token 後按 Enter，再按 Ctrl-D。
+
+   ```bash
+   (umask 077; cat > ~/.config/repo-context-review/token)
+   chmod 600 ~/.config/repo-context-review/token
+   ```
+
+   token 檔和設定檔都要放在所有 Git repo 之外。家目錄本身是 dotfiles repo 的話，放在那裡會被拒絕，要改放到不在任何 Git 工作目錄裡的資料夾。
+
+3. 寫好 `~/.config/repo-context-review/kb.json`，填入管理者給的每個值，再執行 `chmod 600 ~/.config/repo-context-review/kb.json`。`repos` 的 key 是 remote 網址，要和 `git remote get-url origin` 印出來的一字不差。
+
+   ```json
+   {
+     "endpoint": "https://kb.example.com",
+     "token_file": "/home/you/.config/repo-context-review/token",
+     "repos": {
+       "git@github.com:example-org/example-repo.git": {
+         "org": "example-org",
+         "provider_instance": "github.com",
+         "repository": "example-repo"
+       }
+     },
+     "recipients_model": {"provider": "example-provider", "region": "example-region"},
+     "audiences": {"internal": "self", "outward": "pr-readers"}
+   }
+   ```
+
+   `token_file` 要寫絕對路徑。`audiences.outward`、`deadline_ms`（1 到 60000，預設 5000）和 `max_excerpt_chars`（1 到 32000）可以不寫。多了其他 key，整個檔案都會被拒絕。腳本一律讀密碼資料庫裡那個家目錄的 `~/.config/repo-context-review/kb.json`，不看 `XDG_CONFIG_HOME`。
+
+4. 在每個 repo 確認 Git 知道預設分支。clone 下來的 repo 已經設好；用 `git remote add` 加的 remote 沒有。
+
+   ```bash
+   git remote set-head origin --auto
+   ```
+
+## 確認可以運作
+
+在 repo 根目錄先請 binary 印出查詢計畫，再執行腳本。
+
+```bash
+~/.claude/skills/repo-context-review/bin/repo-context-review map --kb-request
+~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
+```
+
+第一個指令會印出 `"enabled": true` 和請求。第二個會印出 `"enabled": true`，每個請求各有一個結果，服務有回應時 `status` 是 `ok` 或 `partial`。腳本要用路徑執行，不要用 `bash <script>`：第一行的 `#!/bin/bash -p` 讓呼叫端的 shell 設定碰不到它。
+
+## 啟用期間有什麼不同
+
+- 每次 map、trace、review，Agent 都會執行這支腳本，並在報告加一行 `知識庫：`，列出遇到的缺口。服務回傳的項目只是線索：程式碼項目 Agent 會回到 repo 查證，finding 也不會只靠一個項目成立。
+- PR 審查在你要求之前不會發出。Agent 會把兩份草稿印出來，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`
+- 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡，草稿重複這些內容時，`repo-context-review check-draft --kb` 會擋下來。
+- 審查 PR 時，Agent 會把腳本的輸出存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，這次執行結束時刪掉。這是審查唯一留在磁碟上的檔案。
+
+知識庫關閉時，審查和發出都和以前完全一樣。
+
+## 管理者
+
+`/etc/repo-context-review/kb.json` 由 root 擁有、群組和其他人不能寫入時，會套用到這台電腦的每個使用者，使用者自己的檔案無法覆蓋。它可以關掉整個功能：
+
+```json
+{"disabled": true}
+```
+
+或只允許列出的 endpoint，以完整字串比對：
+
+```json
+{"allowed_endpoints": ["https://kb.example.com"]}
+```
+
+## 疑難排解
+
+因為某個原因而關閉時，查詢計畫會是 `"enabled": false`，加上 `reason` 和 `detail`：
+
+| `reason` | 意思 |
+|---|---|
+| `config_rejected` | 有檔案沒通過檢查，`detail` 會寫是哪一項：symlink、擁有者或權限、位在 Git 工作目錄裡、endpoint 不是 `https`（只有 `localhost`、`127.0.0.0/8` 和 `::1` 可以用 `http`）、token 檔，或不認得的 key 或值。 |
+| `admin_disabled` | `/etc/repo-context-review/kb.json` 寫了 `{"disabled": true}`。 |
+| `endpoint_not_allowed` | endpoint 不在管理者的 `allowed_endpoints` 裡。 |
+
+已經啟用、卻什麼都沒拿到時，輸出會改列缺口：
+
+| 缺口 | 怎麼處理 |
+|---|---|
+| `kb_not_synced` | fetch、執行 `git remote set-head origin --auto`，或把 commit 推到預設分支，再審一次。 |
+| `kb_repo_not_mapped`、`kb_repo_ambiguous` | 比對 `repos` 的 key 和 `git remote get-url origin`。 |
+| `kb_token_rejected` | 確認 token 檔是你的、權限 600、只有一行 token。 |
+| `kb_endpoint_rejected` | 改用 `https` 的 endpoint。 |
+| `kb_unavailable` | 服務沒有及時回應。目前還不支援 proxy 和私有憑證機構。 |
+| `kb_access_denied` | 問管理者這個 token 能不能讀這個 repo。 |
+
+## 關閉與移除
+
+1. 刪掉設定檔，下一次執行就會關閉。
+
+   ```bash
+   rm ~/.config/repo-context-review/kb.json
+   ```
+
+2. 刪掉 token 檔，並請管理者撤銷這個 token。
+
+   ```bash
+   rm ~/.config/repo-context-review/token
+   ```
+
+3. 管理者要替所有使用者關閉，就在 `/etc/repo-context-review/kb.json` 寫 `{"disabled": true}`，或連同使用者的檔案一起刪掉這個檔案。
+4. 在 repo 根目錄確認腳本印出 `{"enabled": false}`：
+
+   ```bash
+   ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
+   ```
+
+5. 腳本會留在每個 skill 的 `bin/` 裡，`install user` 和升級也會把它放回去。沒有設定檔，它什麼都不會連。移除 skill 資料夾，它就跟著其他檔案一起移除。
+
+除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，Agent 也會在每次執行結束時刪掉存下的輸出。執行中途被打斷的話，把留下的 `/tmp/repo-context-review-kb-out.*` 檔案刪掉。

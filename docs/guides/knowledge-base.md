@@ -1,0 +1,146 @@
+# Use an optional knowledge base
+
+[繁體中文](knowledge-base.zh-TW.md) · [Installation and commands](../../README.md)
+
+Since 1.9.0, a review can ask a knowledge base service for evidence about the repository: decisions, tickets, incidents and code that your team indexed. It is off until you write a config file, and turning it off again takes one `rm`. This page covers what it sends, how to set it up, what changes while it is on, and how to remove it. The agent's rules are in [references/kb.md](../../references/kb.md); the exact behaviour is in the [contract](../reference/json-and-cli.md#--kb-request).
+
+## What it sends
+
+The `repo-context-review` binary stays offline. Only the transport script `bin/repo-context-review-kb`, which `install user` puts beside it, connects, and only with a trusted config. Each request goes to `<endpoint>/v1/query` with your token and holds:
+
+- the repository named in your config for this checkout's remote, the audience, the model that receives the result, and the limits;
+- the revision: the merge base of the reviewed head with the default branch, never the head itself;
+- up to 50 changed file paths and names that already exist at that merge base.
+
+It never sends the diff, the head commit's SHA, your working tree, a name that only the head has, or files the review skips, such as `.env*` and keys.
+
+## Requirements
+
+- `repo-context-review install user`, version 1.9.0 or later. A project install has no script, so the knowledge base stays off there.
+- macOS or Linux with `/bin/bash`, `jq` and `curl`.
+- Not supported in the pilot: Windows, systems without `/bin/bash` such as NixOS, HTTP proxies and private certificate authorities (`curl` trusts only the system certificate store).
+- From the service's administrator: the endpoint (the service's base URL, without `/v1`), a token, and the values for `repos`, `recipients_model` and `audiences`.
+
+## Set it up
+
+1. Create the config folder. Group and others must not be able to write it.
+
+   ```bash
+   mkdir -p ~/.config/repo-context-review
+   chmod 700 ~/.config/repo-context-review
+   ```
+
+2. Save the token in a file only you can read. Paste the token, press Enter, then Ctrl-D.
+
+   ```bash
+   (umask 077; cat > ~/.config/repo-context-review/token)
+   chmod 600 ~/.config/repo-context-review/token
+   ```
+
+   Keep the token file and the config outside every Git repository. If your home folder is a dotfiles repository, both are refused there; put them in a folder that no Git work tree contains.
+
+3. Write `~/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 ~/.config/repo-context-review/kb.json`. The keys of `repos` are remote URLs exactly as `git remote get-url origin` prints them.
+
+   ```json
+   {
+     "endpoint": "https://kb.example.com",
+     "token_file": "/home/you/.config/repo-context-review/token",
+     "repos": {
+       "git@github.com:example-org/example-repo.git": {
+         "org": "example-org",
+         "provider_instance": "github.com",
+         "repository": "example-repo"
+       }
+     },
+     "recipients_model": {"provider": "example-provider", "region": "example-region"},
+     "audiences": {"internal": "self", "outward": "pr-readers"}
+   }
+   ```
+
+   `token_file` is an absolute path. `audiences.outward`, `deadline_ms` (1 to 60000, default 5000) and `max_excerpt_chars` (1 to 32000) are optional. Any other key makes the whole file refused. The script always reads `~/.config/repo-context-review/kb.json` of your home folder in the password database; it does not follow `XDG_CONFIG_HOME`.
+
+4. In each repository, make sure Git knows the default branch. A clone sets it; a remote added with `git remote add` does not.
+
+   ```bash
+   git remote set-head origin --auto
+   ```
+
+## Check that it works
+
+From the repository root, ask the binary for the plan, then run the script.
+
+```bash
+~/.claude/skills/repo-context-review/bin/repo-context-review map --kb-request
+~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
+```
+
+The first prints `"enabled": true` and the request. The second prints `"enabled": true` and one result per request, with `status` `ok` or `partial` when the service answered. Run the script by its path, never as `bash <script>`: its first line, `#!/bin/bash -p`, keeps the caller's shell settings from reaching it.
+
+## What changes while it is on
+
+- The agent runs the script for every map, trace and review, and adds a `Knowledge base:` line to the report with the gaps it met. Items from the service are leads: the agent checks code items in the repository, and a finding never rests on an item alone.
+- PR reviews are not posted until you ask. The agent prints both drafts and ends with `Not posted: knowledge base enabled; ask to post to publish.`
+- The drafts cite only code that is public in the PR. Evidence IDs, ticket links and text from the service stay in the report, and `repo-context-review check-draft --kb` refuses a draft that repeats them.
+- For a PR review, the agent keeps the script's output in a `mktemp` file under `/tmp`, readable only by you, and deletes it at the end of the run. It is the only review file kept on disk.
+
+With the knowledge base off, reviews and posting work exactly as before.
+
+## Administrators
+
+A root-owned `/etc/repo-context-review/kb.json`, which group and others cannot write, applies to every user on the machine, and a user's file cannot override it. It switches the client off:
+
+```json
+{"disabled": true}
+```
+
+or allows only listed endpoints, compared as exact strings:
+
+```json
+{"allowed_endpoints": ["https://kb.example.com"]}
+```
+
+## Troubleshooting
+
+When the client is off for a reason, the plan says `"enabled": false` with a `reason` and a `detail`:
+
+| `reason` | Meaning |
+|---|---|
+| `config_rejected` | A file failed a check. `detail` says which: a symlink, the owner or mode, a place inside a Git work tree, an endpoint that is not `https` (plain `http` only for `localhost`, `127.0.0.0/8` and `::1`), the token file, or an unknown key or value. |
+| `admin_disabled` | `/etc/repo-context-review/kb.json` has `{"disabled": true}`. |
+| `endpoint_not_allowed` | The endpoint is not in the administrator's `allowed_endpoints`. |
+
+When it is on but nothing came back, the output has gaps instead:
+
+| Gap | What to do |
+|---|---|
+| `kb_not_synced` | Fetch, run `git remote set-head origin --auto`, or push the commit to the default branch, then review again. |
+| `kb_repo_not_mapped`, `kb_repo_ambiguous` | Compare the keys of `repos` with `git remote get-url origin`. |
+| `kb_token_rejected` | Check that the token file is yours, mode 600, with one token on one line. |
+| `kb_endpoint_rejected` | Use an `https` endpoint. |
+| `kb_unavailable` | The service did not answer in time. A proxy or a private CA is not supported yet. |
+| `kb_access_denied` | Ask the administrator whether the token may read this repository. |
+
+## Turn it off and remove it
+
+1. Delete your config. The client is off from the next run.
+
+   ```bash
+   rm ~/.config/repo-context-review/kb.json
+   ```
+
+2. Delete the token file, and ask the administrator to revoke the token.
+
+   ```bash
+   rm ~/.config/repo-context-review/token
+   ```
+
+3. An administrator switches it off for every user with `{"disabled": true}` in `/etc/repo-context-review/kb.json`, or by deleting that file along with the users' files.
+4. Confirm from a repository root that the script prints `{"enabled": false}`:
+
+   ```bash
+   ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
+   ```
+
+5. The script stays in each skill's `bin/`, and `install user` and the upgrade put it back. Without a config it connects to nothing. Removing the skill folders removes it with everything else.
+
+Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved output at the end of each run. After an interrupted run, remove any leftover `/tmp/repo-context-review-kb-out.*` file.
