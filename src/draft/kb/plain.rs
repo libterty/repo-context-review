@@ -271,12 +271,6 @@ fn is_odd_space(c: char) -> bool {
         || c == '\u{2800}'
 }
 
-/// Han, Hiragana, Katakana and Hangul.
-fn is_cjk(c: char) -> bool {
-    is_han(c)
-        || matches!(c, '\u{3040}'..='\u{30FF}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7AF}')
-}
-
 /// What a space run is made of: spaces, marks and invisible characters.
 fn in_space_run(c: char) -> bool {
     c.is_whitespace() || c == '\u{2800}' || is_combining_mark(c) || is_invisible(c)
@@ -309,16 +303,14 @@ fn narrow_spaces(no: usize, text: &str, problems: &mut Vec<String>) {
         let after = chars.get(end);
         let letters =
             before.is_some_and(|c| c.is_alphabetic()) && after.is_some_and(|c| c.is_alphabetic());
-        // An ideographic space is how CJK text spaces words; only next to CJK does it pass.
+        // An ideographic space shows as a full-width gap that HTML does not collapse, so a reader
+        // sees two words, as with an ordinary space: a run of only those passes anywhere.
         let ideographic = chars.get(start..end).is_some_and(|run| {
             run.iter()
                 .filter(|c| is_odd_space(**c))
                 .all(|c| *c == '\u{3000}')
         });
-        // At least one side CJK or full-width: `これは　API`, `ＡＰＩ　設定`.
-        let wide = |c: &char| is_cjk(*c) || ('\u{FF00}'..='\u{FFEF}').contains(c);
-        let cjk = before.is_some_and(wide) || after.is_some_and(wide);
-        inside_word |= letters && !(ideographic && cjk);
+        inside_word |= letters && !ideographic;
         index = end.max(index + 1);
     }
     // A line or paragraph separator, or a carriage return without its line feed, breaks the line

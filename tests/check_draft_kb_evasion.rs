@@ -841,24 +841,27 @@ fn unit_symbols_count_only_in_unit_shapes_and_micro_for_u_is_a_copy() {
 }
 
 #[test]
-fn an_ideographic_space_passes_only_next_to_cjk_characters() {
+fn an_ideographic_space_passes_as_a_visible_space() {
+    // U+3000 shows as a full-width gap and HTML does not collapse it, so a reader sees two words,
+    // as with an ordinary space; Japanese input methods type it between Latin terms too.
     let kb = enabled(&[]);
     for text in [
         "請見\u{3000}說明。",
         "これは\u{3000}テスト。",
         "한국어\u{3000}문장。",
         "見る\u{3000}「説明」",
-        // Next to CJK on one side it passes too (round 5): `使用　Rust`.
         "No tests 說\u{3000}ve.",
+        "この変更では AWS\u{3000}Lambda の設定を変えます。",
+        "No tests ch\u{3000}\u{3000}ange.",
     ] {
         passes(&kb, &summary_with(text));
     }
-    for text in [
-        "No tests abo\u{3000}ve.",
-        "No tests ch\u{3000}\u{3000}ange.",
-    ] {
-        fails_with(&kb, &summary_with(text), NARROW);
-    }
+    // A narrow space in the same run still fails.
+    fails_with(
+        &kb,
+        &summary_with("No tests abo\u{3000}\u{2009}ve."),
+        NARROW,
+    );
 }
 
 // ---- round 5: false positives ----
@@ -886,7 +889,7 @@ fn units_without_a_digit_cjk_spacing_and_footnotes_pass() {
     ] {
         fails_with(&kb, &summary_with(text), MIXED);
     }
-    fails_with(&kb, &summary_with("No tests abo\u{3000}ve."), NARROW);
+    passes(&kb, &summary_with("No tests abo\u{3000}ve."));
     fails_with(
         &kb,
         &summary_with("See [t](https://a.invalid/x\\.y \"title\") here."),
