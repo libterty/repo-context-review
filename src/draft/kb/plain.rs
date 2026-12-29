@@ -10,7 +10,7 @@ use regex::Regex;
 
 use super::super::parse::{Line, without_code};
 use super::super::rx;
-use super::normalize::is_invisible;
+use super::normalize::{is_invisible, strip_layout_tags};
 
 /// The hidden marker the drafts end with: `<!-- repo-context-review summary sha=<head> -->`.
 static MARKER: LazyLock<Regex> = LazyLock::new(|| {
@@ -38,6 +38,8 @@ static LEGACY_NO_SEMICOLON: LazyLock<Regex> = LazyLock::new(|| {
 const ALLOWED_REFERENCES: [&str; 5] = ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"];
 /// A link or image: its text and target.
 static LINK: LazyLock<Regex> = LazyLock::new(|| rx(r"!?\[([^\]]*)\]\(([^)]*)\)"));
+/// A reference link or image, `[text][label]`.
+static REFERENCE_LINK: LazyLock<Regex> = LazyLock::new(|| rx(r"!?\[([^\]]*)\]\[[^\]]*\]"));
 
 /// Bidirectional controls: they reorder what a reader sees.
 fn is_bidi(c: char) -> bool {
@@ -73,22 +75,23 @@ fn joining_script(c: char) -> Option<u32> {
     }
 }
 
-/// Whether the invisible character at `index` is part of a sequence that needs it.
-fn allowed_invisible(chars: &[char], index: usize) -> bool {
-    let Some(&c) = chars.get(index) else {
-        return false;
-    };
-    let before = index.checked_sub(1).and_then(|i| chars.get(i)).copied();
-    let after = chars.get(index + 1).copied();
-    // The last visible character before the run of selectors and joiners this one is in.
-    let base = chars
-        .get(..index)
-        .and_then(|b| {
-            b.iter()
-                .rev()
-                .find(|c| !matches!(c, '\u{FE0E}' | '\u{FE0F}'))
-        })
-        .copied();
+/// The neighbours of a character: the one right before, the one right after, and the last
+/// character before it that is not a variation selector (the base an emoji sequence starts
+/// from). The scanner keeps `base` as it goes, so a run of selectors costs nothing extra.
+#[derive(Clone, Copy, Default)]
+struct Around {
+    before: Option<char>,
+    after: Option<char>,
+    base: Option<char>,
+}
+
+/// Whether the invisible character `c` is part of a sequence that needs it.
+fn allowed_invisible(c: char, around: Around) -> bool {
+    let Around {
+        before,
+        after,
+        base,
+    } = around;
     match c {
         '\u{200D}' if base.is_some_and(is_emoji) && after.is_some_and(is_emoji) => true,
         '\u{200C}' | '\u{200D}' => {
@@ -121,16 +124,26 @@ fn flag_sequence(chars: &[char], index: usize) -> Option<usize> {
 fn characters(no: usize, text: &str, problems: &mut Vec<String>) {
     let chars: Vec<char> = text.chars().collect();
     let (mut bidi, mut invisible) = (false, false);
+    let mut base: Option<char> = None;
     let mut index = 0;
     while let Some(&c) = chars.get(index) {
         if let Some(len) = flag_sequence(&chars, index) {
             index += len;
+            base = chars.get(index - 1).copied();
             continue;
         }
+        let around = Around {
+            before: index.checked_sub(1).and_then(|i| chars.get(i)).copied(),
+            after: chars.get(index + 1).copied(),
+            base,
+        };
         if is_bidi(c) {
             bidi = true;
-        } else if is_invisible(c) && !allowed_invisible(&chars, index) {
+        } else if is_invisible(c) && !allowed_invisible(c, around) {
             invisible = true;
+        }
+        if !matches!(c, '\u{FE0E}' | '\u{FE0F}') {
+            base = Some(c);
         }
         index += 1;
     }
@@ -179,14 +192,23 @@ fn references(no: usize, prose: &str, problems: &mut Vec<String>) {
     }
 }
 
-/// Links and images whose text or target is empty or only spaces and invisible characters.
+/// Links and images whose text or target is empty or only spaces, invisible characters and
+/// layout tags, and reference links with such text.
 fn links(no: usize, prose: &str, problems: &mut Vec<String>) {
-    let blank = |text: &str| text.chars().all(|c| c.is_whitespace() || is_invisible(c));
-    let empty = LINK.captures_iter(prose).any(|c| {
+    let blank = |text: &str| {
+        strip_layout_tags(text)
+            .chars()
+            .all(|c| c.is_whitespace() || is_invisible(c))
+    };
+    let inline = LINK.captures_iter(prose).any(|c| {
         let text = c.get(1).map_or("", |m| m.as_str());
         let target = c.get(2).map_or("", |m| m.as_str());
         blank(text) || blank(target)
     });
+    let reference = REFERENCE_LINK
+        .captures_iter(prose)
+        .any(|c| blank(c.get(1).map_or("", |m| m.as_str())));
+    let empty = inline || reference;
     if empty {
         problems.push(format!(
             "line {no}: has a link or image with empty or invisible text or target; with --kb, every link shows its text."
@@ -208,26 +230,45 @@ fn letter(c: char) -> Option<Letter> {
         return None;
     }
     let latin = matches!(c,
-        'A'..='Z' | 'a'..='z'
+        'A'..='Z' | 'a'..='z' | '\u{AA}' | '\u{B5}' | '\u{BA}'
         | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{130}' | '\u{132}'..='\u{24F}'
         | '\u{1E00}'..='\u{1EFF}' | '\u{2C60}'..='\u{2C7F}' | '\u{A720}'..='\u{A7FF}'
         | '\u{AB30}'..='\u{AB6F}');
     Some(if latin { Letter::Latin } else { Letter::Other })
 }
 
-/// A word, a run of letters, that has Latin letters and letters of another script.
+/// Unit symbols outside the Latin script: micro, ohm and angstrom.
+fn is_unit_symbol(c: char) -> bool {
+    matches!(c, '\u{3BC}' | '\u{3A9}' | '\u{2126}' | '\u{212B}')
+}
+
+/// A word, a run of letters, that has Latin letters and letters of another script. A unit
+/// symbol counts as Latin right after a number, alone or after a prefix of at most two Latin
+/// letters (`9µs`, `10kΩ`).
 fn mixed_script(no: usize, text: &str, problems: &mut Vec<String>) {
     let (mut latin, mut other) = (false, false);
     let mut mixed = false;
+    // Whether the word started right after a digit, and how many letters it has so far.
+    let (mut after_digit, mut letters) = (false, 0usize);
+    let mut before: Option<char> = None;
     for c in text.chars().chain(std::iter::once(' ')) {
-        match letter(c) {
-            Some(Letter::Latin) => latin = true,
-            Some(Letter::Other) => other = true,
-            None => {
+        let kind = letter(c);
+        if kind.is_some() && letters == 0 {
+            after_digit = before.is_some_and(|b| b.is_ascii_digit());
+        }
+        let unit = is_unit_symbol(c) && after_digit && !other && letters <= 2;
+        match (kind, unit) {
+            (Some(_), true) | (Some(Letter::Latin), _) => latin = true,
+            (Some(Letter::Other), false) => other = true,
+            (None, _) => {
                 mixed |= latin && other;
-                (latin, other) = (false, false);
+                (latin, other, letters) = (false, false, 0);
             }
         }
+        if kind.is_some() {
+            letters += 1;
+        }
+        before = Some(c);
     }
     if mixed {
         problems.push(format!(
@@ -321,6 +362,43 @@ mod tests {
         ] {
             let got = found(text);
             assert!(got.iter().any(|p| p.contains(needle)), "{text:?}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn the_scanner_keeps_the_emoji_base_through_selectors() {
+        // A joiner after a selector still sees the emoji before it.
+        assert_eq!(
+            found("\u{2764}\u{FE0F}\u{200D}\u{1F525}"),
+            Vec::<String>::new()
+        );
+        // A long run of selectors is one problem, read in one pass: each selector looks at its
+        // neighbours and the base kept by the scanner, never back along the run.
+        let run = format!("\u{2764}{}", "\u{FE0F}".repeat(60_000));
+        let got = found(&run);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].contains("invisible character"));
+    }
+
+    #[test]
+    fn units_count_as_latin_only_after_a_number() {
+        for text in [
+            "12\u{B5}s",
+            "9\u{3BC}s",
+            "10k\u{3A9}",
+            "10M\u{2126}",
+            "5\u{212B}",
+            "n\u{BA} 4",
+        ] {
+            assert_eq!(found(text), Vec::<String>::new(), "{text:?}");
+        }
+        for text in [
+            "\u{3BC}nits",
+            "10abc\u{3A9}",
+            "ch\u{430}nge",
+            "F\u{131}nance",
+        ] {
+            assert_eq!(found(text).len(), 1, "{text:?}");
         }
     }
 

@@ -638,3 +638,73 @@ fn a_part_of_a_dotted_key_like_value_fails() {
         KEY,
     );
 }
+
+// ---- round 3 ----
+
+#[test]
+fn layout_tags_inside_a_key_like_value_do_not_hide_it() {
+    let kb = enabled(&[(
+        "internal",
+        vec![doc_item(
+            '2',
+            "MSG-2",
+            "https://chat.example.invalid/m/2",
+            Some("token AKIAIOSFODNN7EXAMPLE"),
+        )],
+    )]);
+    for text in [
+        "Value AKIAIOSF<b></b>ODNN7EXAMPLE here.",
+        "Value AKIAIOSF<sub></sub>ODNN7EXAMPLE here.",
+        "Value AKIAIOSF<code>ODNN7EXAMPLE</code> here.",
+    ] {
+        fails_with(&kb, &summary_with(text), KEY);
+    }
+}
+
+#[test]
+fn links_with_only_tags_or_empty_reference_links_are_refused() {
+    let kb = enabled(&[]);
+    for text in [
+        "No te[<b></b>](https://example.invalid)sts change.",
+        "No te[<sub></sub>](#x)sts change.",
+        "No te[<code></code>](#x)sts change.",
+        "No te[][r]sts change.\n\n  [r]: https://example.invalid",
+        "No te[ ][r]sts change.\n\n  [r]: https://example.invalid",
+    ] {
+        fails_with(&kb, &summary_with(text), EMPTY_LINK);
+    }
+}
+
+#[test]
+fn units_after_numbers_are_not_mixed_script() {
+    let kb = enabled(&[]);
+    for text in [
+        "No tests change; the call takes 12\u{B5}s and 9\u{3BC}s.",
+        "No tests change; the resistor is 10k\u{3A9} or 10k\u{2126}.",
+        "No tests change; see n\u{BA} 4 and the 1\u{AA} edition at 20\u{B0}C and 5\u{212B}.",
+    ] {
+        passes(&kb, &summary_with(text));
+    }
+    fails_with(&kb, &summary_with("No tests ch\u{430}nge."), MIXED);
+    fails_with(&kb, &summary_with("No tests change in \u{3BC}nits."), MIXED);
+}
+
+#[test]
+fn markdown_escapes_in_a_link_destination_are_read_as_github_opens_them() {
+    let kb = enabled(&[(
+        "internal",
+        vec![doc_item(
+            '4',
+            "DOC-9",
+            "https://wiki.example.invalid/secret.plan",
+            None,
+        )],
+    )]);
+    for text in [
+        "See [plan](https://wiki.example.invalid/secret\\.plan) here.",
+        "See [plan][r] here.\n\n  [r]: https://wiki.example.invalid/secret\\.plan",
+        "See https://wiki.example.invalid\\secret.plan here.",
+    ] {
+        fails_with(&kb, &summary_with(text), LINKED);
+    }
+}

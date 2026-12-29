@@ -24,6 +24,17 @@ static SCHEME: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)^(https?):[/\\]+"));
 /// protocol-relative `//host/...` or a `www.` name.
 static LINK_URL: LazyLock<Regex> =
     LazyLock::new(|| rx(r"(?i)\]\(\s*<?((?:https?:[/\\]+|[/\\]{2})[^)\s>]+|www\.[^)\s>]+)"));
+/// A link reference definition, `[label]: destination`.
+static REFERENCE_DEFINITION: LazyLock<Regex> =
+    LazyLock::new(|| rx(r"^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)"));
+/// A Markdown backslash escape of ASCII punctuation.
+static ESCAPE: LazyLock<Regex> = LazyLock::new(|| rx(r"\\([!-/:-@\[-`{-~])"));
+
+/// A Markdown link destination as GitHub opens it: escaped punctuation unescaped.
+fn unescape(destination: &str) -> String {
+    ESCAPE.replace_all(destination, "$1").into_owned()
+}
+
 /// A `www.` name GitHub turns into a link, not inside a longer name or a URL.
 static WWW: LazyLock<Regex> = LazyLock::new(|| rx(r"(?i)(?:^|[^A-Za-z0-9.@/_-])(www\.[^\s<>]+)"));
 /// A protocol-relative link, `//host/...`, after a space, a bracket, a quote or `=`.
@@ -301,7 +312,12 @@ pub(super) fn link_targets(line: &str) -> Vec<String> {
         .find_iter(line)
         .map(|m| m.as_str().to_owned())
         .collect();
-    out.extend(LINK_URL.captures_iter(line).filter_map(group));
+    // Markdown reads `\.` in a link destination as `.`; only a backslash left after that is
+    // the browser's `/`. Bare URLs and autolinks have no Markdown escapes.
+    let destinations = LINK_URL
+        .captures_iter(line)
+        .chain(REFERENCE_DEFINITION.captures_iter(line));
+    out.extend(destinations.filter_map(group).map(|d| unescape(&d)));
     out.extend(WWW.captures_iter(line).filter_map(group));
     out.extend(PROTOCOL_RELATIVE.captures_iter(line).filter_map(group));
     out.iter().map(|t| with_scheme(t)).collect()

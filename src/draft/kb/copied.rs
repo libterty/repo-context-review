@@ -454,7 +454,13 @@ fn keys(
     let mut squashed = String::new();
     let mut line_of: Vec<usize> = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let part = squash(&fold(&line.text, line.prose));
+        // Layout tags leave nothing a reader sees, as in `copies`.
+        let text = if line.prose {
+            strip_layout_tags(&line.text)
+        } else {
+            line.text.clone()
+        };
+        let part = squash(&fold(&text, line.prose));
         line_of.extend(std::iter::repeat_n(index, part.len()));
         squashed.push_str(&part);
     }
