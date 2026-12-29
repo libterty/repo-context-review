@@ -200,7 +200,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 自 1.9.0 起。`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本（[`repo-context-review-kb`](#repo-context-review-kb)）裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
 
-**設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。直接執行 binary 時會依 `XDG_CONFIG_HOME` 和 `HOME` 找；透過 [`repo-context-review-kb`](#repo-context-review-kb) 執行時，使用者的檔案一律是密碼資料庫裡家目錄下的 `~/.config/repo-context-review/kb.json`，不理會 `XDG_CONFIG_HOME`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
+**設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。只有 `HOME` 是指向既有資料夾的絕對路徑時，才會找使用者的檔案；`HOME` 沒設、是空的或是相對路徑時，就沒有使用者設定檔（不會去查密碼資料庫），只有管理者的檔案適用。除了 root，受信任的使用者是那個資料夾的擁有者：binary 無法拿它跟目前的使用者 ID 比對，所以透過腳本執行時，`HOME` 一定是目前使用者擁有的資料夾，或是空的。直接執行 binary 時會依 `XDG_CONFIG_HOME` 和 `HOME` 找；透過 [`repo-context-review-kb`](#repo-context-review-kb) 執行時，使用者的檔案一律是密碼資料庫裡家目錄下的 `~/.config/repo-context-review/kb.json`，不理會 `XDG_CONFIG_HOME`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
 
 - 是 symlink，或不是一般檔案；
 - 擁有者不是 root 也不是家目錄的擁有者，或群組、其他人可以寫入它或它所在的目錄；

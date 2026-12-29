@@ -311,14 +311,23 @@ fn the_callers_git_environment_cannot_map_this_checkout_to_another_repository() 
 fn an_empty_home_means_no_user_config() {
     let p = pushed();
     configure(&p);
-    let mut cmd = std::process::Command::new(common::BIN);
-    cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
-    p.fx.configure(&mut cmd);
-    cmd.env_remove("XDG_CONFIG_HOME").env("HOME", "");
-    assert_eq!(
-        kb::stdout_json(&cmd.output().expect("spawn")),
-        json!({"enabled": false})
-    );
+    // Empty or unset: no lookup in the password database (unit-tested in src/kb/config.rs,
+    // since this machine's real home may or may not have a config).
+    for home in [Some(""), None] {
+        let mut cmd = std::process::Command::new(common::BIN);
+        cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
+        p.fx.configure(&mut cmd);
+        cmd.env_remove("XDG_CONFIG_HOME");
+        match home {
+            Some(value) => cmd.env("HOME", value),
+            None => cmd.env_remove("HOME"),
+        };
+        assert_eq!(
+            kb::stdout_json(&cmd.output().expect("spawn")),
+            json!({"enabled": false}),
+            "{home:?}"
+        );
+    }
 }
 
 // ---- request building ----

@@ -13,7 +13,8 @@
 //! (`allowed_endpoints`, exact strings). The user's file cannot override either.
 //!
 //! The ownership check compares with the owner of the home directory because the standard
-//! library cannot tell the current user id without `unsafe`.
+//! library cannot tell the current user id without `unsafe` (and the crate forbids it). The
+//! transport script only passes a HOME that the current user owns, or an empty one.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -44,14 +45,34 @@ pub struct Locations {
 }
 
 impl Locations {
-    /// The fixed places. Only `XDG_CONFIG_HOME` (when absolute) and the home directory choose
-    /// the user's path; the trust rules below apply wherever it points.
+    /// The fixed places, from `HOME` and `XDG_CONFIG_HOME`.
     pub fn standard() -> Locations {
-        let home = std::env::home_dir();
+        Locations::from_env(
+            std::env::var_os("HOME"),
+            std::env::var_os("XDG_CONFIG_HOME"),
+        )
+    }
+
+    /// Only `XDG_CONFIG_HOME` (when absolute) and `HOME` choose the user's path; the trust
+    /// rules below apply wherever it points. Without a `HOME` that is an absolute path to an
+    /// existing folder there is no user config and no trusted user besides root, so only the
+    /// administrator's file applies. The password database is never asked (the standard
+    /// library's home lookup would fall back to it), so an empty `HOME`, which the transport
+    /// script sets when it finds no usable home, really means no user config.
+    pub fn from_env(home: Option<OsString>, xdg: Option<OsString>) -> Locations {
+        let admin = PathBuf::from(ADMIN_PATH);
+        let home = home.map(PathBuf::from).filter(|path| path.is_absolute());
         let trusted_uid = home.as_deref().and_then(owner_of);
+        if trusted_uid.is_none() {
+            return Locations {
+                user: None,
+                admin,
+                trusted_uid: None,
+            };
+        }
         Locations {
-            user: user_path(std::env::var_os("XDG_CONFIG_HOME"), home),
-            admin: PathBuf::from(ADMIN_PATH),
+            user: user_path(xdg, home),
+            admin,
             trusted_uid,
         }
     }
@@ -993,6 +1014,40 @@ mod tests {
         assert!(rejected(&s.load()).contains("writable"));
         chmod(&s.admin_path(), 0o600);
         enabled(s.load());
+    }
+
+    /// HOME alone says where the user's config is: unset, empty, relative or missing means no
+    /// user config (only the administrator's applies), never a lookup in the password
+    /// database, which would find a home the caller did not name.
+    #[test]
+    fn without_a_usable_home_there_is_no_user_config() {
+        use std::ffi::OsString;
+        let xdg = || Some(OsString::from("/xdg"));
+        for home in [
+            None,
+            Some(""),
+            Some("relative"),
+            Some("/nonexistent-home-dir"),
+        ] {
+            let locations = Locations::from_env(home.map(OsString::from), xdg());
+            assert_eq!(locations.user, None, "{home:?}");
+            assert_eq!(locations.trusted_uid, None, "{home:?}");
+            assert_eq!(locations.admin, PathBuf::from(ADMIN_PATH));
+        }
+        let s = setup();
+        let locations = Locations::from_env(Some(s.base().into_os_string()), None);
+        assert_eq!(
+            locations.user,
+            Some(s.base().join(".config/repo-context-review/kb.json"))
+        );
+        assert_eq!(
+            locations.trusted_uid,
+            Some(std::fs::metadata(s.base()).expect("meta").uid())
+        );
+        // The fallback to the password database must not come back.
+        let source = include_str!("config.rs");
+        let fallback = ["home", "_dir()"].concat();
+        assert!(!source.contains(&fallback), "{fallback} is used");
     }
 
     #[test]
