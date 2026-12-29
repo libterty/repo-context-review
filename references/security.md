@@ -47,6 +47,17 @@ Apply this when the change adds or changes a path that sends data out of the too
 - **One normalization, two directions.** Normalizing (decoding `%2F`, folding case, resolving `..`) makes a block check match more, which is safe, but it makes an exemption match more too, which widens it. When one normalization feeds both, test each check with input the normalization changes, and report an exemption it widens as a finding.
 - **Order of the checks.** When several checks can reject the same input with different results (codes, gaps, messages), compare their order with the documented precedence. Report an input whose result differs from the documented one as a finding. When no precedence is documented, ask which result should win, unless one order reveals what the recipient may not see (see [the signal is output](evidence.md#caps-truncation-and-gaps)) or causes another failure you can describe with its trigger and file:line; report that as [finding severity](report.md#finding-severity) says.
 
+## Inputs that get past a filter
+
+When the change adds or changes a check that compares data with a list (secrets, hidden text, blocked links), try these against it as well as the [filters on outgoing data](#filters-on-outgoing-data) items, each with a concrete input. A bypass you reproduce, or show with its input and file:line, is a finding.
+
+- **The reader's form.** The check must see the data as its reader gets it. A check on serialized text (JSON, URL encoding, HTML entities) misses what decoding restores, such as a newline written as `\n`. Report a check that runs on an encoded form the reader decodes.
+- **Every field that goes out.** List every field that reaches the reader, metadata included (dates, IDs, file names). A field left unchecked as "numeric" or "not content" is safe only if no list entry can match it. Report it when an entry can, such as a digits-only entry against a Unix timestamp; ask when you cannot tell what the entries may contain.
+- **Boundaries.** For a threshold (a length, a count, a number of calls), test the value at it, one below and one above, in each script or unit the code handles, such as ASCII and Han text, or characters and bytes. Report a value on the wrong side. "Matches the docs" needs these inputs.
+- **Escaped delimiters.** When the check extracts a token with a pattern before comparing (a link destination, a quoted string), test the pattern's own delimiters in escaped form (`\)`, `\"`, `\\`). For Markdown, also test the CommonMark forms: backslash escapes, `<...>` destinations, link titles, reference definitions over several lines and character references. Report a token that is cut short or changed, so the comparison misses what the reader opens.
+- **URL equivalences.** When the check compares URLs or hosts, try each form a browser opens as the same target: Unicode and IDNA (`xn--`) hosts, percent encoding, the case of scheme and host, dot segments (`/a/../b`), default ports and a trailing dot on the host. Report a form that is opened as the blocked target but compared as another.
+- **Defaults for missing fields.** When a loader feeds the check, read each field it fills with a default when the input lacks it (an empty string, zero, `false`). Report a default that turns the check off, such as an empty ID that skips the ID match; the loader should reject that input.
+
 ## Triage existing reports
 
 - For dependency changes, compare both revisions, including lockfile-only changes. Match ecosystem, package identity, resolved version and the advisory's affected range. Distinguish direct and transitive dependencies, build-time and runtime use. Carry forward an identifier, fixed version or severity only if the cited source supplies it. A version range in a manifest alone cannot confirm a deployed version.
@@ -137,6 +148,17 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 - **豁免的依據。** 讓資料略過檢查的豁免，必須取決於要送出去的資料本身，例如摘錄或連結確實是公開的，不能只看 metadata，例如類型、revision 或輸入自己設定的旗標。只靠 metadata 就能取得的豁免，列為 finding。
 - **同一個正規化，兩個方向。** 正規化（解碼 `%2F`、統一大小寫、解析 `..`）會讓禁止檢查比對到更多，這是安全的；但也會讓豁免比對到更多，等於放寬。同一個正規化同時用在兩邊時，用會被正規化改變的輸入分別測試兩個檢查，被放寬的豁免列為 finding。
 - **檢查的順序。** 有好幾個檢查都可能用不同結果（代碼、gap、訊息）拒絕同一個輸入時，拿它們的順序跟文件寫的優先順序比對。結果跟文件寫的不同的輸入，列為 finding。文件沒寫優先順序時，問哪個結果應該優先；但如果某個順序會透露收件者不能看的資料（見[訊號也是輸出](evidence.md#上限截斷與-gap)），或造成其他講得出觸發條件和 file:line 的失效，就照 [Finding 嚴重度](report.md#finding-嚴重度)回報。
+
+## 能繞過過濾的輸入
+
+變更新增或修改了拿資料跟清單比對的檢查（密鑰、隱藏的文字、封鎖的連結）時，除了[對外送出資料的過濾](#對外送出資料的過濾)那幾項，也用下列輸入測試，每項都要有具體的輸入。重現得出來，或能用輸入和 file:line 說明的繞過，就是 finding。
+
+- **讀取端看到的形式。** 檢查看到的資料，必須跟讀取端拿到的一樣。對序列化後的文字（JSON、URL 編碼、HTML entity）做檢查，會漏掉解碼後才出現的內容，例如寫成 `\n` 的換行。讀取端會解碼、檢查卻在編碼後的形式上做，就回報。
+- **每個送出去的欄位。** 列出會送到讀取端的每個欄位，包括 metadata（日期、ID、檔名）。以「是數字」或「不是內容」為由不檢查的欄位，只有在清單裡沒有任何一項能比對到它時才安全。有項目能比對到就回報，例如只有數字的項目對上 Unix timestamp；不知道清單項目可能長什麼樣子時就提問。
+- **邊界值。** 對門檻（長度、數量、呼叫次數），在程式處理的每種文字或單位裡，測剛好等於門檻、少一、多一的值，例如英文和漢字，或字元和位元組。落在錯誤一側的值就回報。說「跟文件一致」之前要先測過這些輸入。
+- **跳脫的分隔符。** 檢查先用 pattern 抽出一段再比對時（連結目標、引號裡的字串），用跳脫過的 pattern 分隔符測試（`\)`、`\"`、`\\`）。Markdown 也要測 CommonMark 的寫法：反斜線跳脫、`<...>` 連結目標、連結標題、跨多行的參考定義，以及字元參照。抽出來的片段被截斷或改變，導致比對不到讀取端實際打開的內容，就回報。
+- **URL 等價寫法。** 檢查比對 URL 或主機時，測每一種瀏覽器會當成同一個目標打開的寫法：Unicode 和 IDNA（`xn--`）主機名稱、百分比編碼、scheme 和主機的大小寫、點區段（`/a/../b`）、預設 port，以及主機結尾的點。會被當成封鎖的目標打開、比對時卻當成另一個的寫法，就回報。
+- **缺欄位時的預設值。** 有 loader 提供資料給檢查時，逐一看輸入缺欄位時它填預設值的欄位（空字串、零、`false`）。預設值會讓檢查失效時就回報，例如空的 ID 讓 ID 比對直接略過；這種輸入應該被 loader 拒絕。
 
 ## 判讀既有報告
 
