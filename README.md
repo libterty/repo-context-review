@@ -112,7 +112,9 @@ Pass the tickets the change must follow, such as Jira, GitHub Issues, Linear or 
 /repo-context-review review Review PR #57 --ticket https://tracker.example.com/browse/APP-17 --ticket https://tracker.example.com/browse/APP-18
 ```
 
-The agent opens each ticket in a browser tool such as Claude in Chrome, using your signed-in session, and only reads it. The report adds a table with one row per requirement marked `implemented`, `partial`, `missing`, `conflicts` or `unverified`, with file:line evidence, then lists behavior no ticket asks for. A requirement the change claims to deliver but misses becomes a finding with a draft comment that quotes the ticket. If a ticket does not load, the agent asks you to paste it or marks it unverified. The CLI only validates the URLs and never fetches them. [Ticket review guide](references/tickets.md)
+The agent opens each ticket in a browser tool such as Claude in Chrome, using your signed-in session, and only reads it. The report adds a table with one row per requirement marked `implemented`, `partial`, `missing`, `conflicts` or `unverified`, with file:line evidence, then lists behavior no ticket asks for. A requirement the change claims to deliver but misses becomes a finding with a draft comment that quotes the ticket. If a ticket does not load, the agent asks you to paste it or marks it unverified. The CLI only validates the URLs and never fetches them.
+
+A GitHub issue the PR closes (with any closing keyword, such as `Closes #N` or `Fixed: #N`, or a link under Development) is checked the same way without `--ticket`: the agent reads it with read-only `gh issue view`. A pending piece or known limit the PR lists that contradicts a requirement of the issue it closes, or a project rule, is a finding too. [Ticket review guide](references/tickets.md)
 
 ## How the review works
 
