@@ -67,7 +67,8 @@ where
             kind,
             head,
             base,
-        } => match draft::run(path.as_deref(), kind, &head, base.as_deref()) {
+            kb,
+        } => match draft::run(path.as_deref(), kind, &head, base.as_deref(), kb.as_deref()) {
             Ok(checked) => report_draft(&checked),
             Err(message) => fail(&message),
         },

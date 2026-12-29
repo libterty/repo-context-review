@@ -199,6 +199,7 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
 | `--ascii` | `diagram` | 只用 ASCII 字元繪圖，不用框線字元。 |
 | `--kind KIND` | `check-draft` | 一定要帶。`summary` 或 `review`，指檔案是哪一份本文。見[發出前檢查草稿](#發出前檢查草稿)。 |
+| `--kb FILE` | `check-draft` | `repo-context-review-kb` 輸出存成的檔案。草稿重複或連到知識庫傳回的項目時不會通過。要放在草稿檔前面，草稿檔維持最後一個。 |
 | `-h`、`--help` | 所有指令 | 顯示用法後結束。 |
 | `-V`、`--version` | 所有指令 | 顯示版本後結束。 |
 

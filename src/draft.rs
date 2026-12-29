@@ -10,13 +10,16 @@
 //! This file holds the entry point and the checks both kinds share: markup, collapsed
 //! sections and requester lines. `parse` splits the body into lines and `<details>`
 //! sections, `summary` checks a PR summary, `review` checks a code review and `names` looks
-//! the backticked names up at the reviewed commit.
+//! the backticked names up at the reviewed commit. With `--kb`, `kb` fails a draft that
+//! repeats or points at what the knowledge base returned.
 
 use std::io::Read;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+mod kb;
 mod names;
 mod parse;
 mod review;
@@ -84,14 +87,18 @@ pub struct Checked {
 }
 
 /// Read FILE, or standard input when `path` is `None` or `-`, and check it. A name the commit
-/// `head` lacks is looked up at `base` too, when given. The error is input that could not be
-/// read.
+/// `head` lacks is looked up at `base` too, when given. With `kb`, the saved output of
+/// `repo-context-review-kb` (standard input when `-`), the draft must not repeat or point at
+/// what it returned. The error is input that could not be read, or a `kb` file that is not
+/// that output.
 pub fn run(
     path: Option<&str>,
     kind: DraftKind,
     head: &str,
     base: Option<&str>,
+    kb: Option<&Path>,
 ) -> Result<Checked, String> {
+    let kb = kb.map(kb::load).transpose()?;
     let bytes = match path {
         None | Some("-") => read_limited(std::io::stdin().lock(), "standard input")?,
         Some(path) => {
@@ -101,8 +108,12 @@ pub fn run(
         }
     };
     let text = String::from_utf8(bytes).map_err(|_| "The input is not valid UTF-8.".to_owned())?;
+    let mut problems = check(&text, kind, head);
+    if let Some(kb) = &kb {
+        problems.extend(kb::problems(&text, kb, head, base));
+    }
     Ok(Checked {
-        problems: check(&text, kind, head),
+        problems,
         warnings: names::warnings(&text, head, base),
     })
 }

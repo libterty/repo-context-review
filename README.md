@@ -199,6 +199,7 @@ The steps the agent follows are in [Maintain project profiles](references/profil
 | `--worktree` | `review` | Compare HEAD to tracked files on disk, including staged and unstaged edits. |
 | `--ascii` | `diagram` | Draw with plain ASCII characters instead of box-drawing characters. |
 | `--kind KIND` | `check-draft` | Required. `summary` or `review`: which body the file is. See [Check a draft before posting](#check-a-draft-before-posting). |
+| `--kb FILE` | `check-draft` | The saved output of `repo-context-review-kb`. The draft fails when it repeats or links an item the knowledge base returned. Put it before the draft file, which stays last. |
 | `-h`, `--help` | All commands | Print usage and exit. |
 | `-V`, `--version` | All commands | Print the version and exit. |
 

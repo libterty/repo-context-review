@@ -160,6 +160,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
 | `--ascii` | 只有 `diagram`。用 ASCII 字元取代框線字元繪圖 |
 | `--kind` | 只有 `check-draft`，而且一定要帶。1.6.0 起。`summary` 或 `review`，指 FILE 是哪一份本文 |
+| `--kb` | 只有 `check-draft`。自 1.9.0 起。一個檔案：[`repo-context-review-kb`](#repo-context-review-kb) 標準輸出存成的檔案。草稿重複或指向知識庫傳回的項目時不會通過，見 [`check-draft`](#check-draft)。寫 `-` 時從標準輸入讀，但只限草稿是檔案的時候。搭配其他指令會以 exit 2 結束 |
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--kb-request` | 只有 `map`、`trace`、`review`。自 1.9.0 起。印出知識庫請求，取代報告，見 [`--kb-request`](#--kb-request)。搭配其他指令會以 exit 2 結束 |
 | `--status` | 只有 `kb-check`。自 1.9.0 起。100 到 599 的整數：回覆的 HTTP 狀態碼。這個和 `--transport-error` 要給一個 |
@@ -169,7 +170,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--use` | 只有 `kb-check`。自 1.9.0 起。`internal`（預設）或 `outward`：這份回覆屬於哪一個請求 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base`、`--kb` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 或 `--kb` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|

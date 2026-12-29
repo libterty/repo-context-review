@@ -89,6 +89,10 @@ pub struct Cli {
     /// `check-draft` only: which body FILE is.
     #[arg(long, value_enum, value_name = "KIND")]
     kind: Option<DraftKind>,
+    /// `check-draft` only: the saved output of `repo-context-review-kb`. The draft fails when
+    /// it repeats or points at an item the knowledge base returned.
+    #[arg(long, value_name = "FILE")]
+    kb: Option<OsString>,
     /// `map`, `trace`, `review`: print the knowledge base request for this inspection instead of
     /// the report. Reads the trusted knowledge base config; never contacts the network.
     #[arg(long)]
@@ -167,6 +171,8 @@ pub enum Command {
         head: String,
         /// `--base`: where to look up names the head does not have; a full SHA in lower case.
         base: Option<String>,
+        /// `--kb`: the saved output of `repo-context-review-kb`; standard input when `-`.
+        kb: Option<PathBuf>,
     },
     Inspect(Inspect),
     KbCheck(KbCheck),
@@ -250,6 +256,9 @@ impl Cli {
         if self.kind.is_some() && self.mode != Mode::CheckDraft {
             return Err("--kind applies only to check-draft.".to_owned());
         }
+        if self.kb.is_some() && self.mode != Mode::CheckDraft {
+            return Err("--kb applies only to check-draft.".to_owned());
+        }
         // Every inspection argument except `--base`, `--head` and `--limit`.
         let scans = self.staged
             || self.worktree
@@ -271,7 +280,8 @@ impl Cli {
         if self.mode == Mode::CheckDraft {
             let others = scans || self.ascii || self.limit.is_some();
             // An explicit empty `--head` or `--base` is an invalid SHA here, not an omitted flag.
-            return check_draft(others, self.kind, [raw_head, raw_base], name);
+            let kb = self.kb.take();
+            return check_draft(others, self.kind, [raw_head, raw_base], kb, name);
         }
         let inspects = scans || base.is_some();
         if matches!(
@@ -423,16 +433,17 @@ fn maintenance_command(
     }
 }
 
-/// `check-draft` takes `--kind`, a full `--head` SHA, an optional full `--base` SHA and a
-/// file; nothing else.
+/// `check-draft` takes `--kind`, a full `--head` SHA, an optional full `--base` SHA, an
+/// optional `--kb` file and a file; nothing else.
 fn check_draft(
     others: bool,
     kind: Option<DraftKind>,
     [head, base]: [Option<OsString>; 2],
+    kb: Option<OsString>,
     name: Option<String>,
 ) -> Result<Command, String> {
     if others {
-        return Err("check-draft takes only --kind, --head, --base and a file.".to_owned());
+        return Err("check-draft takes only --kind, --head, --base, --kb and a file.".to_owned());
     }
     let Some(kind) = kind else {
         return Err("check-draft needs --kind summary or --kind review.".to_owned());
@@ -442,11 +453,23 @@ fn check_draft(
     let base = base
         .map(|b| full_sha(Some(b)).ok_or("check-draft --base needs the full SHA of a commit."))
         .transpose()?;
+    let kb = kb.map(PathBuf::from);
+    if kb.as_ref().is_some_and(|k| k.as_os_str().is_empty()) {
+        return Err("check-draft --kb needs a file.".to_owned());
+    }
+    // `-` (or no FILE) reads the draft from standard input, which can hold only one of the two.
+    let stdin_draft = matches!(name.as_deref(), None | Some("-"));
+    if stdin_draft && kb.as_ref().is_some_and(|k| k.as_os_str() == "-") {
+        return Err(
+            "check-draft reads --kb from standard input only when the draft is a file.".to_owned(),
+        );
+    }
     Ok(Command::CheckDraft {
         path: name,
         kind,
         head,
         base,
+        kb,
     })
 }
 
@@ -808,5 +831,77 @@ mod tests {
         ] {
             assert!(usage_message(args).contains("error:"), "{args:?}");
         }
+    }
+
+    const DRAFT_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    fn check_draft_kb(args: &[&str]) -> Option<PathBuf> {
+        match parse_args(args) {
+            Ok(Command::CheckDraft { kb, .. }) => kb,
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn check_draft_takes_kb() {
+        let base = ["check-draft", "--kind", "summary", "--head", DRAFT_SHA];
+        assert_eq!(check_draft_kb(&[&base[..], &["d.md"]].concat()), None);
+        assert_eq!(
+            check_draft_kb(&[&base[..], &["--kb", "kb.json", "d.md"]].concat()),
+            Some(PathBuf::from("kb.json"))
+        );
+        // The knowledge base output may come from standard input only when the draft is a file.
+        assert_eq!(
+            check_draft_kb(&[&base[..], &["--kb", "-", "d.md"]].concat()),
+            Some(PathBuf::from("-"))
+        );
+        assert_eq!(
+            check_draft_kb(&[&base[..], &["--kb", "kb.json"]].concat()),
+            Some(PathBuf::from("kb.json"))
+        );
+    }
+
+    #[test]
+    fn kb_applies_only_to_check_draft() {
+        for args in [
+            &["map", "--kb", "kb.json"][..],
+            &["review", "--base", "main", "--kb", "kb.json"],
+            &["diagram", "--kb", "kb.json"],
+            &[
+                "kb-check",
+                "--status",
+                "200",
+                "--revision",
+                SHA,
+                "--kb",
+                "k",
+            ],
+        ] {
+            assert!(
+                usage_message(args).contains("--kb applies only to check-draft."),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn check_draft_refuses_an_empty_kb_or_two_inputs_on_standard_input() {
+        let base = ["check-draft", "--kind", "summary", "--head", DRAFT_SHA];
+        assert!(
+            usage_message(&[&base[..], &["--kb", "", "d.md"]].concat())
+                .contains("check-draft --kb needs a file.")
+        );
+        for rest in [&["--kb", "-"][..], &["--kb", "-", "-"]] {
+            assert!(
+                usage_message(&[&base[..], rest].concat()).contains(
+                    "check-draft reads --kb from standard input only when the draft is a file."
+                ),
+                "{rest:?}"
+            );
+        }
+        assert!(
+            usage_message(&[&base[..], &["--staged"]].concat())
+                .contains("check-draft takes only --kind, --head, --base, --kb and a file.")
+        );
     }
 }
