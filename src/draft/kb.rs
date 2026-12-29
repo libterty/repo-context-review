@@ -18,6 +18,7 @@ use super::{LINK_TARGET, rx};
 use crate::kb::check::{MAX_BODY, is_gap_code};
 
 mod copied;
+mod link_text;
 mod normalize;
 mod plain;
 

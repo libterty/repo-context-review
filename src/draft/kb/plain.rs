@@ -10,7 +10,9 @@ use regex::Regex;
 
 use super::super::parse::{Line, without_code};
 use super::super::rx;
-use super::normalize::{is_invisible, strip_layout_tags};
+use unicode_normalization::char::is_combining_mark;
+
+use super::normalize::is_invisible;
 
 /// The hidden marker the drafts end with: `<!-- repo-context-review summary sha=<head> -->`.
 static MARKER: LazyLock<Regex> = LazyLock::new(|| {
@@ -36,11 +38,6 @@ static LEGACY_NO_SEMICOLON: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 const ALLOWED_REFERENCES: [&str; 5] = ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"];
-/// A link or image: its text and target.
-static LINK: LazyLock<Regex> = LazyLock::new(|| rx(r"!?\[([^\]]*)\]\(([^)]*)\)"));
-/// A reference link or image, `[text][label]`.
-static REFERENCE_LINK: LazyLock<Regex> = LazyLock::new(|| rx(r"!?\[([^\]]*)\]\[[^\]]*\]"));
-
 /// Bidirectional controls: they reorder what a reader sees.
 fn is_bidi(c: char) -> bool {
     matches!(c, '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
@@ -192,30 +189,6 @@ fn references(no: usize, prose: &str, problems: &mut Vec<String>) {
     }
 }
 
-/// Links and images whose text or target is empty or only spaces, invisible characters and
-/// layout tags, and reference links with such text.
-fn links(no: usize, prose: &str, problems: &mut Vec<String>) {
-    let blank = |text: &str| {
-        strip_layout_tags(text)
-            .chars()
-            .all(|c| c.is_whitespace() || is_invisible(c))
-    };
-    let inline = LINK.captures_iter(prose).any(|c| {
-        let text = c.get(1).map_or("", |m| m.as_str());
-        let target = c.get(2).map_or("", |m| m.as_str());
-        blank(text) || blank(target)
-    });
-    let reference = REFERENCE_LINK
-        .captures_iter(prose)
-        .any(|c| blank(c.get(1).map_or("", |m| m.as_str())));
-    let empty = inline || reference;
-    if empty {
-        problems.push(format!(
-            "line {no}: has a link or image with empty or invisible text or target; with --kb, every link shows its text."
-        ));
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Letter {
     Latin,
@@ -224,13 +197,13 @@ enum Letter {
 
 /// Latin letters, and `None` for characters that are not letters of a spaced word. Letters
 /// that only look Latin (small capitals, IPA, dotless ı, fullwidth and mathematical letters)
-/// count as another script.
+/// count as another script, and so do unit symbols outside a unit (see `unit_word`).
 fn letter(c: char) -> Option<Letter> {
     if !c.is_alphabetic() || super::copied::is_unspaced(c) {
         return None;
     }
     let latin = matches!(c,
-        'A'..='Z' | 'a'..='z' | '\u{AA}' | '\u{B5}' | '\u{BA}'
+        'A'..='Z' | 'a'..='z' | '\u{AA}' | '\u{BA}'
         | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{130}' | '\u{132}'..='\u{24F}'
         | '\u{1E00}'..='\u{1EFF}' | '\u{2C60}'..='\u{2C7F}' | '\u{A720}'..='\u{A7FF}'
         | '\u{AB30}'..='\u{AB6F}');
@@ -239,34 +212,50 @@ fn letter(c: char) -> Option<Letter> {
 
 /// Unit symbols outside the Latin script: micro, ohm and angstrom.
 fn is_unit_symbol(c: char) -> bool {
-    matches!(c, '\u{3BC}' | '\u{3A9}' | '\u{2126}' | '\u{212B}')
+    matches!(
+        c,
+        '\u{B5}' | '\u{3BC}' | '\u{3A9}' | '\u{2126}' | '\u{212B}'
+    )
 }
 
-/// A word, a run of letters, that has Latin letters and letters of another script. A unit
-/// symbol counts as Latin right after a number, alone or after a prefix of at most two Latin
-/// letters (`9µs`, `10kΩ`).
+/// A unit right after a number: an optional ASCII prefix letter, one unit symbol and at most
+/// one ASCII letter after it, as in `9µs` or `10kΩ`.
+fn unit_word(word: &[char], after_digit: bool) -> bool {
+    let Some(at) = word.iter().position(|c| is_unit_symbol(*c)) else {
+        return false;
+    };
+    let (before, after) = word.split_at(at);
+    let after = after.get(1..).unwrap_or(&[]);
+    after_digit
+        && before.len() <= 1
+        && after.len() <= 1
+        && before.iter().chain(after).all(char::is_ascii_alphabetic)
+}
+
+/// Whether one word (a run of letters) mixes Latin with another script.
+fn mixes(word: &[char], after_digit: bool) -> bool {
+    if unit_word(word, after_digit) {
+        return false;
+    }
+    let kinds: Vec<Letter> = word.iter().filter_map(|c| letter(*c)).collect();
+    kinds.contains(&Letter::Latin) && kinds.contains(&Letter::Other)
+}
+
+/// A word, a run of letters, that has Latin letters and letters of another script.
 fn mixed_script(no: usize, text: &str, problems: &mut Vec<String>) {
-    let (mut latin, mut other) = (false, false);
-    let mut mixed = false;
-    // Whether the word started right after a digit, and how many letters it has so far.
-    let (mut after_digit, mut letters) = (false, 0usize);
+    let mut word: Vec<char> = Vec::new();
+    let mut after_digit = false;
     let mut before: Option<char> = None;
+    let mut mixed = false;
     for c in text.chars().chain(std::iter::once(' ')) {
-        let kind = letter(c);
-        if kind.is_some() && letters == 0 {
-            after_digit = before.is_some_and(|b| b.is_ascii_digit());
-        }
-        let unit = is_unit_symbol(c) && after_digit && !other && letters <= 2;
-        match (kind, unit) {
-            (Some(_), true) | (Some(Letter::Latin), _) => latin = true,
-            (Some(Letter::Other), false) => other = true,
-            (None, _) => {
-                mixed |= latin && other;
-                (latin, other, letters) = (false, false, 0);
+        if letter(c).is_some() {
+            if word.is_empty() {
+                after_digit = before.is_some_and(|b| b.is_ascii_digit());
             }
-        }
-        if kind.is_some() {
-            letters += 1;
+            word.push(c);
+        } else if !word.is_empty() {
+            mixed |= mixes(&word, after_digit);
+            word.clear();
         }
         before = Some(c);
     }
@@ -277,20 +266,51 @@ fn mixed_script(no: usize, text: &str, problems: &mut Vec<String>) {
     }
 }
 
-/// Spaces too narrow to see between two letters: thin, hair, narrow no-break and medium
-/// mathematical space.
-fn is_narrow_space(c: char) -> bool {
-    matches!(c, '\u{2009}' | '\u{200A}' | '\u{202F}' | '\u{205F}')
+/// A space a reader may not see as one: any space separator other than the ordinary space and
+/// the no-break space, and the Braille blank.
+fn is_odd_space(c: char) -> bool {
+    (c.is_whitespace()
+        && !matches!(
+            c,
+            ' ' | '\u{A0}' | '\t' | '\n' | '\r' | '\u{2028}' | '\u{2029}'
+        ))
+        || c == '\u{2800}'
 }
 
-/// A narrow space between two letters anywhere, or a line or paragraph separator in prose: a
-/// reader sees one word, or no break at all, where the text has two.
+/// What a space run is made of: spaces, marks and invisible characters.
+fn in_space_run(c: char) -> bool {
+    c.is_whitespace() || c == '\u{2800}' || is_combining_mark(c) || is_invisible(c)
+}
+
+/// A run of spaces with an odd one in it between two letters, anywhere, or a line or paragraph
+/// separator in prose: a reader sees one word, or no break at all, where the text has two.
 fn narrow_spaces(no: usize, text: &str, prose: bool, problems: &mut Vec<String>) {
     let chars: Vec<char> = text.chars().collect();
-    let inside_word = chars.windows(3).any(|w| match w {
-        [a, space, b] => is_narrow_space(*space) && a.is_alphabetic() && b.is_alphabetic(),
-        _ => false,
-    });
+    let mut inside_word = false;
+    let mut index = 0;
+    while index < chars.len() {
+        let Some(&c) = chars.get(index) else {
+            break;
+        };
+        if !is_odd_space(c) {
+            index += 1;
+            continue;
+        }
+        let start = chars.get(..index).map_or(0, |b| {
+            b.iter()
+                .rposition(|c| !in_space_run(*c))
+                .map_or(0, |i| i + 1)
+        });
+        let end = chars
+            .get(index..)
+            .and_then(|a| a.iter().position(|c| !in_space_run(*c)))
+            .map_or(chars.len(), |i| index + i);
+        let before = start.checked_sub(1).and_then(|i| chars.get(i));
+        let after = chars.get(end);
+        inside_word |=
+            before.is_some_and(|c| c.is_alphabetic()) && after.is_some_and(|c| c.is_alphabetic());
+        index = end.max(index + 1);
+    }
     let separator = prose && chars.iter().any(|c| matches!(c, '\u{2028}' | '\u{2029}'));
     if inside_word || separator {
         problems.push(format!(
@@ -313,7 +333,7 @@ pub(super) fn problems(lines: &[Line]) -> Vec<String> {
             html(no, &line.text, &prose, &mut problems);
             references(no, &prose, &mut problems);
             // Link text is read with its inline code, which shows as text.
-            links(no, &line.text, &mut problems);
+            super::link_text::problems(no, &line.text, &mut problems);
         }
         mixed_script(no, &line.text, &mut problems);
     }

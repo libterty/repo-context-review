@@ -71,6 +71,15 @@ pub(super) fn is_unspaced(c: char) -> bool {
         | '\u{20000}'..='\u{3FFFF}')
 }
 
+/// `µ` and `μ` compared as `u`, which they can stand in for.
+fn micro_as_u(c: char) -> char {
+    if matches!(c, '\u{B5}' | '\u{3BC}') {
+        'u'
+    } else {
+        c
+    }
+}
+
 fn tokens(text: &str) -> Vec<Token> {
     let mut out = Vec::new();
     let mut word: Option<Token> = None;
@@ -88,6 +97,7 @@ fn tokens(text: &str) -> Vec<Token> {
                 end,
             });
         } else if c.is_alphanumeric() {
+            let c = micro_as_u(c);
             let token = word.get_or_insert_with(|| Token {
                 text: String::new(),
                 unspaced: false,

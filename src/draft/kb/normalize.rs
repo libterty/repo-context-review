@@ -308,9 +308,11 @@ pub(super) fn link_targets(line: &str) -> Vec<String> {
             .into_owned()
     };
     let group = |c: Captures<'_>| c.get(1).map(|m| m.as_str().to_owned());
+    // A bare URL is also read unescaped: it may be a reference destination GitHub unescapes,
+    // in a quote, a list item or on the line after its label.
     let mut out: Vec<String> = BARE_URL
         .find_iter(line)
-        .map(|m| m.as_str().to_owned())
+        .flat_map(|m| [m.as_str().to_owned(), unescape(m.as_str())])
         .collect();
     // Markdown reads `\.` in a link destination as `.`; only a backslash left after that is
     // the browser's `/`. Bare URLs and autolinks have no Markdown escapes.

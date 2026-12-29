@@ -730,3 +730,112 @@ fn narrow_spaces_inside_words_and_line_separators_are_refused() {
         passes(&kb, &summary_with(text));
     }
 }
+
+// ---- round 4 ----
+
+const BACKSLASH: &str = "has a backslash in a link destination or reference";
+const NARROW: &str = "has a narrow space between letters or a line or paragraph separator";
+
+/// The paragraph of a README that holds `needle`.
+fn readme_line(file: &str, needle: &str) -> String {
+    let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file))
+        .expect("readme");
+    text.lines()
+        .find(|l| l.contains(needle))
+        .expect("line")
+        .to_owned()
+}
+
+#[test]
+fn brackets_in_code_and_greek_after_digits_are_not_refused() {
+    let kb = enabled(&[]);
+    for text in [
+        "Return `[][]byte` from `split()`.".to_owned(),
+        "Send `-f 'comments[][path]=x'` fields, `[](x)` and `[<b></b>](x)` too.".to_owned(),
+        "Σε 5μέρες τελειώνει, 3Ωμέγα.".to_owned(),
+        "Prix : 5\u{202F}€, «\u{202F}bonjour\u{202F}», 10\u{2009}000 rows.".to_owned(),
+        "- [ ] open task and - [x] done task.".to_owned(),
+        readme_line("README.md", "comments[][path]"),
+        readme_line("README.zh-TW.md", "comments[][path]"),
+    ] {
+        passes(&kb, &summary_with(&text));
+    }
+}
+
+#[test]
+fn space_runs_of_any_width_between_letters_are_refused() {
+    let kb = enabled(&[]);
+    for text in [
+        "No tests ch\u{2009}\u{2009}ange.",
+        "No tests ch\u{2009}\u{200A}ange.",
+        "No tests cha\u{301}\u{2009}nge.",
+        "No tests ch\u{2006}ange.",
+        "No tests ch\u{2008}ange.",
+        "No tests ch\u{2800}ange.",
+        "No tests ch \u{2009}ange.",
+    ] {
+        fails_with(&kb, &summary_with(text), NARROW);
+    }
+}
+
+#[test]
+fn backslashes_and_empty_destinations_in_links_are_refused() {
+    let kb = enabled(&[]);
+    for text in [
+        "See [t](https://wiki\\.example\\.invalid/pages/plan) here.",
+        "See [t](https\\://wiki.example.invalid/pages/plan) here.",
+        "See [r] here.\n\n  [r]: https://wiki\\.example\\.invalid/pages/plan",
+        "See [r] here.\n\n  [a\\]b]: https://wiki.example.invalid/pages/plan",
+        "See [x](https://wiki.example.invalid/secret\\)plan) here.",
+    ] {
+        fails_with(&kb, &summary_with(text), BACKSLASH);
+    }
+    for text in [
+        "See [text](<>) here.",
+        "See [text]( \"t\") here.",
+        "See [text][r] here.\n\n  [r]: <>",
+        "See [<b></b>] here.\n\n  [<b></b>]: https://a.invalid/x",
+        "See [\u{2800}](https://a.invalid/x) here.",
+        "See [\u{3164}](https://a.invalid/x) here.",
+    ] {
+        fails_with(&kb, &summary_with(text), EMPTY_LINK);
+    }
+}
+
+#[test]
+fn escaped_bare_urls_in_quotes_lists_or_next_lines_are_compared_unescaped() {
+    let kb = enabled(&[(
+        "internal",
+        vec![doc_item(
+            '8',
+            "Q9Z7",
+            "https://wiki.example.invalid/pages/plan",
+            None,
+        )],
+    )]);
+    for text in [
+        "Quote:\n\n  > [r]: https://wiki\\.example\\.invalid/pages/plan",
+        "See [r] here.\n\n  [r]:\n    https://wiki\\.example\\.invalid/pages/plan",
+    ] {
+        fails_with(&kb, &summary_with(text), LINKED);
+    }
+}
+
+#[test]
+fn unit_symbols_count_only_in_unit_shapes_and_micro_for_u_is_a_copy() {
+    let kb = enabled(&[]);
+    passes(
+        &kb,
+        &summary_with("No tests change; 9\u{B5}s, 9\u{3BC}s and 10k\u{3A9}."),
+    );
+    for text in [
+        "Count \u{B5}sers.",
+        "Count 2\u{3BC}sers.",
+        "Count 1\u{3A9}rders.",
+        "Count 1\u{2126}rders.",
+    ] {
+        fails_with(&kb, &summary_with(text), MIXED);
+    }
+    let micro = TICKET_EXCERPT.replace('u', "\u{B5}");
+    fails_with(&ticket_kb(), &summary_with(&micro), REPEATS);
+}
