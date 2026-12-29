@@ -85,7 +85,7 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
 ```
 
-第一個指令會印出 `"enabled": true` 和請求。第二個會印出 `"enabled": true`，每個請求各有一個結果，服務有回應時 `status` 是 `ok` 或 `partial`。腳本要用路徑執行，不要用 `bash <script>`：第一行的 `#!/bin/bash -p` 讓呼叫端的 shell 設定碰不到它。
+skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.agents/skills/repo-context-review/bin/`。第一個指令會印出 `"enabled": true` 和請求。第二個會印出 `"enabled": true`，每個請求各有一個結果，服務有回應時 `status` 是 `ok` 或 `partial`。腳本要用路徑執行，不要用 `bash <script>`：第一行的 `#!/bin/bash -p` 讓呼叫端的 shell 設定碰不到它。
 
 ## 啟用期間有什麼不同
 

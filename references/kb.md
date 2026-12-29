@@ -7,7 +7,7 @@ Since 1.9.0, a review can use an optional knowledge base service: decisions, tic
 - For every `map`, `trace` and `review` that runs the binary, check whether `bin/repo-context-review-kb` exists beside SKILL.md. A project install and Windows have no script: the knowledge base is off, and nothing on this page applies.
 - Run it by its absolute path (`$KB` below), never as `bash <script>`: its first line, `#!/bin/bash -p`, is part of its protection. Run it from the target Git root with the same arguments as the binary run: the command, the scope, `--head`, `--term` and the rest. Never pass `--kb-request`; the script adds it, and passing it is a usage error.
 - It needs macOS or Linux with `/bin/bash`, `jq` and `curl`. It opens no connection when the config is missing or refused.
-- During a PR or branch review, save every script output, from `review` and from each `trace` or `map` in the same review, in its own file made with `mktemp` under `/tmp` with the prefix below, which only you can read (mode 0600), and read the output from there. The drafts can draw on any of these runs, and `check-draft --kb` reads one file, so an output you did not save is never checked. Outside a PR or branch review, read the output of `map` and `trace` directly.
+- During a PR or branch review, save every script output, from `review` and from each `trace` or `map` in the same review, in its own file made with `mktemp` under `/tmp` with the prefix below, which only you can read (mode 0600), and read the output from there. The drafts can draw on any of these runs, and `check-draft --kb` reads one file, so an output you did not save is never checked. Outside a PR or branch review, read the output of `map` and `trace` directly. When a review follows a `map` or `trace` in the same conversation that returned items, those items are already in your context but in no saved file: run each such command again in the review with the same arguments and save it, so it counts as a run of this review for every check before printing and before posting.
 - An output from a non-zero exit is not saved: it is empty or partial, and `check-draft --kb` refuses it, so drafts checked against it could never pass. Delete that file at once and empty its variable, as below, never pass it to `--kb`, and treat that run as unknown ([Read the output](#read-the-output)).
 - Write the summary and the review bodies to files made the same way with the draft prefix, never inside the repository, and use these variables for them in every command below.
 
@@ -32,7 +32,7 @@ review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 | `{"enabled": true, "gaps": […], "results": […]}` | enabled | Enabled even when `results` is empty or every result failed. Use the items as below, and hold posts ([Drafts and posting](#drafts-and-posting)). |
 | a non-zero exit, or no output | unknown | Name the failure in the `Knowledge base:` line, and do not save the output. Treat the knowledge base as enabled when `~/.config/repo-context-review/kb.json`, the same file under your home in the password database (the home the script uses), or `/etc/repo-context-review/kb.json` exists, and as off otherwise. |
 
-Check the three files like this; an exit of 0 means one exists. `eval` is needed because the shell expands `~` before it runs `$(id -un)`: without it the tilde stays literal.
+Check the three files like this; an exit of 0 means one exists. In bash, `~` is expanded before `$(id -un)` runs, so without `eval` the tilde stays literal; `eval` makes the line work in bash and zsh alike.
 
 ```bash
 eval "home=~$(id -un)"
@@ -126,7 +126,7 @@ When the knowledge base is off (`"enabled": false`), posting works exactly as wi
 - 每次跑 binary 做 `map`、`trace`、`review` 時，先看 SKILL.md 旁邊有沒有 `bin/repo-context-review-kb`。專案安裝和 Windows 沒有這支腳本，知識庫就是關閉的，這一頁都不適用。
 - 用絕對路徑執行（下面的 `$KB`），不要用 `bash <script>`：第一行的 `#!/bin/bash -p` 是保護的一部分。在目標 Git 根目錄執行，參數和跑 binary 時一樣：指令、範圍、`--head`、`--term` 等等。不要加 `--kb-request`，腳本會自己加，傳進去算用法錯誤。
 - 需要 macOS 或 Linux、`/bin/bash`、`jq` 和 `curl`。沒有設定檔或設定檔被拒絕時，它不會連線。
-- PR 或分支審查時，每次腳本的輸出都要存下來：`review`，以及同一次審查裡的每個 `trace` 或 `map`，各自存進用 `mktemp` 在 `/tmp` 底下建立、檔名開頭和下面一樣、只有自己能讀（權限 0600）的檔案，再從那裡讀。草稿可能用到其中任何一次的內容，而 `check-draft --kb` 一次只讀一個檔案，沒存下來的輸出就永遠不會被比對到。不是 PR 或分支審查時，`map` 和 `trace` 直接讀輸出即可。
+- PR 或分支審查時，每次腳本的輸出都要存下來：`review`，以及同一次審查裡的每個 `trace` 或 `map`，各自存進用 `mktemp` 在 `/tmp` 底下建立、檔名開頭和下面一樣、只有自己能讀（權限 0600）的檔案，再從那裡讀。草稿可能用到其中任何一次的內容，而 `check-draft --kb` 一次只讀一個檔案，沒存下來的輸出就永遠不會被比對到。不是 PR 或分支審查時，`map` 和 `trace` 直接讀輸出即可。同一段對話裡先跑過有回傳項目的 `map` 或 `trace`、之後才審查時，那些項目已經在你的上下文裡，卻不在任何存下的檔案中：在這次審查裡用同樣的參數把每個這樣的指令再跑一次並存檔，算成這次審查的執行，印出前和發出前的每項檢查都要用到。
 - exit code 不是 0 的輸出不存：內容是空的或不完整，`check-draft --kb` 會拒絕，拿它檢查的草稿永遠過不了。這個檔案馬上刪掉並清空變數（見下方），不要交給 `--kb`，那一次執行當成狀態不明（見[判讀輸出](#判讀輸出)）。
 - summary 和 review 的本文也用同樣的方式、換成草稿的檔名開頭建立檔案，不要放在 repo 裡，下面每個指令都用這兩個變數。
 
@@ -151,7 +151,7 @@ review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 | `{"enabled": true, "gaps": […], "results": […]}` | 啟用 | `results` 是空的、或每個結果都失敗，也算啟用。照下面的方式使用項目，並暫停發出（見[草稿與發出](#草稿與發出)）。 |
 | exit code 不是 0，或沒有輸出 | 不明 | 在 `知識庫：` 那一行寫出失敗原因，輸出不要存。`~/.config/repo-context-review/kb.json`、密碼資料庫裡的家目錄（腳本用的就是這個）下的同一個檔案，或 `/etc/repo-context-review/kb.json`，只要有一個存在就當成啟用，都不存在才當成關閉。 |
 
-這三個檔案這樣檢查，exit code 是 0 就代表有一個存在。shell 會先展開 `~` 才執行 `$(id -un)`，不用 `eval` 的話，`~` 會原樣留下。
+這三個檔案這樣檢查，exit code 是 0 就代表有一個存在。bash 會先展開 `~` 才執行 `$(id -un)`，不用 `eval` 的話 `~` 會原樣留下；加上 `eval`，bash 和 zsh 都能用。
 
 ```bash
 eval "home=~$(id -un)"

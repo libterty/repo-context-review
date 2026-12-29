@@ -535,6 +535,7 @@ fn skill_md_closes_the_post_later_gaps_in_both_languages() {
         "at the end of a map or trace report",
         "with this review's arguments",
         "the run before posting is the one exception",
+        "earlier in the conversation, before the review",
     ];
     let chinese_needles = [
         "沒有 inline comment",
@@ -543,6 +544,7 @@ fn skill_md_closes_the_post_later_gaps_in_both_languages() {
         "map 或 trace 報告的最後",
         "用這次審查的參數",
         "發出前那一次是唯一的例外",
+        "審查之前在同一段對話裡跑過",
     ];
     let english = section(english, "## Knowledge base", false);
     assert_post_later_rules("SKILL.md English", english, &english_needles);

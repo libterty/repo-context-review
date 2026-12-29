@@ -85,7 +85,7 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 ~/.claude/skills/repo-context-review/bin/repo-context-review-kb map
 ```
 
-The first prints `"enabled": true` and the request. The second prints `"enabled": true` and one result per request, with `status` `ok` or `partial` when the service answered. Run the script by its path, never as `bash <script>`: its first line, `#!/bin/bash -p`, keeps the caller's shell settings from reaching it.
+If your skill is installed under `~/.agents` instead, use `~/.agents/skills/repo-context-review/bin/` in these commands and below. The first prints `"enabled": true` and the request. The second prints `"enabled": true` and one result per request, with `status` `ok` or `partial` when the service answered. Run the script by its path, never as `bash <script>`: its first line, `#!/bin/bash -p`, keeps the caller's shell settings from reaching it.
 
 ## What changes while it is on
 
