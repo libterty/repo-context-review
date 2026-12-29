@@ -55,8 +55,8 @@ impl Locations {
 
     /// Only `XDG_CONFIG_HOME` (when absolute) and `HOME` choose the user's path; the trust
     /// rules below apply wherever it points. Without a `HOME` that is an absolute path to an
-    /// existing folder there is no user config and no trusted user besides root, so only the
-    /// administrator's file applies. The password database is never asked (the standard
+    /// existing folder there is no user config and no trusted user besides root, so the client
+    /// stays off. The password database is never asked (the standard
     /// library's home lookup would fall back to it), so an empty `HOME`, which the transport
     /// script sets when it finds no usable home, really means no user config.
     pub fn from_env(home: Option<OsString>, xdg: Option<OsString>) -> Locations {
