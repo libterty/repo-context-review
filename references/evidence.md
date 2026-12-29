@@ -66,6 +66,19 @@ Apply this when the change adds or changes a schema, a migration, a query, or co
 - **Correlated subqueries and unlinked joins.** Read new SQL for them even when the author says performance is unmeasured. Report a correlated subquery over a table that grows, with no index on the column it correlates on, as a finding when its form runs it once per outer row on the project's engine (such as a scalar subquery in the `SELECT` list) or a query plan shows that, and name the bound on outer rows. When the planner decides, as for `EXISTS` or `IN`, keep it unconfirmed and name the query plan on representative data as the missing evidence. Report a join with no condition linking the tables only when both sides can hold more than one row and the product is not intended.
 - **Two statements, several checks.** For a value read in one statement and acted on in a later one, apply "Read, then act" in [guides, runbooks and other procedures](#guides-runbooks-and-other-procedures). For several checks that can reject the same input, apply "Order of the checks" in [filters on outgoing data](security.md#filters-on-outgoing-data).
 
+## Validation, verdicts and fixtures
+
+Apply this when the change adds or changes validation of structured input (a schema, a parser, command-line options), code that decides a verdict or score, or fixtures and test data. Each item is a finding when you can show it with file:line and the change introduced or worsened it, labeled as [finding severity](report.md#finding-severity) says. When the evidence is outside the repository, such as a schema that is not vendored, report it as unconfirmed and name the missing evidence.
+
+- **Every field the schema restricts.** When the code validates input against a schema in the repository, compare its checks with the schema field by field: each `required` field, minimum sizes, allowed values and formats. Report a field the schema restricts that the code accepts. When the repository has a schema for an input the change reads and the code does not check the input against it at all, report that too. Options the docs say cannot be combined are checked the same way; when the docs and the code disagree, decide which side is wrong as [evidence from the change itself](#evidence-from-the-change-itself) says.
+- **References resolve.** When code accepts a reference that a record makes (a path, a commit, an ID), it must check that the reference resolves at the revision the record names, such as a cited path that exists at that commit with the cited line inside the file. Report code that accepts a reference without that check. When the target is outside the repository, report it as unconfirmed.
+- **Strict enough for later use.** When a value that passed a format check is later compared, sorted or used as a key (timestamps compared as strings, versions, IDs), check that the format check rules out values that break that use, such as `2026-99-99T99:99:59Z`. Report a check that accepts them.
+- **Defaults a loader fills in.** Apply "Defaults for missing fields" in [inputs that get past a filter](security.md#inputs-that-get-past-a-filter) to any loader whose output a later check or verdict reads.
+- **What decides the verdict can be traced.** A value that changes a verdict or a score must be traceable afterwards, with the case it belongs to, in the output, a log or stored state. Report a verdict whose deciding value appears in none of them, as the lost-diagnostic rule in [finding severity](report.md#finding-severity) says. Where the project forbids revealing hidden data, keep a value the recipient may not see out of the output, as [the signal is output](#caps-truncation-and-gaps) says.
+- **The same class again.** After you find a defect that comes from a pattern, such as a match that depends on order, a match that is not consumed, or a check missing on one of several inputs, search the rest of the change for the same pattern and report each instance. This extends the second read of a function in [SKILL.md](../SKILL.md) step 5 to the whole change.
+- **Fixtures agree with themselves.** When a fixture holds several fields that describe one outcome (findings, verdicts, a draft that reports them), check that they agree. In files meant to differ, such as two runs of one case, the fields that describe each file's own result (findings, verdicts, drafts) must not copy another file's; a shared case ID, input or anchor is expected. Report each contradiction or copied result.
+- **Code in fixtures.** Code stored as fixture data that a reader may run, such as a toy repository's tests, gets at least a check that every name it calls is defined or imported. Report an undefined name.
+
 ## Project rules
 
 Rule files such as `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SKILL.md` and `CODEOWNERS` are read at the merge base, so the change under review cannot rewrite the rules it is checked against.
@@ -233,6 +246,19 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 - **每條路徑都用同一個 key。** 某條路徑用限定範圍的 key 比對資料（revision、版本、租戶、`as_of` 這類時間點）時，回傳同一類資料的其他路徑也都要用這個 key，例如接在直接命中結果後面的關聯項目。漏掉這個 key 的路徑就回報。租戶或其他存取範圍，另外照[資安查核表](security.md)的「身分與授權」那一列檢查。
 - **Correlated subquery 和沒有連接條件的 join。** 即使作者說效能沒量過，也要讀新的 SQL 找這兩種寫法。correlated subquery 查的是會長大的資料表、關聯的欄位沒有索引，而且它的寫法在專案用的資料庫上一定會隨外層每一列執行一次（例如放在 `SELECT` 清單裡的 scalar subquery），或 query plan 顯示如此時，列為 finding，並寫出外層資料列數的上限。由 planner 決定的寫法，例如 `EXISTS` 或 `IN`，列為待確認，寫出缺的是用代表性資料跑出的 query plan。沒有條件連接兩張表的 join，只有在兩邊都可能超過一列、而且乘積不是刻意的時候才回報。
 - **兩個 statement、多個檢查。** 一個 statement 讀值、後面的 statement 根據它動作時，套用[操作指南、runbook 和其他程序](#操作指南runbook-和其他程序)的「先讀，後用」。好幾個檢查都可能拒絕同一個輸入時，套用[對外送出資料的過濾](security.md#對外送出資料的過濾)的「檢查的順序」。
+
+## 驗證、判定和 fixture
+
+變更新增或修改了結構化輸入的驗證（schema、parser、命令列選項）、決定判定結果或分數的程式碼，或 fixture 和測試資料時套用。下列每一項，指得出 file:line，而且是這次變更造成或讓它變糟的，就是 finding，標籤照 [Finding 嚴重度](report.md#finding-嚴重度)。證據在 repo 之外時，例如沒有放進 repo 的 schema，列為待確認，寫出缺哪份證據。
+
+- **schema 限制的每個欄位。** 程式依照 repo 裡的 schema 驗證輸入時，逐欄拿它的檢查跟 schema 比對：每個 `required` 欄位、最小數量或長度、允許的值和格式。schema 有限制、程式卻接受的欄位就回報。repo 裡有這次變更讀取的輸入的 schema，程式卻完全沒拿它檢查時，也要回報。文件說不能同時使用的選項，也照同樣方式檢查；文件和程式碼對不上時，照[變更本身帶來的證據](#變更本身帶來的證據)判斷哪一邊錯。
+- **參照要對得上。** 程式接受紀錄裡的參照時（路徑、commit、ID），要確認它在紀錄指定的 revision 上對得上，例如引用的路徑在那個 commit 存在，引用的行也在檔案範圍內。程式不做這個檢查就接受參照時就回報。目標在 repo 之外時，列為待確認。
+- **嚴格到後面用得上。** 通過格式檢查的值，之後會拿來比較、排序或當成 key 時（用字串比較的時間戳記、版本、ID），確認格式檢查會擋掉會讓這些用法出錯的值，例如 `2026-99-99T99:99:59Z`。檢查會放行這種值就回報。
+- **loader 填的預設值。** 後面的檢查或判定會讀 loader 的輸出時，套用[能繞過過濾的輸入](security.md#能繞過過濾的輸入)裡的「缺欄位時的預設值」。
+- **決定判定的值追得到。** 每個會改變判定結果或分數的值，事後都要能在輸出、日誌或儲存的狀態裡，連同它所屬的案例追查得到。三者都找不到決定判定的值時，照 [Finding 嚴重度](report.md#finding-嚴重度)對診斷資訊遺失的規定回報。專案禁止透露隱藏資料時，收件者不能看的值不放進輸出，照[訊號也是輸出](#上限截斷與-gap)處理。
+- **同一類問題再找一次。** 找到一個來自某種寫法的問題後，例如比對結果取決於順序、比對到的項目沒有被用掉，或好幾個輸入裡有一個漏了檢查，在這次變更的其他地方找同樣的寫法，每一處都回報。這是把 [SKILL.md](../SKILL.md) 步驟 5 對同一個函式再讀一次的做法，擴大到整個變更。
+- **fixture 自己要一致。** 同一個 fixture 有好幾個欄位描述同一個結果時（finding、判定、回報它們的草稿），確認它們彼此一致。本來應該不同的檔案，例如同一個案例的兩次執行，描述各自結果的欄位（finding、判定、草稿）不能照抄另一個檔案的；共用案例 ID、輸入或錨點是正常的。每個矛盾或照抄的結果都回報。
+- **fixture 裡的程式碼。** 以 fixture 資料存放、讀者可能會執行的程式碼，例如玩具 repo 的測試，至少要檢查它呼叫的每個名稱都有定義或 import。沒有定義的名稱就回報。
 
 ## 專案規則
 
