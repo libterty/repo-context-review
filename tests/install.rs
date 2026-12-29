@@ -126,7 +126,7 @@ fn install_user_writes_docs_and_binary_to_both_targets() {
     }
 }
 
-/// `install user` ships the upgrade and stale-profiles scripts beside the binary on macOS and
+/// `install user` ships the upgrade, stale-profiles and transport scripts beside the binary on macOS and
 /// Linux. Windows has no bash by default, so it gets no script.
 #[test]
 fn install_user_writes_the_scripts_outside_windows() {
@@ -135,6 +135,7 @@ fn install_user_writes_the_scripts_outside_windows() {
     let scripts = [
         "repo-context-review-upgrade",
         "repo-context-review-stale-profiles",
+        "repo-context-review-kb",
     ];
     for (dest, name) in targets(fx.home())
         .into_iter()

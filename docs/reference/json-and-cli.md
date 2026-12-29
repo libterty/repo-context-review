@@ -198,7 +198,7 @@ A term you give that is over 200 characters exits 2. An inferred term over 200 c
 
 ### `--kb-request`
 
-Since 1.9.0. `map`, `trace` and `review` accept `--kb-request`. It prints one JSON document instead of the report: the requests that the transport script sends to a knowledge base service. The binary reads a local config file and Git, and nothing else. It opens no connection and never reads the token file, so the network code lives in the script, not here. Without a config file it prints `{"enabled": false}`, and every command without the flag prints what it printed before.
+Since 1.9.0. `map`, `trace` and `review` accept `--kb-request`. It prints one JSON document instead of the report: the requests that the transport script sends to a knowledge base service. The binary reads a local config file and Git, and nothing else. It opens no connection and never reads the token file, so the network code lives in the script ([`repo-context-review-kb`](#repo-context-review-kb)), not here. Without a config file it prints `{"enabled": false}`, and every command without the flag prints what it printed before.
 
 **Config.** Two fixed places: the user's `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json` (a relative or empty `XDG_CONFIG_HOME` is ignored) and the administrator's `/etc/repo-context-review/kb.json`. No environment variable and no file of the reviewed repository names an endpoint or a credential. A config is refused, and the client stays off with `reason` `config_rejected`, when:
 
@@ -297,6 +297,38 @@ Fields it does not know, a `snapshot` with more than `generation`, and reasons s
 | Items read | 200 |
 | Gap names kept | 64 (every name is checked for the three that drop all items) |
 | Excerpt characters | the request's `max_excerpt_chars`, at most 32,000, for all items together; 4,000 when the request has none |
+
+### `repo-context-review-kb`
+
+Since 1.9.0. `repo-context-review-kb` is the transport script that `install user` puts in each skill's `bin/` on macOS and Linux (Windows is not supported). It is the only part that opens a connection to the knowledge base; the binary stays offline. Give it the arguments you would give `repo-context-review` for `map`, `trace NAME` or `review`:
+
+```bash
+repo-context-review-kb review --base main
+```
+
+It runs `repo-context-review <the same arguments> --kb-request` in the current directory, with the binary beside the script, else the one on PATH (`REPO_CONTEXT_REVIEW` overrides both, as for the other scripts). The endpoint, the token file and the requests come only from that output. No environment variable, argument or file of the reviewed repository names a URL or a token, and the script adds `--kb-request` itself, so passing it is a usage error.
+
+**Off.** When the plan says `"enabled": false`, the script prints the binary's output unchanged and exits 0. It starts no `curl`, reads no token and creates no temporary file. When the plan has no request (only `gaps`, such as `kb_not_synced`), it prints them the same way as below with an empty `results` and sends nothing.
+
+**On.** For each item of `requests`, in order, it sends one `POST <endpoint>/v1/query` (trailing slashes of the endpoint dropped) with the `body` as `application/json` and `Authorization: Bearer <token>`, then runs `repo-context-review kb-check --status <code> --request <body file> --use <use> <answer file>`, or `--transport-error <curl exit code>` when no answer arrived. `kb-check` is the only reader of the answer: the script never looks inside it. A transfer that ends without a usable status counts as `--transport-error 1`. It calls `curl` with:
+
+- `-q` first, so `~/.curlrc` is not read, and `--config -`: the header comes on standard input from the shell's `printf` builtin
+- `--proto =https`, or `--proto =http` only for an `http://` endpoint on `localhost`, `127.x.x.x` or `[::1]`; any other endpoint is refused with a gap and nothing is sent
+- `--max-redirs 0` and no `--location`: a redirect is an answer, which `kb-check` reports as `kb_bad_response`
+- `--noproxy '*'`: no proxy, from the environment or elsewhere
+- `--max-time` of `deadline_ms` plus one second
+- `--max-filesize 4194304`: an answer over 4 MiB is not used; with a status it is `kb_bad_response`, without one `kb_unavailable`
+- no `--fail`, since `kb-check` needs the status and the body of every answer; `--globoff` and `--tlsv1.2`
+
+**The token.** `token_file` must be an absolute path to a regular file (not a symlink) that you own, with no access for group or others and no ACL, holding one token: 1 to 512 printable ASCII characters with no space, `"` or `\`, and at most one trailing newline. Otherwise nothing is sent and the output has a `kb_token_rejected` gap. The token never goes into an argument list, the environment of a child process, a file, a log or the output. Each run uses its own `mktemp -d` directory with umask 077 for the request and answer files, removed on exit, on failure and on interrupt.
+
+**Output.** One JSON object:
+
+- `enabled`: `true`
+- `gaps`: the plan's `gaps`, plus `kb_endpoint_rejected` or `kb_token_rejected` when the script refused to send. Each is `{code, message}`
+- `results`: one `{use, result}` per request sent, in plan order. `use` is the request's `internal` or `outward`; `result` is the `kb-check` output for its answer, unchanged
+
+**Exit codes.** 0 for every outcome of the knowledge base, including no answer, a refused endpoint or token, and a missing `curl` (each request then gets `kb-check --transport-error 127`, so `kb_unavailable`): the agent always delivers the local report. 2 for a usage error: no command, a command other than `map`, `trace` or `review`, `--kb-request` among the arguments, or a usage error of the binary, whose exit code is kept. 1 when `jq` is missing, the binary fails, or its output is not a plan. The script needs bash, `jq`, and `curl` to send.
 
 ### `diagram`
 

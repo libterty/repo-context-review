@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Send the knowledge base requests that repo-context-review plans, and check every answer
+# (macOS and Linux). `install user` puts this script in each skill's bin/.
+#
+#   repo-context-review-kb map [--term T ...]
+#   repo-context-review-kb trace NAME [--term T ...]
+#   repo-context-review-kb review (--base REF | --staged | --worktree) [...]
+#
+# It runs `repo-context-review <the same arguments> --kb-request` in the current directory.
+# Without a trusted config that prints {"enabled": false}: the script prints the binary's output
+# and exits 0 without opening any connection. Otherwise it POSTs each planned request to
+# <endpoint>/v1/query with the token from token_file, and hands every answer, or curl's exit
+# code, to `repo-context-review kb-check`, the only reader of answers. The endpoint, the token
+# file and the requests come only from the binary's plan, never from the environment or the
+# arguments. Prints {"enabled": true, "gaps": [...], "results": [{"use", "result"}]} and exits 0
+# whatever the knowledge base does; 2 for a usage error, 1 when the binary or jq fails.
+# Needs jq, and curl to send anything.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+usage() {
+  echo "repo-context-review-kb: $*" >&2
+  echo "usage: repo-context-review-kb map|trace|review [ARGUMENTS...] (see --help)" >&2
+  exit 2
+}
+fail() { echo "repo-context-review-kb: $*" >&2; exit 1; }
+
+[ $# -gt 0 ] || usage "needs a command"
+case "$1" in
+  -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  map|trace|review) ;;
+  *) usage "unknown command: $1 (map, trace or review)" ;;
+esac
+for arg in "$@"; do
+  [ "$arg" != --kb-request ] || usage "--kb-request is added by this script"
+done
+
+command -v jq >/dev/null || fail "needs jq"
+# The binary beside this script, else the one on PATH. REPO_CONTEXT_REVIEW overrides both.
+bin=${REPO_CONTEXT_REVIEW:-}
+if [ -z "$bin" ]; then
+  bin=$(dirname "$0")/repo-context-review
+  [ -x "$bin" ] || bin=$(command -v repo-context-review) || fail "cannot find the repo-context-review binary"
+fi
+
+# A usage error of the binary keeps its exit code; its message is already on stderr.
+status=0
+plan=$("$bin" "$@" --kb-request) || status=$?
+[ "$status" = 0 ] || exit "$status"
+
+# The plan never holds the token, only its path; it goes to jq through a pipe, not a file.
+plan_jq() { printf '%s\n' "$plan" | jq "$@"; }
+
+plan_jq -e 'type == "object" and (.enabled | type == "boolean")' >/dev/null \
+  || fail "unexpected --kb-request output"
+if [ "$(plan_jq '.enabled')" != true ]; then
+  printf '%s\n' "$plan"
+  exit 0
+fi
+plan_jq -e '(.endpoint | type == "string") and (.token_file | type == "string")
+    and (.deadline_ms | type == "number") and (.gaps | type == "array")
+    and (.requests | type == "array")
+    and all(.requests[]; (.use == "internal" or .use == "outward") and (.body | type == "object"))' \
+  >/dev/null || fail "unexpected --kb-request output"
+gaps=$(plan_jq -c '.gaps')
+count=$(plan_jq '.requests | length')
+if [ "$count" = 0 ]; then
+  jq -n --argjson gaps "$gaps" '{enabled: true, gaps: $gaps, results: []}'
+  exit 0
+fi
+
+# Prints the plan's gaps plus one of this script's, with no result, and stops: nothing is sent.
+refuse() {
+  jq -n --argjson gaps "$gaps" --arg code "$1" --arg message "$2" \
+    '{enabled: true, gaps: ($gaps + [{code: $code, message: $message}]), results: []}'
+  exit 0
+}
+
+# The binary only prints an endpoint that passed its config checks; this repeats the scheme rule
+# so a plan from anywhere else cannot send the token in clear text: https, or http on loopback.
+endpoint=$(plan_jq -r '.endpoint')
+port='(:[0-9]{1,5})?'
+path='(/[^?#[:space:][:cntrl:]\\]*)?'
+https_re="^https://([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\])$port$path\$"
+loopback_re="^http://([Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]|127\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|\\[::1\\])$port$path\$"
+if [[ "$endpoint" =~ $https_re ]]; then
+  proto="=https"
+elif [[ "$endpoint" =~ $loopback_re ]]; then
+  proto="=http"
+else
+  refuse kb_endpoint_rejected "The endpoint is not https (or http on localhost), so nothing was sent. Go on with the local report alone."
+fi
+while [ "${endpoint%/}" != "$endpoint" ]; do endpoint=${endpoint%/}; done
+url=$endpoint/v1/query
+
+deadline=$(plan_jq -r '.deadline_ms')
+if ! [[ "$deadline" =~ ^[1-9][0-9]{0,4}$ ]] || [ "$deadline" -gt 60000 ]; then
+  fail "unexpected --kb-request output"
+fi
+# The service's deadline plus one second for the connection and the transfer.
+max_ms=$((deadline + 1000))
+max_time=$(printf '%d.%03d' $((max_ms / 1000)) $((max_ms % 1000)))
+
+# Reads the token into `token` when the file is a regular file of this user (not a symlink) that
+# group and others cannot access, and holds one token (1 to 512 printable characters, no space,
+# quote or backslash) with at most a trailing newline. Returns 1 otherwise.
+token=""
+read_token() {
+  local file=$1 listing size
+  case "$file" in /*) ;; *) return 1 ;; esac
+  [ ! -L "$file" ] && [ -f "$file" ] && [ -O "$file" ] || return 1
+  listing=$(ls -ldn -- "$file" 2>/dev/null) || return 1
+  # Mode bits as ls prints them; a `+` after them is an ACL, which could grant others access.
+  [[ "${listing:0:10}" =~ ^-r[-w][-x]------$ ]] && [ "${listing:10:1}" != + ] || return 1
+  size=$(wc -c < "$file") || return 1
+  size=$((size + 0))
+  [ "$size" -ge 1 ] && [ "$size" -le 513 ] || return 1
+  IFS= read -r token < "$file" || [ -n "$token" ] || return 1
+  [ "${#token}" = "$size" ] || [ $((${#token} + 1)) = "$size" ] || return 1
+  # The size check above keeps it to 512 characters; macOS regex repeats stop at 255.
+  [[ "$token" =~ ^[!-~]+$ ]] || return 1
+  case "$token" in *[\"\\]*) return 1 ;; esac
+  # The file may have been swapped while it was read.
+  [ ! -L "$file" ] && [ -f "$file" ] && [ -O "$file" ] || return 1
+}
+if ! read_token "$(plan_jq -r '.token_file')"; then
+  token=""
+  refuse kb_token_rejected "The token file is missing, a symlink, not a regular file, not yours, open to group or others, or does not hold one token, so nothing was sent. Go on with the local report alone."
+fi
+
+have_curl=1
+command -v curl >/dev/null || have_curl=0
+
+tmp=""
+trap '[ -z "$tmp" ] || rm -rf -- "$tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/repo-context-review-kb.XXXXXX") || fail "cannot create a temporary directory"
+
+# POSTs request file $1 and writes the answer to $2; prints the HTTP status and returns curl's
+# exit code. The Authorization header reaches curl as config on standard input from the printf
+# builtin, so the token is never in an argument list, the environment or a file. `-q` (first)
+# skips ~/.curlrc. No redirect is followed, no proxy is used, and --fail is not set because
+# kb-check needs the status and the body of every answer.
+send() {
+  printf 'header = "Authorization: Bearer %s"\n' "$token" |
+    curl -q --config - --silent --globoff --url "$url" --request POST \
+      --proto "$proto" --tlsv1.2 --max-redirs 0 --noproxy '*' \
+      --max-time "$max_time" --max-filesize 4194304 \
+      --header 'Content-Type: application/json' --header 'Accept: application/json' \
+      --data-binary "@$1" -o "$2" --write-out '%{http_code}' 2>/dev/null
+}
+
+: > "$tmp/results"
+i=0
+while [ "$i" -lt "$count" ]; do
+  use=$(plan_jq -r ".requests[$i].use")
+  request=$tmp/request-$i.json
+  plan_jq -c ".requests[$i].body" > "$request"
+  body=$tmp/body-$i
+  : > "$body"
+  rc=0 code=000
+  if [ "$have_curl" = 1 ]; then
+    code=$(send "$request" "$body") || rc=$?
+  else
+    rc=127
+  fi
+  # curl stopped at --max-filesize after the status arrived: the answer is not used, and an
+  # empty body makes a 200 a bad response while other statuses keep their meaning.
+  if [ "$rc" = 63 ] && [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then
+    : > "$body"
+    rc=0
+  fi
+  # A finished transfer without a usable status counts as a transport error.
+  if [ "$rc" = 0 ] && ! [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]; then
+    rc=1
+  fi
+  if [ "$rc" = 0 ]; then
+    check=$("$bin" kb-check --status "$code" --request "$request" --use "$use" "$body") \
+      || fail "kb-check failed"
+  else
+    check=$("$bin" kb-check --transport-error "$rc" --request "$request" --use "$use" </dev/null) \
+      || fail "kb-check failed"
+  fi
+  printf '%s\n' "$check" | jq -c --arg use "$use" '{use: $use, result: .}' >> "$tmp/results"
+  i=$((i + 1))
+done
+token=""
+jq -n --argjson gaps "$gaps" --slurpfile results "$tmp/results" \
+  '{enabled: true, gaps: $gaps, results: $results}'

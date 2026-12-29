@@ -198,7 +198,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### `--kb-request`
 
-自 1.9.0 起。`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
+自 1.9.0 起。`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本（[`repo-context-review-kb`](#repo-context-review-kb)）裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
 
 **設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
 
@@ -297,6 +297,38 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 讀取的項目 | 200 |
 | 保留的缺口名稱 | 64（每個名稱都會檢查是不是那三個會丟掉所有項目的缺口） |
 | excerpt 字元數 | 請求的 `max_excerpt_chars`，最多 32,000，所有項目合計；請求沒有寫時是 4,000 |
+
+### `repo-context-review-kb`
+
+自 1.9.0 起。`repo-context-review-kb` 是傳輸腳本，`install user` 在 macOS 和 Linux 上會把它放進各 skill 的 `bin/`（不支援 Windows）。只有它會連線到知識庫，binary 本身維持離線。參數跟你給 `repo-context-review` 的 `map`、`trace NAME` 或 `review` 一樣：
+
+```bash
+repo-context-review-kb review --base main
+```
+
+它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 先找腳本旁邊的那一個，找不到再用 PATH 上的（跟其他腳本一樣，`REPO_CONTEXT_REVIEW` 可以蓋過這兩個）。endpoint、token 檔和請求只取自這份輸出。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
+
+**關閉時。** 計畫寫 `"enabled": false` 時，腳本原樣印出 binary 的輸出，以 0 結束。不會啟動 `curl`、不讀 token，也不建立暫存檔。計畫裡沒有請求（只有 `gaps`，例如 `kb_not_synced`）時，照下面的格式印出缺口，`results` 是空的，什麼都不送。
+
+**開啟時。** 依序對 `requests` 的每一項送一次 `POST <endpoint>/v1/query`（endpoint 結尾的斜線會拿掉），本文是 `body`，格式 `application/json`，帶 `Authorization: Bearer <token>`。接著執行 `repo-context-review kb-check --status <狀態碼> --request <請求檔> --use <use> <回覆檔>`；沒拿到回覆時改用 `--transport-error <curl 結束碼>`。回覆只由 `kb-check` 讀，腳本不看內容。傳輸結束卻沒有可用的狀態碼時，當成 `--transport-error 1`。`curl` 的參數：
+
+- 第一個是 `-q`，不讀 `~/.curlrc`；再用 `--config -`，header 由 shell 內建的 `printf` 從標準輸入送進去
+- `--proto =https`；只有 `http://` 開頭且主機是 `localhost`、`127.x.x.x` 或 `[::1]` 時才用 `--proto =http`。其他 endpoint 一律拒絕，記一個缺口，什麼都不送
+- `--max-redirs 0`，也不加 `--location`：轉址本身就是回覆，`kb-check` 會回報 `kb_bad_response`
+- `--noproxy '*'`：不經過任何 proxy，環境變數設定的也一樣
+- `--max-time` 是 `deadline_ms` 再加一秒
+- `--max-filesize 4194304`：超過 4 MiB 的回覆不採用；有狀態碼時是 `kb_bad_response`，沒有時是 `kb_unavailable`
+- 不加 `--fail`，因為 `kb-check` 需要每個回覆的狀態碼和本文；另外加上 `--globoff` 和 `--tlsv1.2`
+
+**Token。** `token_file` 必須是絕對路徑，指向你擁有的一般檔案（不能是 symlink），群組和其他人沒有任何權限，也沒有 ACL；內容是一個 token：1 到 512 個可列印的 ASCII 字元，不含空白、`"` 或 `\`，結尾最多一個換行。不符合就什麼都不送，輸出會有 `kb_token_rejected` 缺口。token 不會出現在參數列、子程序的環境變數、檔案、紀錄或輸出裡。每次執行都用自己的 `mktemp -d` 目錄（umask 077）放請求檔和回覆檔，結束、失敗或被中斷時都會刪掉。
+
+**輸出。** 一個 JSON 物件：
+
+- `enabled`：`true`
+- `gaps`：計畫的 `gaps`；腳本拒絕送出時再加上 `kb_endpoint_rejected` 或 `kb_token_rejected`。每一項是 `{code, message}`
+- `results`：每個送出的請求一項 `{use, result}`，順序跟計畫相同。`use` 是請求的 `internal` 或 `outward`，`result` 是 `kb-check` 對那份回覆的輸出，原封不動
+
+**結束碼。** 知識庫的任何結果都以 0 結束，包括沒有回覆、endpoint 或 token 被拒絕，以及找不到 `curl`（這時每個請求都用 `kb-check --transport-error 127`，也就是 `kb_unavailable`）：Agent 一定會交出本機報告。用法錯誤以 2 結束：沒有指令、指令不是 `map`、`trace` 或 `review`、參數裡有 `--kb-request`，或 binary 自己的用法錯誤（保留它的結束碼）。找不到 `jq`、binary 執行失敗，或它的輸出不是計畫時，以 1 結束。腳本需要 bash 和 `jq`，要送出請求還需要 `curl`。
 
 ### `diagram`
 

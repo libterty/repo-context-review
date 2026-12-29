@@ -1,0 +1,850 @@
+//! `scripts/repo-context-review-kb`: the transport script. It runs the real binary for the plan
+//! and for `kb-check`, and a fake `curl` on PATH that logs its arguments, environment and
+//! standard input and answers with a fixture. macOS and Linux only, like the script; it needs
+//! bash and jq. Every endpoint, token and answer here is synthetic.
+#![cfg(unix)]
+// The tests lay out files, write fake programs and spawn the script and the built binary.
+#![allow(clippy::disallowed_methods)]
+// Table-style tests list many cases in one function.
+#![allow(clippy::too_many_lines)]
+
+mod common;
+#[path = "common/kb.rs"]
+mod kb;
+
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use common::{BIN, Fixture};
+use serde_json::{Value, json};
+
+const SCRIPT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/scripts/repo-context-review-kb"
+);
+const ENDPOINT: &str = "https://kb.example.invalid";
+
+/// Logs every call: one argument per line, then `--end--`; its environment and its standard
+/// input go to files numbered by call. It copies the request body it was given, writes
+/// `$FAKE_BODY` (or nothing) to the `-o` file, prints `$FAKE_STATUS` for `-w` and exits with
+/// `$FAKE_EXIT`.
+const FAKE_CURL: &str = r#"#!/usr/bin/env bash
+n=$(( $(grep -c -- '^--end--$' "$CURL_LOG" 2>/dev/null || true) + 1 ))
+printf '%s\n' "$@" >> "$CURL_LOG"
+echo --end-- >> "$CURL_LOG"
+env > "$CURL_DIR/env.$n"
+cat > "$CURL_DIR/stdin.$n"
+out="" prev=""
+for arg in "$@"; do
+  case "$prev" in
+    -o) out=$arg ;;
+    --data-binary) cp "${arg#@}" "$CURL_DIR/request.$n" ;;
+  esac
+  prev=$arg
+done
+if [ -n "$out" ] && [ -n "${FAKE_BODY:-}" ]; then cp "$FAKE_BODY" "$out"; fi
+printf '%s' "${FAKE_STATUS:-000}"
+exit "${FAKE_EXIT:-0}"
+"#;
+
+/// Prints `$FAKE_PLAN` for `--kb-request` and runs the real binary for everything else, so the
+/// script's own checks can be reached with a plan the real binary would not print. With
+/// `FAKE_CHECK_FAIL`, `kb-check` fails the way a usage error would.
+const FAKE_BIN: &str = r#"#!/usr/bin/env bash
+for arg in "$@"; do
+  if [ "$arg" = --kb-request ]; then cat "$FAKE_PLAN"; exit 0; fi
+done
+if [ "$1" = kb-check ] && [ -n "${FAKE_CHECK_FAIL:-}" ]; then echo "usage" >&2; exit 2; fi
+exec "$REAL_BIN" "$@"
+"#;
+
+fn chmod(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+}
+
+fn has(program: &str) -> bool {
+    Command::new("sh")
+        .args(["-c", &format!("command -v {program}")])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+fn usable() -> bool {
+    let ok = has("bash") && has("jq");
+    if !ok {
+        eprintln!("skipped: the script needs bash and jq");
+    }
+    ok
+}
+
+/// A repository whose `origin` is a bare repository next to it, with `main` pushed and the
+/// remote's default branch recorded, plus a sandbox with a fake `curl`, a config directory and
+/// a temporary directory of its own.
+struct Sandbox {
+    fx: Fixture,
+    remote: String,
+    main: String,
+    fake: PathBuf,
+    xdg: PathBuf,
+    tmp: PathBuf,
+    log: PathBuf,
+    calls: PathBuf,
+}
+
+fn sandbox() -> Sandbox {
+    let fx = Fixture::init("work");
+    let remote = fx.root().join("origin.git").display().to_string();
+    fx.git(&["init", "-q", "--bare", &remote]);
+    fx.write(
+        "service.py",
+        "def old_func(x):\n    return x + 1\n\n\ndef stable(x):\n    return x\n",
+    );
+    fx.commit("Add the service");
+    fx.git(&["remote", "add", "origin", &remote]);
+    fx.git(&["push", "-q", "origin", "main"]);
+    fx.git(&["remote", "set-head", "origin", "main"]);
+    let main = fx.rev("main");
+    fx.git(&["switch", "-qc", "topic"]);
+    fx.write(
+        "service.py",
+        "def old_func(x):\n    return x + 2\n\n\ndef stable(x):\n    return x\n",
+    );
+    fx.commit("Change the service");
+    let fake = fx.root().join("fake-bin");
+    std::fs::create_dir_all(&fake).expect("fake-bin");
+    std::fs::write(fake.join("curl"), FAKE_CURL).expect("fake curl");
+    chmod(&fake.join("curl"), 0o755);
+    let xdg = fx.root().join("xdg");
+    let tmp = fx.root().join("tmp");
+    let calls = fx.root().join("calls");
+    for dir in [&xdg, &tmp, &calls] {
+        std::fs::create_dir_all(dir).expect("dir");
+    }
+    let log = fx.root().join("curl.log");
+    Sandbox {
+        fx,
+        remote,
+        main,
+        fake,
+        xdg,
+        tmp,
+        log,
+        calls,
+    }
+}
+
+impl Sandbox {
+    /// Writes a private token file and a trusted config under `XDG_CONFIG_HOME`.
+    fn configure(&self, endpoint: &str) -> PathBuf {
+        let token = kb::write_token(&self.fx);
+        let mut config = kb::valid_config(&token, &self.remote);
+        config["endpoint"] = json!(endpoint);
+        let dir = self.xdg.join("repo-context-review");
+        std::fs::create_dir_all(&dir).expect("config dir");
+        chmod(&self.xdg, 0o700);
+        chmod(&dir, 0o700);
+        let path = dir.join("kb.json");
+        std::fs::write(&path, config.to_string()).expect("config");
+        chmod(&path, 0o600);
+        token
+    }
+
+    fn command(&self, args: &[&str], answer: &Answer) -> Command {
+        let mut cmd = Command::new("bash");
+        cmd.arg(SCRIPT).args(args).current_dir(&self.fx.repo);
+        self.fx.configure(&mut cmd);
+        let path = format!(
+            "{}:{}",
+            self.fake.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        cmd.env("PATH", path)
+            .env("REPO_CONTEXT_REVIEW", BIN)
+            .env("XDG_CONFIG_HOME", &self.xdg)
+            .env("TMPDIR", &self.tmp)
+            .env("CURL_LOG", &self.log)
+            .env("CURL_DIR", &self.calls)
+            .env("FAKE_STATUS", answer.status)
+            .env("FAKE_EXIT", answer.exit.to_string())
+            .stdin(Stdio::null());
+        if let Some(body) = &answer.body {
+            cmd.env("FAKE_BODY", body);
+        }
+        cmd
+    }
+
+    fn run(&self, args: &[&str], answer: &Answer) -> Output {
+        self.command(args, answer).output().expect("run script")
+    }
+
+    /// Runs the script with a plan the real binary would not print.
+    fn run_with_plan(&self, args: &[&str], answer: &Answer, plan: &Value) -> Output {
+        let wrapper = self.fx.root().join("wrapper-bin");
+        std::fs::create_dir_all(&wrapper).expect("wrapper dir");
+        let fake_bin = wrapper.join("repo-context-review");
+        std::fs::write(&fake_bin, FAKE_BIN).expect("fake bin");
+        chmod(&fake_bin, 0o755);
+        let plan_file = self.fx.root().join("plan.json");
+        std::fs::write(&plan_file, plan.to_string()).expect("plan");
+        let mut cmd = self.command(args, answer);
+        cmd.env("REPO_CONTEXT_REVIEW", &fake_bin)
+            .env("REAL_BIN", BIN)
+            .env("FAKE_PLAN", &plan_file);
+        cmd.output().expect("run script")
+    }
+
+    /// Each call of the fake `curl`: its arguments.
+    fn calls(&self) -> Vec<Vec<String>> {
+        let Ok(text) = std::fs::read_to_string(&self.log) else {
+            return Vec::new();
+        };
+        let mut calls = Vec::new();
+        let mut current = Vec::new();
+        for line in text.lines() {
+            if line == "--end--" {
+                calls.push(std::mem::take(&mut current));
+            } else {
+                current.push(line.to_owned());
+            }
+        }
+        calls
+    }
+
+    fn call_file(&self, name: &str, n: usize) -> String {
+        std::fs::read_to_string(self.calls.join(format!("{name}.{n}"))).expect("call file")
+    }
+
+    /// Writes a fixture answer and returns its path.
+    fn body(&self, name: &str, data: &[u8]) -> PathBuf {
+        let path = self.fx.root().join(name);
+        std::fs::write(&path, data).expect("body");
+        path
+    }
+
+    /// The plan the real binary prints for `args`.
+    fn plan(&self, args: &[&str]) -> Value {
+        kb::stdout_json(&kb::run_kb(&self.fx, args, Some(&self.xdg)))
+    }
+
+    /// What `kb-check` prints for one request of `plan` and this answer.
+    fn expected_check(&self, request: &Value, check_args: &[&str], body: Option<&Path>) -> Value {
+        let file = self.fx.root().join("expected-request.json");
+        std::fs::write(&file, request["body"].to_string()).expect("request");
+        let audience = request["use"].as_str().expect("use");
+        let mut cmd = Command::new(BIN);
+        cmd.arg("kb-check").args(check_args).args([
+            "--request",
+            file.to_str().expect("path"),
+            "--use",
+            audience,
+        ]);
+        if let Some(body) = body {
+            cmd.arg(body);
+        } else {
+            cmd.stdin(Stdio::null());
+        }
+        self.fx.configure(&mut cmd);
+        kb::stdout_json(&cmd.output().expect("kb-check"))
+    }
+}
+
+struct Answer {
+    status: &'static str,
+    exit: i32,
+    body: Option<PathBuf>,
+}
+
+impl Answer {
+    fn none() -> Answer {
+        Answer {
+            status: "000",
+            exit: 0,
+            body: None,
+        }
+    }
+}
+
+fn parsed(out: &Output) -> Value {
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("stdout is JSON")
+}
+
+fn codes(gaps: &Value) -> Vec<String> {
+    gaps.as_array()
+        .expect("gaps")
+        .iter()
+        .map(|gap| gap["code"].as_str().expect("code").to_owned())
+        .collect()
+}
+
+fn result_codes(output: &Value) -> Vec<Vec<String>> {
+    output["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .map(|result| codes(&result["result"]["gaps"]))
+        .collect()
+}
+
+/// The value after `flag` in one call's arguments.
+fn flag<'a>(call: &'a [String], name: &str) -> Option<&'a str> {
+    call.iter()
+        .position(|arg| arg == name)
+        .and_then(|i| call.get(i + 1))
+        .map(String::as_str)
+}
+
+/// A 200 answer for `revision` with one item that passes every check.
+fn answer_body(revision: &str) -> Value {
+    json!({
+        "schema": "query-response/v1",
+        "snapshot": {"generation": 8},
+        "revision": revision,
+        "complete": true,
+        "gaps": [],
+        "items": [{
+            "evidence": {
+                "schema": "evidence/v1",
+                "evidence_id": format!("ev-{}", "5".repeat(64)),
+                "scope": {
+                    "tenant": "tenant-a",
+                    "org": "example-org",
+                    "provider_instance": "scm.example.invalid",
+                    "repository": "repo-17"
+                },
+                "binding": "repo-main",
+                "source": {"provider": "scm", "instance": "scm.example.invalid"},
+                "object": {"type": "file", "native_id": "service.py", "revision": revision},
+                "locator": "https://scm.example.invalid/example-org/repo-17/blob/main/service.py",
+                "content_digest": format!("sha256:{}", "6".repeat(64)),
+                "retrieved_at": "2026-01-04T08:00:00Z",
+                "event_time": "2026-01-03T08:00:00Z",
+                "recorded_at": "2026-01-04T09:00:00Z",
+                "valid_from": "2026-01-03T08:00:00Z",
+                "sensitivity": "public",
+                "acl_version": "acl-7",
+                "acl_checked_at": "2026-01-04T08:30:00Z",
+                "policy_epoch": 5,
+                "retention": {"policy": "default"}
+            },
+            "reason": "requested_object",
+            "excerpt": "def old_func(x):"
+        }]
+    })
+}
+
+fn enabled_plan(token: &Path, endpoint: &str) -> Value {
+    json!({
+        "enabled": true,
+        "endpoint": endpoint,
+        "token_file": token,
+        "deadline_ms": 650,
+        "requests": [{"use": "internal", "body": {
+            "schema": "query-request/v1",
+            "revision": "a".repeat(40),
+            "purpose": "trace",
+            "audience": "self",
+            "deadline_ms": 650
+        }}],
+        "gaps": []
+    })
+}
+
+// ---- tests ----
+
+#[test]
+fn without_a_config_it_prints_the_binary_output_and_never_calls_curl() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let home_before = kb::tree(s.fx.home());
+    let tmp_before = kb::tree(&s.tmp);
+    for args in [
+        &["map"][..],
+        &["trace", "old_func"],
+        &["review", "--base", "main"],
+    ] {
+        let out = s.run(args, &Answer::none());
+        assert_eq!(parsed(&out), json!({"enabled": false}), "{args:?}");
+        assert!(
+            out.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert!(!s.log.exists(), "curl must not run");
+    assert_eq!(kb::tree(s.fx.home()), home_before);
+    assert_eq!(kb::tree(&s.tmp), tmp_before);
+}
+
+#[test]
+fn a_rejected_config_passes_through_with_its_reason_and_no_call() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let token = s.configure(ENDPOINT);
+    chmod(&token, 0o644);
+    let out = s.run(&["map"], &Answer::none());
+    let value = parsed(&out);
+    assert_eq!(value["enabled"], false);
+    assert_eq!(value["reason"], "config_rejected");
+    assert!(!s.log.exists());
+    assert!(kb::tree(&s.tmp).is_empty());
+}
+
+#[test]
+fn each_planned_request_is_posted_once_and_every_answer_goes_through_kb_check() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let args = ["review", "--base", "main"];
+    let plan = s.plan(&[&args[..], &["--kb-request"]].concat());
+    let requests = plan["requests"].as_array().expect("requests").clone();
+    assert_eq!(requests.len(), 2, "{plan}");
+    let body = s.body("answer.json", answer_body(&s.main).to_string().as_bytes());
+    let answer = Answer {
+        status: "200",
+        exit: 0,
+        body: Some(body.clone()),
+    };
+    let output = parsed(&s.run(&args, &answer));
+    let expected: Vec<Value> = requests
+        .iter()
+        .map(|request| {
+            json!({
+                "use": request["use"],
+                "result": s.expected_check(request, &["--status", "200"], Some(&body)),
+            })
+        })
+        .collect();
+    assert_eq!(
+        output,
+        json!({"enabled": true, "gaps": plan["gaps"], "results": expected})
+    );
+    assert_eq!(output["results"][0]["result"]["status"], "ok", "{output}");
+    assert_eq!(output["results"][1]["result"]["items"][0]["use"], "outward");
+
+    let calls = s.calls();
+    assert_eq!(calls.len(), 2);
+    for (n, call) in calls.iter().enumerate() {
+        let n = n + 1;
+        assert_eq!(call[0], "-q", "-q must come first: {call:?}");
+        assert_eq!(
+            flag(call, "--url"),
+            Some("https://kb.example.invalid/v1/query")
+        );
+        assert_eq!(flag(call, "--request"), Some("POST"));
+        assert_eq!(flag(call, "--proto"), Some("=https"));
+        assert_eq!(flag(call, "--max-redirs"), Some("0"));
+        assert_eq!(flag(call, "--max-time"), Some("1.650"));
+        assert_eq!(flag(call, "--max-filesize"), Some("4194304"));
+        assert_eq!(flag(call, "--noproxy"), Some("*"));
+        assert_eq!(flag(call, "--config"), Some("-"));
+        assert!(
+            !call
+                .iter()
+                .any(|arg| arg == "--fail" || arg == "-f" || arg == "-L")
+        );
+        let sent: Value = serde_json::from_str(&s.call_file("request", n)).expect("request body");
+        assert_eq!(sent, requests[n - 1]["body"]);
+        // The token reaches curl only on its standard input.
+        assert!(
+            !call.iter().any(|arg| arg.contains(kb::TOKEN_MARKER)),
+            "{call:?}"
+        );
+        assert!(!s.call_file("env", n).contains(kb::TOKEN_MARKER));
+        assert_eq!(
+            s.call_file("stdin", n),
+            format!("header = \"Authorization: Bearer {}\"\n", kb::TOKEN_MARKER)
+        );
+    }
+    let text = String::from_utf8_lossy(&std::fs::read(&s.log).expect("log")).into_owned();
+    assert!(!text.contains(kb::TOKEN_MARKER));
+    assert!(
+        kb::tree(&s.tmp).is_empty(),
+        "the temporary directory must go"
+    );
+}
+
+#[test]
+fn the_token_never_appears_in_the_output_or_on_stderr() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let out = s.run(
+        &["map"],
+        &Answer {
+            status: "503",
+            exit: 0,
+            body: None,
+        },
+    );
+    let all = [out.stdout.clone(), out.stderr.clone()].concat();
+    assert!(!String::from_utf8_lossy(&all).contains(kb::TOKEN_MARKER));
+    assert_eq!(result_codes(&parsed(&out)), [["kb_unavailable"]]);
+}
+
+#[test]
+fn a_transport_error_is_kb_unavailable_and_exits_0() {
+    if !usable() {
+        return;
+    }
+    for code in [7, 28, 35, 63] {
+        let s = sandbox();
+        s.configure(ENDPOINT);
+        let out = s.run(
+            &["map"],
+            &Answer {
+                status: "000",
+                exit: code,
+                body: None,
+            },
+        );
+        let output = parsed(&out);
+        assert_eq!(
+            result_codes(&output),
+            [["kb_unavailable"]],
+            "{code}: {output}"
+        );
+        assert_eq!(output["results"][0]["result"]["status"], "failed");
+        assert!(kb::tree(&s.tmp).is_empty(), "{code}");
+    }
+}
+
+#[test]
+fn http_statuses_pass_through_as_kb_check_gaps() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let plan = s.plan(&["map", "--kb-request"]);
+    let good = answer_body(&s.main).to_string();
+    let error = r#"{"schema":"error/v1","error":{"code":"x","message":"x"}}"#;
+    for (status, body, expected) in [
+        ("401", error, "kb_access_denied"),
+        ("403", error, "kb_access_denied"),
+        ("404", error, "kb_access_denied"),
+        ("429", error, "kb_quota_exhausted"),
+        ("503", error, "kb_unavailable"),
+        ("302", "", "kb_bad_response"),
+        ("200", "not json", "kb_bad_response"),
+    ] {
+        let _ = std::fs::remove_file(&s.log);
+        let file = s.body("answer.json", body.as_bytes());
+        let answer = Answer {
+            status,
+            exit: 0,
+            body: Some(file.clone()),
+        };
+        let output = parsed(&s.run(&["map"], &answer));
+        assert_eq!(result_codes(&output), [[expected]], "{status}: {output}");
+        let check = s.expected_check(&plan["requests"][0], &["--status", status], Some(&file));
+        assert_eq!(output["results"][0]["result"], check, "{status}");
+    }
+    let file = s.body("answer.json", good.as_bytes());
+    let output = parsed(&s.run(
+        &["map"],
+        &Answer {
+            status: "200",
+            exit: 0,
+            body: Some(file),
+        },
+    ));
+    assert_eq!(output["results"][0]["result"]["status"], "ok", "{output}");
+    assert_eq!(output["results"][0]["use"], "internal");
+}
+
+#[test]
+fn an_oversized_answer_is_a_bad_response() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let big = s.body("big.json", &vec![b' '; 5 * 1024 * 1024]);
+    let output = parsed(&s.run(
+        &["map"],
+        &Answer {
+            status: "200",
+            exit: 0,
+            body: Some(big.clone()),
+        },
+    ));
+    assert_eq!(result_codes(&output), [["kb_bad_response"]]);
+    // curl stopped at --max-filesize after the status arrived: the answer is not used.
+    let output = parsed(&s.run(
+        &["map"],
+        &Answer {
+            status: "200",
+            exit: 63,
+            body: Some(big),
+        },
+    ));
+    assert_eq!(result_codes(&output), [["kb_bad_response"]]);
+    assert!(kb::tree(&s.tmp).is_empty());
+}
+
+#[test]
+fn the_plans_own_gaps_pass_through_without_a_call() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    // A branch that was never pushed: the revision is not in the default branch.
+    s.fx.git(&["remote", "set-head", "origin", "-d"]);
+    let output = parsed(&s.run(&["map"], &Answer::none()));
+    assert_eq!(codes(&output["gaps"]), ["kb_not_synced"]);
+    assert_eq!(output["results"], json!([]));
+    assert_eq!(output["enabled"], true);
+    assert!(!s.log.exists());
+    assert!(kb::tree(&s.tmp).is_empty());
+}
+
+#[test]
+fn a_bad_token_file_sends_nothing_and_is_a_gap() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let token = kb::write_token(&s.fx);
+    let dir = token.parent().expect("dir").to_path_buf();
+    let link = dir.join("link");
+    symlink(&token, &link).expect("symlink");
+    let open = dir.join("open");
+    std::fs::write(&open, kb::TOKEN_MARKER).expect("open token");
+    chmod(&open, 0o644);
+    let readable = dir.join("readable");
+    std::fs::write(&readable, kb::TOKEN_MARKER).expect("token");
+    chmod(&readable, 0o640);
+    let spaced = dir.join("spaced");
+    std::fs::write(&spaced, "two words\n").expect("token");
+    chmod(&spaced, 0o600);
+    let quoted = dir.join("quoted");
+    std::fs::write(&quoted, "tok\"en\n").expect("token");
+    chmod(&quoted, 0o600);
+    let empty = dir.join("empty");
+    std::fs::write(&empty, "").expect("token");
+    chmod(&empty, 0o600);
+    let lines = dir.join("lines");
+    std::fs::write(&lines, "first\nsecond\n").expect("token");
+    chmod(&lines, 0o600);
+    let missing = dir.join("missing");
+    for bad in [
+        &link, &open, &readable, &spaced, &quoted, &empty, &lines, &missing, &dir,
+    ] {
+        let output = parsed(&s.run_with_plan(
+            &["trace", "old_func"],
+            &Answer::none(),
+            &enabled_plan(bad, ENDPOINT),
+        ));
+        assert_eq!(
+            codes(&output["gaps"]),
+            ["kb_token_rejected"],
+            "{}",
+            bad.display()
+        );
+        assert_eq!(output["results"], json!([]));
+        assert!(!s.log.exists(), "{}", bad.display());
+        assert!(kb::tree(&s.tmp).is_empty());
+        assert!(!output.to_string().contains(kb::TOKEN_MARKER));
+    }
+    // The same file is fine once it is private, and a trailing newline is not part of it.
+    std::fs::write(&open, format!("{}\n", kb::TOKEN_MARKER)).expect("token");
+    chmod(&open, 0o600);
+    let output = parsed(&s.run_with_plan(
+        &["trace", "old_func"],
+        &Answer::none(),
+        &enabled_plan(&open, ENDPOINT),
+    ));
+    assert_eq!(codes(&output["gaps"]), Vec::<String>::new());
+    assert_eq!(s.calls().len(), 1);
+    assert_eq!(
+        s.call_file("stdin", 1),
+        format!("header = \"Authorization: Bearer {}\"\n", kb::TOKEN_MARKER)
+    );
+}
+
+#[test]
+fn the_real_binary_refuses_a_bad_token_before_the_script_sees_it() {
+    if !usable() {
+        return;
+    }
+    for case in ["symlink", "mode", "missing"] {
+        let s = sandbox();
+        let token = s.configure(ENDPOINT);
+        match case {
+            "symlink" => {
+                let real = token.with_file_name("real");
+                std::fs::rename(&token, &real).expect("rename");
+                symlink(&real, &token).expect("symlink");
+            }
+            "mode" => chmod(&token, 0o644),
+            _ => std::fs::remove_file(&token).expect("remove"),
+        }
+        let output = parsed(&s.run(&["map"], &Answer::none()));
+        assert_eq!(output["enabled"], false, "{case}");
+        assert!(!s.log.exists(), "{case}");
+    }
+}
+
+#[test]
+fn only_https_or_plain_http_on_loopback_is_sent() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let token = kb::write_token(&s.fx);
+    for endpoint in [
+        "http://kb.example.invalid",
+        "http://localhost.example.invalid",
+        "ftp://kb.example.invalid",
+        "https://user@kb.example.invalid",
+        "https://kb.example.invalid?x=1",
+        "https://kb.example.invalid/a b",
+        "file:///etc/passwd",
+        "",
+    ] {
+        let output =
+            parsed(&s.run_with_plan(&["map"], &Answer::none(), &enabled_plan(&token, endpoint)));
+        assert_eq!(
+            codes(&output["gaps"]),
+            ["kb_endpoint_rejected"],
+            "{endpoint}"
+        );
+        assert!(!s.log.exists(), "{endpoint}");
+    }
+    for (endpoint, url) in [
+        ("http://127.0.0.1:8080", "http://127.0.0.1:8080/v1/query"),
+        ("http://localhost/kb/", "http://localhost/kb/v1/query"),
+        ("http://[::1]:9", "http://[::1]:9/v1/query"),
+    ] {
+        let _ = std::fs::remove_file(&s.log);
+        parsed(&s.run_with_plan(&["map"], &Answer::none(), &enabled_plan(&token, endpoint)));
+        let calls = s.calls();
+        assert_eq!(calls.len(), 1, "{endpoint}");
+        assert_eq!(flag(&calls[0], "--proto"), Some("=http"), "{endpoint}");
+        assert_eq!(flag(&calls[0], "--url"), Some(url));
+    }
+}
+
+#[test]
+fn a_failing_kb_check_stops_the_run_and_still_removes_the_temporary_directory() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let token = kb::write_token(&s.fx);
+    let mut cmd = s.command(
+        &["map"],
+        &Answer {
+            status: "200",
+            exit: 0,
+            body: None,
+        },
+    );
+    let wrapper = s.fx.root().join("wrapper-bin");
+    std::fs::create_dir_all(&wrapper).expect("wrapper");
+    let fake_bin = wrapper.join("repo-context-review");
+    std::fs::write(&fake_bin, FAKE_BIN).expect("fake bin");
+    chmod(&fake_bin, 0o755);
+    let plan = s.fx.root().join("plan.json");
+    std::fs::write(&plan, enabled_plan(&token, ENDPOINT).to_string()).expect("plan");
+    cmd.env("REPO_CONTEXT_REVIEW", &fake_bin)
+        .env("REAL_BIN", BIN)
+        .env("FAKE_PLAN", &plan)
+        .env("FAKE_CHECK_FAIL", "1");
+    let out = cmd.output().expect("run");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stdout.is_empty());
+    assert_eq!(s.calls().len(), 1);
+    assert!(kb::tree(&s.tmp).is_empty(), "{:?}", kb::tree(&s.tmp));
+}
+
+#[test]
+fn a_missing_curl_is_a_transport_error() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    // Only bash, jq and the tools the script needs, without curl.
+    let tools = s.fx.root().join("tools");
+    std::fs::create_dir_all(&tools).expect("tools");
+    for tool in [
+        "bash", "jq", "mktemp", "rm", "ls", "dirname", "wc", "tr", "git",
+    ] {
+        let found = Command::new("sh")
+            .args(["-c", &format!("command -v {tool}")])
+            .output()
+            .expect("which");
+        let path = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+        if !path.is_empty() {
+            symlink(&path, tools.join(tool)).expect("link");
+        }
+    }
+    let mut cmd = s.command(&["map"], &Answer::none());
+    cmd.env("PATH", &tools);
+    let output = parsed(&cmd.output().expect("run"));
+    assert_eq!(result_codes(&output), [["kb_unavailable"]]);
+    assert!(kb::tree(&s.tmp).is_empty());
+}
+
+#[test]
+fn usage_errors_exit_2_and_run_nothing() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    for args in [
+        &[][..],
+        &["install", "user"],
+        &["kb-check", "--status", "200"],
+        &["map", "--kb-request"],
+        &["--version"],
+    ] {
+        let out = s.run(args, &Answer::none());
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+    }
+    assert!(!s.log.exists());
+    // A usage error of the binary itself keeps its exit code.
+    let out = s.run(&["map", "--no-such-flag"], &Answer::none());
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!s.log.exists());
+    let help = s.run(&["--help"], &Answer::none());
+    assert_eq!(help.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("repo-context-review-kb"));
+}
+
+#[test]
+fn is_an_executable_bash_script() {
+    let text = std::fs::read_to_string(SCRIPT).expect("script");
+    assert!(text.starts_with("#!/usr/bin/env bash\n"));
+    assert!(text.contains("set -euo pipefail"));
+    let mode = std::fs::metadata(SCRIPT)
+        .expect("meta")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o755, 0o755, "mode {mode:o}");
+}

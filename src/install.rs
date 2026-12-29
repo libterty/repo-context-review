@@ -1,8 +1,9 @@
 //! `install user` / `install project`: the only module that writes to disk.
 //!
 //! The six documents are embedded at compile time. `install user` also copies the running
-//! binary into `bin/`, and on macOS and Linux the upgrade and stale-profiles scripts beside it. Both targets are checked before anything is written, and nothing that
-//! already exists is ever replaced.
+//! binary into `bin/`, and on macOS and Linux the upgrade, stale-profiles and knowledge base
+//! transport scripts beside it. Both targets are checked before anything is written, and nothing
+//! that already exists is ever replaced.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -52,7 +53,9 @@ pub(crate) const DOCS: [(&str, &[u8]); 9] = [
 /// user runs on purpose: the binary itself never reaches the network.
 /// The stale-profiles script reports which profiles are behind their repositories, with
 /// read-only `gh` calls; it never writes. Like the upgrade script, it is the only network user.
-const SCRIPTS: [(&str, &[u8]); 2] = [
+/// The knowledge base transport script sends the requests that `--kb-request` plans and hands
+/// every answer to `kb-check`; with no trusted config it opens no connection.
+const SCRIPTS: [(&str, &[u8]); 3] = [
     (
         "repo-context-review-upgrade",
         include_bytes!("../scripts/repo-context-review-upgrade"),
@@ -60,6 +63,10 @@ const SCRIPTS: [(&str, &[u8]); 2] = [
     (
         "repo-context-review-stale-profiles",
         include_bytes!("../scripts/repo-context-review-stale-profiles"),
+    ),
+    (
+        "repo-context-review-kb",
+        include_bytes!("../scripts/repo-context-review-kb"),
     ),
 ];
 
