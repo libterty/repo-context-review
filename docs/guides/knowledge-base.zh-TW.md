@@ -93,7 +93,7 @@ skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.ag
 - PR 審查在你要求之前不會發出。Agent 會把兩份草稿印出來，最後一行寫 `未發出：知識庫已啟用；要發出請直接說。`
 - 草稿只引用這個 PR 裡公開的程式碼。evidence ID、ticket 連結和服務回傳的文字都留在報告裡。`repo-context-review check-draft --kb` 擋得下照抄這些內容的草稿，改寫過的抓不到，所以真正把它們擋在外面的是 Agent 的規則。
 - code review 沒有 inline comment，因為 `check-draft` 只檢查兩份本文：每個問題都留在 review 本文裡，附上 file:line 連結。
-- 你要求發出時，Agent 會再跑一次腳本。原本有輸出的每一次，再跑都要印出 `"enabled": true`、有結果，而且沒有任何一個失敗。所以 `results` 是空的（repo 不在 `repos` 裡或還沒同步，也就是 `kb_repo_not_mapped`、`kb_not_synced`，或沒有可以查的東西、token 或 endpoint 被拒絕）、有任何結果失敗，或腳本本身失敗時，就算你要求，暫停的審查也不會發出。修好原因之後再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出，要重新審一次。
+- 你要求發出時，Agent 會再跑一次腳本。原本印出 `"enabled": true` 的每一次，再跑都要印出 `"enabled": true`、有結果，而且沒有任何一個失敗。所以 `results` 是空的（repo 不在 `repos` 裡或還沒同步，也就是 `kb_repo_not_mapped`、`kb_not_synced`，或沒有可以查的東西、token 或 endpoint 被拒絕）、有任何結果失敗，或腳本本身失敗時，就算你要求，暫停的審查也不會發出。修好原因之後再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出，要重新審一次。
 - 腳本跑不了（例如 PR 的 head 不在你的 clone 裡，Agent 改用 `gh` 讀 PR），而設定檔存在時，Agent 會當成知識庫啟用，把草稿暫停。你要求發出時，它會再跑一次腳本；印出 `"enabled": false` 就照常發出，因為草稿沒有用到任何項目。head 不在本機時，Agent 會先問過你才 fetch；腳本還是跑不了，就什麼都不發。
 - 審查 PR 時，Agent 會把腳本每次的輸出各自存在 `/tmp` 底下用 `mktemp` 建立、只有你能讀的檔案，這次執行結束時全部刪掉。兩份草稿寫在 `/tmp/repo-context-review-kb-draft.*` 檔案裡，發出後或你說不要了就刪掉，暫停的草稿會留到那時候。這些是審查唯一留在磁碟上的檔案。
 

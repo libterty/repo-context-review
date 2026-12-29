@@ -42,7 +42,7 @@ What goes on the PR is two bodies. Write both for the author and the other revie
 
 Rules for both bodies:
 
-- Leave out the report's coverage line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, JSON key names and notes about the tooling. Write `checkout.py:41 calls it`, not `call_candidates_hop_1 has one edge`.
+- Leave out the report's coverage line, knowledge base line, security line, `P0`/`P1`/`P2` labels and anything from a private profile. Also leave out lines only the requester needs: the link they pasted, local branch names and refs, local revisions, which commands were or were not run, JSON key names and notes about the tooling. Write `checkout.py:41 calls it`, not `call_candidates_hop_1 has one edge`.
 - Keep what is still unverified, but write it as an open question that names the missing evidence, not as a note on what you did not check.
 - Fixed labels stay in English in every language: section names (`Description`, `Merge Risk`, `Blast radius`, `Behavioral complexity`, `Potential damage`, `High-Level Assessment`, `Files changed`, `Open questions`, `Decision questions`, `Already raised`, `Diagram`, `Fix prompt`), level and severity names, change types, review times, finding categories, `Confidence Score`, `(5/5 once CI passes)`, `Assessed commit` and `Reviewed commit`. Everything else is in the team's review language.
 - Every file:line the author should open is a permalink ([Links to evidence](#links-to-evidence)).
@@ -347,7 +347,7 @@ What the drafts do with them:
 
 兩份共用的規則：
 
-- 不放報告裡的查核範圍、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、JSON 欄位名稱、工具相關的說明。寫「`checkout.py:41` 會呼叫它」，不要寫「`call_candidates_hop_1` 有一條邊」。
+- 不放報告裡的查核範圍、知識庫那一行、資安那一行、`P0`／`P1`／`P2` 標籤，也不放私有設定檔的內容。只有要求審查的人需要的內容也不放：對方貼的連結、本機的分支名稱和 ref、本機版本、跑了或沒跑哪些指令、JSON 欄位名稱、工具相關的說明。寫「`checkout.py:41` 會呼叫它」，不要寫「`call_candidates_hop_1` 有一條邊」。
 - 還沒驗證的地方要留著，但寫成待確認事項，講清楚缺哪份證據，不要寫成「哪些沒查」的工作紀錄。
 - 固定的標籤不管用哪種語言都維持英文：區塊名稱（`Description`、`Merge Risk`、`Blast radius`、`Behavioral complexity`、`Potential damage`、`High-Level Assessment`、`Files changed`、`Open questions`、`Decision questions`、`Already raised`、`Diagram`、`Fix prompt`）、等級和嚴重度名稱、變更種類、審查時間、finding 類別、`Confidence Score`、`(5/5 once CI passes)`、`Assessed commit` 和 `Reviewed commit`。其他內容用團隊平常 review 的語言寫。
 - 作者需要點開看的 file:line 都寫成 permalink（見[證據連結](#證據連結)）。

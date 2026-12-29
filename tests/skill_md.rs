@@ -535,7 +535,7 @@ fn skill_md_closes_the_post_later_gaps_in_both_languages() {
         "at the end of a map or trace report",
         "with this review's arguments",
         "the run before posting is the one exception",
-        "earlier in the conversation, before the review",
+        "never replaces it with a rerun",
     ];
     let chinese_needles = [
         "沒有 inline comment",
@@ -544,7 +544,7 @@ fn skill_md_closes_the_post_later_gaps_in_both_languages() {
         "map 或 trace 報告的最後",
         "用這次審查的參數",
         "發出前那一次是唯一的例外",
-        "審查之前在同一段對話裡跑過",
+        "不能用重跑的結果代替",
     ];
     let english = section(english, "## Knowledge base", false);
     assert_post_later_rules("SKILL.md English", english, &english_needles);
@@ -637,7 +637,7 @@ const KB_LOOPS: [&str; 7] = [
     "--kind review --head \"$HEAD\" --base \"$OLD\" --kb \"$o\" \"$review\" || exit 1",
     KB_GATE,
     "> \"$out2\" || exit 1",
-    "if [ \"$o\" = \"$unknown2\" ] && jq -e '.enabled == false' \"$o\" >/dev/null; then continue; fi",
+    "if [ \"$o\" = \"$released2\" ] && jq -e '.enabled == false' \"$o\" >/dev/null; then continue; fi",
 ];
 
 /// kb.md checks both kinds against every saved output before printing, gates every new output,
@@ -729,7 +729,7 @@ fn skill_md_releases_unknown_runs_and_never_edits_posted_bodies() {
             english,
             "## Knowledge base",
             [
-                "An unknown run received no item, so its new output may instead print `\"enabled\": false`.",
+                "A run that first printed `\"enabled\": false`, or an unknown run, received no item, so its new output may instead print `\"enabled\": false`.",
                 "never edit a posted body",
                 "While the knowledge base is enabled, wait for CI instead, and never edit a posted body ([Drafts and posting](references/kb.md#drafts-and-posting)).",
             ],
@@ -739,7 +739,7 @@ fn skill_md_releases_unknown_runs_and_never_edits_posted_bodies() {
             chinese,
             "## 知識庫",
             [
-                "狀態不明的執行沒有收到任何項目，新的輸出也可以是 `\"enabled\": false`。",
+                "原本印出 `\"enabled\": false` 的執行和狀態不明的執行都沒有收到任何項目，新的輸出也可以是 `\"enabled\": false`。",
                 "已經發出的本文不要改",
                 "知識庫啟用時改成等 CI 跑完再發，已經發出的本文也不要改（見[草稿與發出](references/kb.md#草稿與發出)）。",
             ],
