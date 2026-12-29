@@ -1,6 +1,6 @@
 # Use knowledge base evidence
 
-Since 1.9.0, a review can use an optional knowledge base service: decisions, tickets, incidents and code at the merge base that the team indexed for this repository. The binary stays offline. Only the transport script `bin/repo-context-review-kb` connects, and only when the user configured it ([the knowledge base guide](../docs/guides/knowledge-base.md)). [SKILL.md](../SKILL.md#knowledge-base) has the short rules; this page has the details. 繁體中文見下方「使用知識庫證據」。
+Since 1.9.0, a review can use an optional knowledge base service: decisions, tickets, incidents and code at the merge base that the team indexed for this repository. The binary stays offline. Only the transport script `bin/repo-context-review-kb` connects, and only when the user configured it ([the knowledge base guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md)). [SKILL.md](../SKILL.md#knowledge-base) has the short rules; this page has the details. 繁體中文見下方「使用知識庫證據」。
 
 ## Run the script
 
@@ -20,7 +20,7 @@ summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
 
-- The output and draft files can hold internal excerpts. Never put them inside the repository or copy them elsewhere. Delete the drafts when the user is done with them (`rm -f "$summary" "$review"`). You cannot tell when the conversation ends, so the saved outputs stay on disk after it, also when a review stops early. This cleanup command, the same as in [the guide](../docs/guides/knowledge-base.md#turn-it-off-and-remove-it), removes every leftover output and draft and the script's own temporary folders. Give it to the user when they ask how to clean up; run it yourself only when they ask, since it deletes the outputs this conversation still checks against:
+- The output and draft files can hold internal excerpts. Never put them inside the repository or copy them elsewhere. Delete the drafts when the user is done with them (`rm -f "$summary" "$review"`). You cannot tell when the conversation ends, so the saved outputs stay on disk after it, also when a review stops early. This cleanup command, the same as in [the guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md#turn-it-off-and-remove-it), removes every leftover output and draft and the script's own temporary folders. Give it to the user when they ask how to clean up; run it yourself only when they ask, since it deletes the outputs this conversation still checks against:
 
 ```bash
 find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
@@ -58,10 +58,10 @@ List every top-level `gaps` code and every `results[].result.gaps` code in the r
 
 | Gap | Say | Do |
 |---|---|---|
-| `kb_not_synced` | No trusted default-branch commit for this revision: the revision is not on the default branch yet, the mapped remote's default-branch ref is missing, a fetch URL (`git remote get-url --all <remote>`) or a push URL (`git remote get-url --all --push <remote>`) is not mapped to the same repository, or other remote settings the client refuses (see [`--kb-request`](../docs/reference/json-and-cli.md#--kb-request)). | Tell the user to fetch, run `git remote set-head <remote> --auto`, push to the default branch, or map every fetch and push URL, then review again. Do not fetch or set the head yourself. |
+| `kb_not_synced` | No trusted default-branch commit for this revision: the revision is not on the default branch yet, the mapped remote's default-branch ref is missing, a fetch URL (`git remote get-url --all <remote>`) or a push URL (`git remote get-url --all --push <remote>`) is not mapped to the same repository, or other remote settings the client refuses (see [`--kb-request`](https://github.com/libterty/repo-context-review/blob/main/docs/reference/json-and-cli.md#--kb-request)). | Tell the user to fetch, run `git remote set-head <remote> --auto`, push to the default branch, or map every fetch and push URL, then review again. Do not fetch or set the head yourself. |
 | `kb_repo_not_mapped`, `kb_repo_ambiguous` | No remote of this checkout is mapped, or the mapped remotes disagree. | Tell the user to check `repos` in `kb.json`. |
 | `kb_nothing_to_query`, `kb_objects_truncated` | Nothing to ask about at the merge base, or only the first 50 objects were asked. | Review the rest locally. |
-| `kb_endpoint_rejected`, `kb_token_rejected` | The script refused to send. | Tell the user to check the endpoint or the token file ([the guide](../docs/guides/knowledge-base.md)). |
+| `kb_endpoint_rejected`, `kb_token_rejected` | The script refused to send. | Tell the user to check the endpoint or the token file ([the guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md)). |
 | `kb_unavailable`, `kb_quota_exhausted` | The service did not answer, or the quota is used up. | Review locally. Do not retry within this review. |
 | `kb_access_denied` | The service refused the request. | Say so; nothing is known about why. |
 | `kb_version_mismatch`, `kb_bad_response`, `kb_revision_mismatch` | The answer could not be used. | Review locally. |
@@ -114,7 +114,7 @@ When no output in the conversation printed `"enabled": true` and no run's state 
 
 # 使用知識庫證據
 
-自 1.9.0 起，審查可以搭配選用的知識庫服務：團隊替這個 repo 建好索引的決策、ticket、事故，以及 merge base 上的程式碼。binary 維持離線，只有傳輸腳本 `bin/repo-context-review-kb` 會連線，而且只在使用者設定好之後才會（見[知識庫指南](../docs/guides/knowledge-base.zh-TW.md)）。精簡的規則寫在 [SKILL.md](../SKILL.md#知識庫)，這裡寫細節。
+自 1.9.0 起，審查可以搭配選用的知識庫服務：團隊替這個 repo 建好索引的決策、ticket、事故，以及 merge base 上的程式碼。binary 維持離線，只有傳輸腳本 `bin/repo-context-review-kb` 會連線，而且只在使用者設定好之後才會（見[知識庫指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md)）。精簡的規則寫在 [SKILL.md](../SKILL.md#知識庫)，這裡寫細節。
 
 ## 執行腳本
 
@@ -134,7 +134,7 @@ summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
 
-- 輸出檔和草稿檔裡可能有內部摘錄。不要放進 repo，也不要複製到別處。使用者用完草稿就刪掉（`rm -f "$summary" "$review"`）。你沒辦法知道對話什麼時候結束，所以存下的輸出在對話結束後還會留在磁碟上，審查中途停下來也一樣。下面這個清理指令和[指南](../docs/guides/knowledge-base.zh-TW.md#關閉與移除)裡的一樣，會刪掉留下來的輸出檔、草稿檔和腳本自己的暫存資料夾。使用者問怎麼清理時把它給對方；只有使用者要求時才自己執行，因為它也會刪掉這段對話還要拿來比對的輸出：
+- 輸出檔和草稿檔裡可能有內部摘錄。不要放進 repo，也不要複製到別處。使用者用完草稿就刪掉（`rm -f "$summary" "$review"`）。你沒辦法知道對話什麼時候結束，所以存下的輸出在對話結束後還會留在磁碟上，審查中途停下來也一樣。下面這個清理指令和[指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md#關閉與移除)裡的一樣，會刪掉留下來的輸出檔、草稿檔和腳本自己的暫存資料夾。使用者問怎麼清理時把它給對方；只有使用者要求時才自己執行，因為它也會刪掉這段對話還要拿來比對的輸出：
 
 ```bash
 find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
@@ -172,10 +172,10 @@ test -e ~/.config/repo-context-review/kb.json ||
 
 | 缺口 | 怎麼說 | 怎麼做 |
 |---|---|---|
-| `kb_not_synced` | 這個 revision 沒有可信任的預設分支 commit：revision 還不在預設分支上、對應的 remote 沒有預設分支的 ref、有 fetch 網址（`git remote get-url --all <remote>`）或 push 網址（`git remote get-url --all --push <remote>`）沒有對應到同一個 repo，或是用戶端拒絕的其他 remote 設定（見 [`--kb-request`](../docs/reference/json-and-cli.zh-TW.md#--kb-request)）。 | 請使用者 fetch、執行 `git remote set-head <remote> --auto`、推到預設分支，或把每個 fetch 和 push 網址都加進對應，再審一次。不要自己 fetch 或設定 head。 |
+| `kb_not_synced` | 這個 revision 沒有可信任的預設分支 commit：revision 還不在預設分支上、對應的 remote 沒有預設分支的 ref、有 fetch 網址（`git remote get-url --all <remote>`）或 push 網址（`git remote get-url --all --push <remote>`）沒有對應到同一個 repo，或是用戶端拒絕的其他 remote 設定（見 [`--kb-request`](https://github.com/libterty/repo-context-review/blob/main/docs/reference/json-and-cli.zh-TW.md#--kb-request)）。 | 請使用者 fetch、執行 `git remote set-head <remote> --auto`、推到預設分支，或把每個 fetch 和 push 網址都加進對應，再審一次。不要自己 fetch 或設定 head。 |
 | `kb_repo_not_mapped`、`kb_repo_ambiguous` | 這個 checkout 沒有 remote 對應到 repo，或對應到的 remote 指向不同的 repo。 | 請使用者檢查 `kb.json` 的 `repos`。 |
 | `kb_nothing_to_query`、`kb_objects_truncated` | merge base 上沒有可以查的東西，或只查了前 50 個物件。 | 其餘部分在本機審查。 |
-| `kb_endpoint_rejected`、`kb_token_rejected` | 腳本拒絕送出。 | 請使用者檢查 endpoint 或 token 檔（見[指南](../docs/guides/knowledge-base.zh-TW.md)）。 |
+| `kb_endpoint_rejected`、`kb_token_rejected` | 腳本拒絕送出。 | 請使用者檢查 endpoint 或 token 檔（見[指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md)）。 |
 | `kb_unavailable`、`kb_quota_exhausted` | 服務沒有回應，或額度用完了。 | 在本機審查，同一次審查裡不要重試。 |
 | `kb_access_denied` | 服務拒絕這次查詢。 | 照實說，原因無從得知。 |
 | `kb_version_mismatch`、`kb_bad_response`、`kb_revision_mismatch` | 回應不能用。 | 在本機審查。 |

@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/5a3167c5-ddc3-4915-a176-00a54e6f9b10
 
 ## 為什麼用這個 repo
 
-- **在本機執行，預設唯讀。** binary 在你的電腦上執行，從不連網，也沒有上傳服務；選用的[知識庫](docs/guides/knowledge-base.zh-TW.md)要你設定之後才會啟用。Agent 只讀需要的程式碼，並只送給它設定的模型。[限制與資料處理](#限制與資料處理)、[SKILL.md](SKILL.md)
+- **在本機執行，預設唯讀。** binary 在你的電腦上執行，從不連網，也沒有上傳服務；選用的[知識庫](docs/guides/knowledge-base.zh-TW.md)要你設定之後才會啟用。Agent 只讀需要的程式碼，並只送給它設定的模型；設定好知識庫之後，腳本也會把檔案路徑、宣告名稱和查詢詞送到你的 endpoint，但不送程式碼或 diff。[限制與資料處理](#限制與資料處理)、[SKILL.md](SKILL.md)
 - **追的是變更的影響，不只是 diff。** 呼叫端最多追兩層，專案規則檔從 merge base 讀、不讀 PR head 的版本，加上 `--plan advanced` 還會列出同一批路徑以前的 revert。[限制與資料處理](#限制與資料處理)、[辨識模組與資安控制措施](SKILL.md#辨識模組與資安控制措施)、[參數](#參數)
 - **草稿發出前先檢查。** PR summary 或 code review 不符合發文格式時，`check-draft` 會擋下。[發出前檢查草稿](#發出前檢查草稿)
 - **一次執行就發出兩份，你說不要發就都不發。** PR summary 和 code review 在同一次執行裡發到 PR 上。Agent 遇到網路錯誤會重試，同一份不會發兩次，發完會讀回來確認；有一步失敗時，會說缺的是哪一份。說「不要發」，兩份都只留在回覆裡。用過[知識庫](docs/guides/knowledge-base.zh-TW.md)的對話什麼都不發，你要求也一樣。[發出 summary 和 review](references/writing.md#發出-summary-和-review)
