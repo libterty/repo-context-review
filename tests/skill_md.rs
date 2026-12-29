@@ -637,7 +637,7 @@ const KB_LOOPS: [&str; 7] = [
     "--kind review --head \"$HEAD\" --base \"$OLD\" --kb \"$o\" \"$review\" || exit 1",
     KB_GATE,
     "> \"$out2\" || exit 1",
-    "jq -e '.enabled == false' \"$o\"",
+    "if [ \"$o\" = \"$unknown2\" ] && jq -e '.enabled == false' \"$o\" >/dev/null; then continue; fi",
 ];
 
 /// kb.md checks both kinds against every saved output before printing, gates every new output,
