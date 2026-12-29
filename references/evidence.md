@@ -37,9 +37,9 @@ For example, a fix that resumes the search one character after each match covers
 When the change adds or changes a cap on items, rows, bytes or time (a `LIMIT`, `take(n)`, a page size, a deadline) or the signal for what it cut (a gap, a count, a `truncated` or `complete` flag, an error code), check each of these:
 
 - **The caller's limit.** The output stays within every limit the caller sets, such as a `limit` parameter or a page size, not only the fixed maximum. Look for items added after the caller's limit was applied, such as related items appended to direct hits.
-- **Memory per request.** The memory a request can use is the number of rows it loads times the largest row, for example 500 rows of up to 512 KiB. Check that product, and whether the rows are loaded before a check that could make them unnecessary, such as a permission check or an empty recipient list. If the largest row size is not bounded anywhere you can find, report the product as unconfirmed.
+- **Memory per request.** The memory a request can use is the number of rows it loads times the largest row, for example 500 rows of up to 512 KiB. Check that product, and whether the rows are loaded before a check that could make them unnecessary, such as a permission check or an empty recipient list. If the largest row size is not bounded anywhere you can find, the read is unbounded: report it as [finding severity](report.md#finding-severity) says, naming the missing bound.
 - **The signal can fire.** When the change or its docs say what happens past the cap, confirm that the code producing the signal sees the items the cap removed. A cap applied before the count (`take(n)` before the total is taken) means the signal never fires: report it.
-- **Order with authorization.** Note whether the cap runs before or after a filter that removes what the recipient may not see. Before the filter, a full page of hidden items can push out visible ones, and the signal can fire only because hidden items exist.
+- **Order with authorization.** Check whether the cap runs before or after a filter that removes what the recipient may not see. When it runs before, hidden items can push out visible ones: report it as a finding, since results the recipient may see are lost. What the signal reveals is checked in the next item.
 - **The signal is output.** A gap, a count, a flag or an error code reaches the recipient like an item. When the project requires that results, counts or errors not reveal hidden data, each signal must depend only on data the recipient may see; report one that does not, even when the docs describe the counting as intended. When the project states no such requirement, ask whether the signal may reveal that hidden data exists.
 
 ## Project rules
@@ -181,9 +181,9 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 變更新增或修改了項目、資料列、位元組或時間的上限（`LIMIT`、`take(n)`、分頁大小、deadline），或是表示被截掉多少的訊號（gap、計數、`truncated` 或 `complete` 旗標、錯誤代碼）時，逐項檢查：
 
 - **呼叫端的限制。** 輸出不能超過呼叫端設定的任何限制，例如 `limit` 參數或分頁大小，不是只看固定的最大值。找找看有沒有在套用呼叫端限制之後才加進來的項目，例如接在直接命中結果後面的關聯項目。
-- **每個請求的記憶體。** 一個請求最多用掉的記憶體，是它載入的資料列數乘上最大的一列，例如 500 列、每列最多 512 KiB。檢查這個乘積，也檢查資料列是不是在某個可能讓它們用不到的檢查之前就載入了，例如權限檢查或收件者清單是空的。找不到最大一列的大小有任何上限時，把這個乘積列為待確認。
+- **每個請求的記憶體。** 一個請求最多用掉的記憶體，是它載入的資料列數乘上最大的一列，例如 500 列、每列最多 512 KiB。檢查這個乘積，也檢查資料列是不是在某個可能讓它們用不到的檢查之前就載入了，例如權限檢查或收件者清單是空的。找不到最大一列的大小有任何上限時，這就是沒有上限的讀取：照 [Finding 嚴重度](report.md#finding-嚴重度)回報，寫出缺的是哪個上限。
 - **訊號發得出來。** 變更或文件說明超過上限會怎樣時，確認產生訊號的程式碼看得到被上限截掉的項目。上限套在計數之前（先 `take(n)` 再算總數），訊號就永遠不會出現，要回報。
-- **跟授權的先後。** 記下上限是套在過濾掉收件者不能看的資料之前還是之後。套在之前，一整頁被隱藏的項目會把看得到的擠掉，訊號也可能只因為有隱藏的項目才出現。
+- **跟授權的先後。** 檢查上限是套在過濾掉收件者不能看的資料之前還是之後。套在之前，被隱藏的項目會把看得到的擠掉：收件者能看的結果因此遺失，列為 finding。訊號會透露什麼，在下一項檢查。
 - **訊號也是輸出。** gap、計數、旗標和錯誤代碼跟項目一樣會送到收件者手上。專案要求結果、計數或錯誤不能透露隱藏的資料時，每個訊號都只能取決於收件者看得到的資料；不符合就回報，即使文件說這樣計數是刻意的。專案沒有這類要求時，問訊號能不能透露有隱藏的資料存在。
 
 ## 專案規則
