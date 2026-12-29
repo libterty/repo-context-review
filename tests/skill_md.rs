@@ -289,3 +289,102 @@ fn skill_md_keeps_the_default_posting_rules_in_both_languages() {
         }
     }
 }
+
+/// While the knowledge base is enabled, the held drafts pass `check-draft --kb` against the first
+/// output before it is deleted, and posting needs a second run with results and no failure.
+#[test]
+fn skill_md_gates_knowledge_base_posts_in_both_languages() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    for (language, half, heading, needles) in [
+        (
+            "English",
+            english,
+            "## Knowledge base",
+            [
+                "Before you print the drafts and delete the saved output",
+                "non-empty `results`",
+                "unchanged",
+                "a path that does not run it",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            "## 知識庫",
+            [
+                "印出草稿、刪掉存下的輸出之前",
+                "`results` 不是空的",
+                "沒有改過",
+                "沒有執行腳本的做法",
+            ],
+        ),
+    ] {
+        let section = half
+            .split_once(heading)
+            .unwrap_or_else(|| panic!("{language} section lacks {heading}"))
+            .1;
+        let section = section.split("\n## ").next().expect("section body");
+        for needle in needles {
+            assert!(section.contains(needle), "{language} rule lacks {needle}");
+        }
+    }
+}
+
+const KB_MD: &str = include_str!("../references/kb.md");
+
+#[test]
+fn kb_md_gates_posts_on_both_checks_in_both_languages() {
+    let (english, chinese) = KB_MD
+        .split_once("# 使用知識庫證據")
+        .expect("both language sections");
+    for (language, half, heading, needles) in [
+        (
+            "English",
+            english,
+            "## Drafts and posting",
+            [
+                "Before you print the drafts, and before you delete the saved output",
+                "check-draft --kb \"$out\"",
+                "have not changed since",
+                "never from what you remember of the items",
+                "a non-empty `results`",
+                "`kb_repo_not_mapped`",
+                "`kb_nothing_to_query`",
+                "`kb_token_rejected`",
+                "`kb_endpoint_rejected`",
+                "--kb \"$out2\"",
+            ],
+        ),
+        (
+            "Chinese",
+            chinese,
+            "## 草稿與發出",
+            [
+                "印出草稿之前，也在刪掉存下的輸出之前",
+                "check-draft --kb \"$out\"",
+                "之後都沒有改過",
+                "不能憑記憶中的項目內容",
+                "`results` 不是空的",
+                "`kb_repo_not_mapped`",
+                "`kb_nothing_to_query`",
+                "`kb_token_rejected`",
+                "`kb_endpoint_rejected`",
+                "--kb \"$out2\"",
+            ],
+        ),
+    ] {
+        let section = half
+            .split_once(heading)
+            .unwrap_or_else(|| panic!("{language} half lacks {heading}"))
+            .1;
+        for needle in needles {
+            assert!(
+                section.contains(needle),
+                "{language} posting rule lacks {needle}"
+            );
+        }
+    }
+}
