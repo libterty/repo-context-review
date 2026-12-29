@@ -61,7 +61,9 @@ impl Locations {
     /// script sets when it finds no usable home, really means no user config.
     pub fn from_env(home: Option<OsString>, xdg: Option<OsString>) -> Locations {
         let admin = PathBuf::from(ADMIN_PATH);
-        let home = home.map(PathBuf::from).filter(|path| path.is_absolute());
+        let home = home
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute() && path.is_dir());
         let trusted_uid = home.as_deref().and_then(owner_of);
         if trusted_uid.is_none() {
             return Locations {
@@ -1035,6 +1037,11 @@ mod tests {
             assert_eq!(locations.admin, PathBuf::from(ADMIN_PATH));
         }
         let s = setup();
+        // A HOME that names a file, not a folder, is no home either.
+        let file = s.base().join("not-a-folder");
+        std::fs::write(&file, "").expect("write");
+        let locations = Locations::from_env(Some(file.into_os_string()), xdg());
+        assert_eq!((locations.user, locations.trusted_uid), (None, None));
         let locations = Locations::from_env(Some(s.base().into_os_string()), None);
         assert_eq!(
             locations.user,
