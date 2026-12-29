@@ -67,6 +67,14 @@ Apply this when the change reads, writes or deletes files under a path that a us
 - **Cleanup.** Cleanup after a failure removes only what this run created. Report cleanup that can remove a file or directory that existed before the run, labeled as [finding severity](report.md#finding-severity) says for data that existed before the run.
 - **Locks released at exit.** A lock kept as a plain file and removed on normal exit stays after a crash, kill or reboot and blocks every later run. Report it, unless the code records the owner and detects a stale lock. Suggest a lock the operating system releases when the process ends (`flock`, `LockFileEx`).
 
+## The caller's environment and a tool's defaults
+
+Apply this when a threat model, a profile or the docs say the caller's environment may be hostile (a reviewed repository can shape an agent's environment through `.envrc` or agent settings), or when a security check relies on what an external tool reports.
+
+- **Interpreter startup.** Clearing variables inside a script is too late for what the interpreter applies before the first line. Bash imports exported functions (`BASH_FUNC_<name>%%`), which shadow commands of the same name even after a `PATH` reset; a non-interactive bash sources the file named by `BASH_ENV`; and bash applies `SHELLOPTS` and `BASHOPTS`, such as `xtrace`, which prints each expanded command to standard error. Privileged mode skips the `$BASH_ENV` and `$ENV` files, inherits no functions, and ignores `SHELLOPTS`, `BASHOPTS`, `CDPATH` and `GLOBIGNORE` from the environment ([The Set Builtin](https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html)). It protects startup only when bash starts with it, as with `#!/bin/bash -p` for a script run by its path; `bash script` and a later `set -p` do not. A `#!/usr/bin/env bash` line also takes `bash` from the caller's `PATH`. When a script that handles a secret relies on sanitizing inside the script, report each startup path above that it leaves open. For another interpreter, compare with the startup variables its documentation lists; if you cannot find them, report the gap as unconfirmed and name the missing documentation.
+- **A negative answer from a discovery tool.** When a check treats "not found" as safe, such as "no repository found, so the file is outside a checkout", list the documented conditions under which the tool stops early or fails, and check that each is switched off or treated as unsafe. Git's discovery stops at a filesystem boundary unless `GIT_DISCOVERY_ACROSS_FILESYSTEM` is true, does not move up into the directories in `GIT_CEILING_DIRECTORIES`, and is skipped by `GIT_DIR` or `--git-dir` ([git](https://git-scm.com/docs/git)). A repository owned by another user and not listed in `safe.directory` gives an error, not an empty answer ([git-config](https://git-scm.com/docs/git-config)). Report a check whose safe answer depends on one of these, or that reads an error as "not found".
+- **"The default is the strict side."** Check a claim about a tool's default against the tool's documentation before relying on it. If the documentation does not settle it, report the check as unconfirmed and name the missing documentation.
+
 ## Triage existing reports
 
 - For dependency changes, compare both revisions, including lockfile-only changes. Match ecosystem, package identity, resolved version and the advisory's affected range. Distinguish direct and transitive dependencies, build-time and runtime use. Carry forward an identifier, fixed version or severity only if the cited source supplies it. A version range in a manifest alone cannot confirm a deployed version.
@@ -177,6 +185,14 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 - **比對過的根目錄底下的項目。** 檢查兩棵目錄樹不重疊，或某棵樹包含某個路徑，只涵蓋實際比對過的路徑。程式之後讀寫的項目，如果是列出使用者能控制的目錄樹而得到的，每一項都可能是 link，解析後落在那些根目錄之外。除非每一項也解析並檢查過，或 link 一律拒絕，否則就回報。
 - **清理。** 失敗後的清理只能刪掉這次執行建立的東西。清理可能刪掉執行前就存在的檔案或資料夾時就回報，標籤照 [Finding 嚴重度](report.md#finding-嚴重度)對執行前就存在的資料的規定。
 - **靠結束時移除的 lock。** 用一般檔案當 lock、正常結束時才刪掉，遇到 crash、被 kill 或重開機就會留下來，擋住之後每一次執行。除非程式記下擁有者並能偵測過期的 lock，否則就回報。建議改用程序結束時由作業系統釋放的 lock（`flock`、`LockFileEx`）。
+
+## 呼叫端的環境和工具的預設值
+
+威脅模型、設定檔或文件說呼叫端的環境可能有惡意時（受審 repo 能透過 `.envrc` 或 agent 設定影響 agent 的環境），或資安檢查依賴外部工具的回報時套用。
+
+- **直譯器啟動時做的事。** 在腳本裡清掉環境變數，對直譯器在第一行之前就套用的東西來說已經太晚。bash 會匯入 export 的函式（`BASH_FUNC_<name>%%`），即使重設了 `PATH`，這些函式還是會蓋過同名的指令；非互動的 bash 會載入 `BASH_ENV` 指定的檔案；bash 也會套用 `SHELLOPTS` 和 `BASHOPTS`，例如 `xtrace` 會把展開後的每個指令印到標準錯誤。privileged mode 不處理 `$BASH_ENV` 和 `$ENV` 檔案、不繼承環境裡的函式，也會忽略環境裡的 `SHELLOPTS`、`BASHOPTS`、`CDPATH` 和 `GLOBIGNORE`（[The Set Builtin](https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html)）。它只有在 bash 一啟動就開啟時才保護得到啟動階段，例如用路徑執行、開頭是 `#!/bin/bash -p` 的腳本；用 `bash script` 執行，或之後才 `set -p`，都保護不到。`#!/usr/bin/env bash` 還會從呼叫端的 `PATH` 找 `bash`。處理密鑰的腳本只靠在腳本裡清理環境時，上面每一個沒擋住的啟動路徑都要回報。其他直譯器，拿它文件列出的啟動變數比對；找不到文件時，列為待確認，寫出缺的是哪份文件。
+- **探索工具回答「找不到」。** 檢查把「找不到」當成安全時，例如「找不到 repo，所以檔案不在 checkout 裡」，列出文件記載的、會讓工具提早停止或失敗的條件，確認每一個都已關掉，或被當成不安全處理。Git 的探索預設碰到檔案系統邊界就停，除非 `GIT_DISCOVERY_ACROSS_FILESYSTEM` 是 true；不會往上進到 `GIT_CEILING_DIRECTORIES` 列的資料夾；設了 `GIT_DIR` 或 `--git-dir` 就不探索（[git](https://git-scm.com/docs/git)）。擁有者是其他使用者、又不在 `safe.directory` 裡的 repo，會得到錯誤，不是空的結果（[git-config](https://git-scm.com/docs/git-config)）。安全的答案取決於其中任何一項，或把錯誤當成「找不到」的檢查，都要回報。
+- **「預設值是嚴格的那一邊」。** 依賴工具預設值的說法之前，先拿工具的文件核對。文件無法確認時，把這個檢查列為待確認，寫出缺的是哪份文件。
 
 ## 判讀既有報告
 
