@@ -6,7 +6,7 @@ Apply this on every non-empty review, including reviews without the CLI. Start f
 |---|---|---|
 | Identity and access | Authentication requirement, role or object policy, tenant scope and default permissions | An existing policy test allows the intended role and denies an unrelated role |
 | Input and output | Documented schema, validation, parameter binding and encoding appropriate to the output | Unit tests cover valid and invalid data and the expected serialized form |
-| Data handling | Field allowlists, logs, errors, retention, secret references and transport settings, and the gaps, counts and flags a cap produces ([caps](evidence.md#caps-truncation-and-gaps)) | Synthetic data stays redacted in responses and logs |
+| Data handling | Field allowlists, logs, errors, retention, secret references and transport settings, and the gaps, counts and flags a cap produces ([caps](evidence.md#caps-truncation-and-gaps)), and [filters on outgoing data](#filters-on-outgoing-data) | Synthetic data stays redacted in responses and logs |
 | Dependencies | Manifest, resolved lockfile or SBOM and existing advisory or approved scanner report | Confirm the affected release was replaced in the actual build |
 | Build and deployment | Job identity, token scope, third-party action or artifact provenance, environment gates, the platform settings behind an environment, branch or tag that a trust policy names, and network defaults | Existing policy checks confirm only required permissions and approvals. A read-only API call shows that each [named gate](#gates-behind-trust-policies) exists and is protected |
 
@@ -36,6 +36,16 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 ```
 
 Once the policy is applied, anyone who can push a branch can add a job with `environment: production`. That run creates the environment with no protection rules, and its token should match the policy. Report it on the trust policy line and ask the owner to create `production` with required reviewers and a deployment branch policy for `main` before the policy is applied.
+
+## Filters on outgoing data
+
+Apply this when the change adds or changes a path that sends data out of the tool or service (a request to another service, a model's input, a published comment, a log) or a check that decides what may go out. Check each item:
+
+- **Existing exclusions.** List the exclusions the project already applies to its other outputs, such as skipped or sensitive files (`.env`, key files), redaction and size limits. The new path must apply them too, and so must any lookup that decides what it may send, such as a repository-wide search that approves a name. Report each exclusion it bypasses as a finding.
+- **Allow, not deny.** When the decision rests on a value that can gain new members, such as a reason, kind, type or schema version, a rule that blocks only known-unsafe values lets a new value out by default. Report it as a finding when the value comes from input the tool does not control, and recommend allowing known-safe values instead. When the tool defines every possible value itself, ask whether a new value should be blocked by default.
+- **What an exemption rests on.** An exemption that skips the check must depend on the data that goes out, such as an excerpt or link actually being public, not only on metadata such as a type, a revision or a flag the input sets. Report an exemption that metadata alone can grant as a finding.
+- **One normalization, two directions.** Normalizing (decoding `%2F`, folding case, resolving `..`) makes a block check match more, which is safe, but it makes an exemption match more too, which widens it. When one normalization feeds both, test each check with input the normalization changes, and report an exemption it widens as a finding.
+- **Order of the checks.** When several checks can reject the same input with different results (codes, gaps, messages), compare their order with the documented precedence. Report an input whose result differs from the documented one as a finding. When no precedence is documented, ask which result should win, unless one order reveals what the recipient may not see (see [the signal is output](evidence.md#caps-truncation-and-gaps)) or causes another failure you can describe with its trigger and file:line; report that as [finding severity](report.md#finding-severity) says.
 
 ## Triage existing reports
 
@@ -87,7 +97,7 @@ Example for a fictional public project, `example-org/pinboard`, a self-hosted bo
 |---|---|---|
 | 身分與授權 | 登入要求、角色與物件權限、租戶範圍、預設權限 | 既有權限測試涵蓋允許與拒絕的角色 |
 | 輸入與輸出 | 資料格式、輸入驗證、參數綁定、輸出編碼 | 單元測試涵蓋有效與無效資料、預期的輸出格式 |
-| 資料保護 | 允許輸出的欄位、日誌、錯誤訊息、保存期限、密鑰引用與傳輸設定，以及上限產生的 gap、計數和旗標（見[上限](evidence.md#上限截斷與-gap)） | 用合成資料驗證回應與日誌有遮罩 |
+| 資料保護 | 允許輸出的欄位、日誌、錯誤訊息、保存期限、密鑰引用與傳輸設定，以及上限產生的 gap、計數和旗標（見[上限](evidence.md#上限截斷與-gap)），還有[對外送出資料的過濾](#對外送出資料的過濾) | 用合成資料驗證回應與日誌有遮罩 |
 | 套件弱點 | 依賴清單、鎖版檔或軟體物料清單（SBOM）、既有弱點公告或核准的掃描報告 | 核對實際建置產物已改用修正版本 |
 | 建置與部署 | 工作身分、權杖範圍、第三方元件來源、部署核准、信任政策指定的環境、分支或標籤在平台上的設定，以及網路預設值 | 用既有政策檢查確認權限與核准範圍。用唯讀 API 確認每個[被指定的關卡](#信任政策背後的部署關卡)存在而且有保護 |
 
@@ -117,6 +127,16 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 ```
 
 政策套用後，能推送分支的人都可以加一個 `environment: production` 的 job。這次執行會建立一個沒有任何保護規則的環境，它拿到的 token 應該會符合政策。把這個發現標在信任政策那一行，請負責人在套用政策前先建立 `production`，設定指定審核者，並把部署分支政策限定在 `main`。
+
+## 對外送出資料的過濾
+
+變更新增或修改了把資料送出工具或服務的路徑（送給其他服務的請求、模型的輸入、發出去的留言、日誌），或決定哪些資料可以送出的檢查時套用。逐項檢查：
+
+- **既有的排除規則。** 列出專案對其他輸出已經套用的排除規則，例如略過的檔案或敏感檔案（`.env`、金鑰檔）、遮罩和大小上限。新的路徑也要套用，決定它能送什麼的查詢也一樣，例如用整個 repo 的搜尋來核准某個名稱。每一條被繞過的排除規則都列為 finding。
+- **用允許清單，不用禁止清單。** 判斷依據的值可能多出新的種類時，例如原因、類型、種類或 schema 版本，只擋已知不安全值的規則，預設會放行新的值。值來自工具無法控制的輸入時，列為 finding，建議改成只允許已知安全的值。值全部由工具自己定義時，問新的值是否應該預設擋下。
+- **豁免的依據。** 讓資料略過檢查的豁免，必須取決於要送出去的資料本身，例如摘錄或連結確實是公開的，不能只看 metadata，例如類型、revision 或輸入自己設定的旗標。只靠 metadata 就能取得的豁免，列為 finding。
+- **同一個正規化，兩個方向。** 正規化（解碼 `%2F`、統一大小寫、解析 `..`）會讓禁止檢查比對到更多，這是安全的；但也會讓豁免比對到更多，等於放寬。同一個正規化同時用在兩邊時，用會被正規化改變的輸入分別測試兩個檢查，被放寬的豁免列為 finding。
+- **檢查的順序。** 有好幾個檢查都可能用不同結果（代碼、gap、訊息）拒絕同一個輸入時，拿它們的順序跟文件寫的優先順序比對。結果跟文件寫的不同的輸入，列為 finding。文件沒寫優先順序時，問哪個結果應該優先；但如果某個順序會透露收件者不能看的資料（見[訊號也是輸出](evidence.md#上限截斷與-gap)），或造成其他講得出觸發條件和 file:line 的失效，就照 [Finding 嚴重度](report.md#finding-嚴重度)回報。
 
 ## 判讀既有報告
 
