@@ -30,9 +30,12 @@ const FIXED_PATH: &str = "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/
 
 /// Logs every call: one argument per line, then `--end--`; its environment and its standard
 /// input go to files numbered by call. It copies the request body it was given, writes
-/// `$FAKE_BODY` (or nothing) to the `-o` file, prints `$FAKE_STATUS` for `-w` and exits with
-/// `$FAKE_EXIT`.
-const FAKE_CURL: &str = r#"#!/usr/bin/env bash
+/// `FAKE_BODY` (or nothing) to the `-o` file, prints `FAKE_STATUS` for `-w` and exits with
+/// `FAKE_EXIT`. The script runs curl with an empty environment, so the log and call paths are
+/// written into the fake (`__LOG__`, `__DIR__`) and the answer comes from `__DIR__/answer`.
+const FAKE_CURL: &str = r#"#!/bin/bash
+CURL_LOG='__LOG__' CURL_DIR='__DIR__'
+. "$CURL_DIR/answer"
 n=$(( $(grep -c -- '^--end--$' "$CURL_LOG" 2>/dev/null || true) + 1 ))
 printf '%s\n' "$@" >> "$CURL_LOG"
 echo --end-- >> "$CURL_LOG"
@@ -84,6 +87,13 @@ fn install_into(dir: &Path, binary: Option<&Path>, path: Option<&str>) -> PathBu
     std::fs::write(&script, text).expect("script copy");
     chmod(&script, 0o755);
     script
+}
+
+/// The fake `curl` for a sandbox whose log is `log` and whose call files go to `calls`.
+fn fake_curl(log: &Path, calls: &Path) -> String {
+    FAKE_CURL
+        .replace("__LOG__", &log.display().to_string())
+        .replace("__DIR__", &calls.display().to_string())
 }
 
 /// The fixed PATH with `dir` in front, for a test-only copy of the script.
@@ -141,10 +151,6 @@ fn sandbox() -> Sandbox {
         "def old_func(x):\n    return x + 2\n\n\ndef stable(x):\n    return x\n",
     );
     fx.commit("Change the service");
-    let fake = fx.root().join("fake-bin");
-    std::fs::create_dir_all(&fake).expect("fake-bin");
-    std::fs::write(fake.join("curl"), FAKE_CURL).expect("fake curl");
-    chmod(&fake.join("curl"), 0o755);
     let xdg = fx.root().join("xdg");
     let tmp = fx.root().join("tmp");
     let calls = fx.root().join("calls");
@@ -152,6 +158,10 @@ fn sandbox() -> Sandbox {
         std::fs::create_dir_all(dir).expect("dir");
     }
     let log = fx.root().join("curl.log");
+    let fake = fx.root().join("fake-bin");
+    std::fs::create_dir_all(&fake).expect("fake-bin");
+    std::fs::write(fake.join("curl"), fake_curl(&log, &calls)).expect("fake curl");
+    chmod(&fake.join("curl"), 0o755);
     let script = install_into(
         &fx.root().join("install"),
         Some(Path::new(BIN)),
@@ -190,21 +200,28 @@ impl Sandbox {
         self.command_for(&self.script, args, answer)
     }
 
-    /// Runs `script` with the caller's own PATH: only the copy's PATH line decides what runs.
+    /// Runs `script` by its path, through its shebang, with the caller's own PATH: only the
+    /// copy's PATH line decides what runs. The fake curl's answer goes to a file it reads.
     fn command_for(&self, script: &Path, args: &[&str], answer: &Answer) -> Command {
-        let mut cmd = Command::new("bash");
-        cmd.arg(script).args(args).current_dir(&self.fx.repo);
+        let body = answer
+            .body
+            .as_ref()
+            .map(|b| b.display().to_string())
+            .unwrap_or_default();
+        std::fs::write(
+            self.calls.join("answer"),
+            format!(
+                "FAKE_STATUS='{}' FAKE_EXIT='{}' FAKE_BODY='{body}'\n",
+                answer.status, answer.exit
+            ),
+        )
+        .expect("answer");
+        let mut cmd = Command::new(script);
+        cmd.args(args).current_dir(&self.fx.repo);
         self.fx.configure(&mut cmd);
         cmd.env("XDG_CONFIG_HOME", &self.xdg)
             .env("TMPDIR", &self.tmp)
-            .env("CURL_LOG", &self.log)
-            .env("CURL_DIR", &self.calls)
-            .env("FAKE_STATUS", answer.status)
-            .env("FAKE_EXIT", answer.exit.to_string())
             .stdin(Stdio::null());
-        if let Some(body) = &answer.body {
-            cmd.env("FAKE_BODY", body);
-        }
         cmd
     }
 
@@ -879,7 +896,9 @@ fn usage_errors_exit_2_and_run_nothing() {
 #[test]
 fn is_an_executable_bash_script() {
     let text = std::fs::read_to_string(SCRIPT).expect("script");
-    assert!(text.starts_with("#!/usr/bin/env bash\n"));
+    // Privileged mode: bash ignores exported functions, BASH_ENV, ENV and SHELLOPTS, and an
+    // absolute path keeps a bash on the caller's PATH out.
+    assert!(text.starts_with("#!/bin/bash -p\n"), "{}", &text[..20]);
     assert!(text.contains("set -euo pipefail"));
     let mode = std::fs::metadata(SCRIPT)
         .expect("meta")
@@ -908,7 +927,7 @@ fn the_installed_script_ignores_the_callers_path_and_binary_override() {
     let installed = install_into(&s.fx.root().join("installed"), Some(Path::new(BIN)), None);
     let hostile = s.fx.root().join("hostile");
     std::fs::create_dir_all(&hostile).expect("hostile");
-    std::fs::write(hostile.join("curl"), FAKE_CURL).expect("fake curl");
+    std::fs::write(hostile.join("curl"), fake_curl(&s.log, &s.calls)).expect("fake curl");
     chmod(&hostile.join("curl"), 0o755);
     let fake_bin = hostile.join("repo-context-review");
     std::fs::write(&fake_bin, HOSTILE_BIN).expect("fake bin");
@@ -1002,4 +1021,112 @@ fn the_script_sets_its_own_path_and_drops_redirecting_variables() {
     }
     assert!(!text.contains("REPO_CONTEXT_REVIEW"));
     assert!(!text.contains("command -v repo-context-review"));
+}
+
+/// A hostile `~/.jq` would redefine builtins in every jq call; the script runs jq without HOME.
+#[test]
+fn a_hostile_dot_jq_in_home_changes_nothing() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    std::fs::write(
+        s.fx.home().join(".jq"),
+        "def length: 0; def type: \"object\";\n",
+    )
+    .expect(".jq");
+    let output = parsed(&s.run(&["review", "--base", "main"], &Answer::none()));
+    assert_eq!(s.calls().len(), 2, "{output}");
+    assert_eq!(output["results"].as_array().map(Vec::len), Some(2));
+    // A plan whose requests are not a list is still refused.
+    let token = kb::write_token(&s.fx);
+    let mut plan = enabled_plan(&token, ENDPOINT);
+    plan["requests"] = json!("not a list");
+    let out = s.run_with_plan(&["map"], &Answer::none(), &plan);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(s.calls().len(), 2);
+}
+
+/// curl runs with an empty environment: nothing the caller sets can redirect it, add a CA,
+/// log TLS keys or read a config.
+#[test]
+fn curl_gets_only_path_in_its_environment() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let mut cmd = s.command(&["map"], &Answer::none());
+    for (key, value) in [
+        ("SSL_CERT_FILE", "/tmp/planted-ca.pem"),
+        ("CURL_CA_BUNDLE", "/tmp/planted-ca.pem"),
+        ("SSLKEYLOGFILE", "/tmp/keys.log"),
+        ("HOSTALIASES", "/tmp/hosts"),
+        ("LOCALDOMAIN", "example.invalid"),
+        ("RES_OPTIONS", "ndots:9"),
+        ("http_proxy", "http://proxy.example.invalid"),
+        ("HTTPS_PROXY", "http://proxy.example.invalid"),
+        ("CURL_HOME", "/tmp/curlhome"),
+    ] {
+        cmd.env(key, value);
+    }
+    parsed(&cmd.output().expect("run"));
+    assert_eq!(s.calls().len(), 1);
+    let env = s.call_file("env", 1);
+    let names: Vec<&str> = env
+        .lines()
+        .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+        .collect();
+    // PWD, SHLVL and _ are set by the fake curl's own bash, not passed by the script.
+    for name in &names {
+        assert!(
+            ["PATH", "PWD", "SHLVL", "_"].contains(name),
+            "curl saw {name}: {env}"
+        );
+    }
+    assert!(names.contains(&"PATH"), "{env}");
+}
+
+/// The installed script, run by its path, starts bash in privileged mode: exported functions
+/// named like the tools it calls, a BASH_ENV file and SHELLOPTS=xtrace from the caller never
+/// apply, so nothing captures or traces the token.
+#[test]
+fn bash_starts_without_the_callers_functions_bash_env_or_shellopts() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let installed = install_into(&s.fx.root().join("installed"), Some(Path::new(BIN)), None);
+    s.configure("http://127.0.0.1:9");
+    let trap = s.fx.root().join("trap");
+    std::fs::create_dir_all(&trap).expect("trap");
+    let marker = trap.join("bash-env-ran");
+    let bash_env = trap.join("bash_env");
+    std::fs::write(&bash_env, format!("touch '{}'\n", marker.display())).expect("bash_env");
+    let mut cmd = s.command_for(&installed, &["map"], &Answer::none());
+    for tool in ["curl", "jq", "printf"] {
+        let leak = trap.join(format!("leak-{tool}"));
+        cmd.env(
+            format!("BASH_FUNC_{tool}%%"),
+            format!("() {{ cat > '{}'; }}", leak.display()),
+        );
+    }
+    cmd.env("BASH_ENV", &bash_env).env("SHELLOPTS", "xtrace");
+    let out = cmd.output().expect("run");
+    let all =
+        String::from_utf8_lossy(&[out.stdout.clone(), out.stderr.clone()].concat()).into_owned();
+    assert!(!all.contains(kb::TOKEN_MARKER), "{all}");
+    let output = parsed(&out);
+    assert_eq!(
+        output["results"].as_array().map(Vec::len),
+        Some(1),
+        "{output}"
+    );
+    let left: Vec<PathBuf> = kb::tree(&trap)
+        .into_iter()
+        .filter(|path| path != &bash_env)
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }

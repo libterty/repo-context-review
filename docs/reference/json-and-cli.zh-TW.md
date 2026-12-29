@@ -300,13 +300,15 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### `repo-context-review-kb`
 
-自 1.9.0 起。`repo-context-review-kb` 是傳輸腳本，`install user` 在 macOS 和 Linux 上會把它放進各 skill 的 `bin/`（不支援 Windows）。只有它會連線到知識庫，binary 本身維持離線。參數跟你給 `repo-context-review` 的 `map`、`trace NAME` 或 `review` 一樣：
+自 1.9.0 起。`repo-context-review-kb` 是傳輸腳本，`install user` 在 macOS 和 Linux 上會把它放進各 skill 的 `bin/`（不支援 Windows，也不支援沒有 `/bin/bash` 的系統，例如 NixOS）。只有它會連線到知識庫，binary 本身維持離線。參數跟你給 `repo-context-review` 的 `map`、`trace NAME` 或 `review` 一樣：
 
 ```bash
 repo-context-review-kb review --base main
 ```
 
-它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 只用腳本旁邊的 `repo-context-review`（腳本是 symlink 時，先追到它指向的檔案）；找不到就以 1 結束。endpoint、token 檔和請求只取自這份輸出。跟另外兩支腳本不同，它不理會 `REPO_CONTEXT_REVIEW`，也不理會 PATH：受審 repo 能影響 agent 的環境（例如 `.envrc` 或 agent 設定），換掉的 binary 可以印出指向別的 endpoint 的計畫，繞過管理者的 `allowed_endpoints`；換掉的 `curl` 則會拿到 token。所以腳本在執行任何指令之前，先把 `PATH` 設成 `/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin`，並清掉 `CURL_HOME`、`BASH_ENV`、`ENV`、`CDPATH`、`GLOBIGNORE`；`SSL_CERT_FILE` 這類 TLS 信任設定是使用者自己的，保留不動。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
+請用路徑直接執行，不要寫成 `bash repo-context-review-kb`：腳本第一行是 `#!/bin/bash -p`，bash 會以 privileged mode 啟動，呼叫端匯出的函式（`BASH_FUNC_curl%%` 可以蓋掉 `curl`，拿到 token）、`BASH_ENV`、`ENV` 和 `SHELLOPTS`（`xtrace` 會把 token 印出來）都不會生效。`bash <腳本>` 會跳過第一行，這層保護也跟著不見，除非寫成 `bash -p <腳本>`。
+
+它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 只用腳本旁邊的 `repo-context-review`（腳本是 symlink 時，先追到它指向的檔案）；找不到就以 1 結束。endpoint、token 檔和請求只取自這份輸出。跟另外兩支腳本不同，它不理會 `REPO_CONTEXT_REVIEW`，也不理會 PATH：受審 repo 能影響 agent 的環境（例如 `.envrc` 或 agent 設定），換掉的 binary 可以印出指向別的 endpoint 的計畫，繞過管理者的 `allowed_endpoints`；換掉的 `curl` 則會拿到 token。所以腳本在執行任何指令之前，先把 `PATH` 設成 `/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin`，清掉 `CURL_HOME`、`BASH_ENV`、`ENV`、`CDPATH`、`GLOBIGNORE`，並關掉追蹤輸出。`jq` 以 `HOME=/nonexistent` 執行，`~/.jq` 無法改寫它的內建函式；`curl` 執行時除了這個 `PATH` 之外沒有任何環境變數，`SSL_CERT_FILE`、`CURL_CA_BUNDLE`、`SSLKEYLOGFILE`、`HOSTALIASES`、`LOCALDOMAIN`、`RES_OPTIONS` 和 proxy 變數都傳不進去。因此 `curl` 只信任系統的憑證庫，目前還不支援私有 CA。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
 
 **關閉時。** 計畫寫 `"enabled": false` 時，腳本原樣印出 binary 的輸出，以 0 結束。不會啟動 `curl`、不讀 token，也不建立暫存檔。計畫裡沒有請求（只有 `gaps`，例如 `kb_not_synced`）時，照下面的格式印出缺口，`results` 是空的，什麼都不送。
 

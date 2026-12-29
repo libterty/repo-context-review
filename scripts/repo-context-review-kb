@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Send the knowledge base requests that repo-context-review plans, and check every answer
 # (macOS and Linux). `install user` puts this script in each skill's bin/.
 #
@@ -17,12 +17,16 @@
 # whatever the knowledge base does; 2 for a usage error, 1 when the binary or jq fails.
 # Needs jq, and curl to send anything.
 #
-# The reviewed repository can shape the agent's environment (.envrc, agent settings), so the
-# caller's PATH and environment pick neither the binary, curl nor jq: the tools come from the
-# fixed system directories below, and variables that redirect or configure them are dropped.
+# Run it by its path. The reviewed repository can shape the agent's environment (.envrc, agent
+# settings), so nothing from the caller's environment decides what runs: bash starts in
+# privileged mode (-p: no exported functions, BASH_ENV, ENV or SHELLOPTS), the binary is the one
+# beside this script, the tools come from the fixed system directories below, jq runs without
+# HOME (no ~/.jq), and curl runs with an empty environment apart from this PATH.
+# shellcheck disable=SC2016 # $name in a jq program is a jq variable, not a shell one
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
 export PATH
 unset CURL_HOME BASH_ENV ENV CDPATH GLOBIGNORE
+set +xv
 set -euo pipefail
 umask 077
 export LC_ALL=C
@@ -64,8 +68,10 @@ status=0
 plan=$("$bin" "$@" --kb-request) || status=$?
 [ "$status" = 0 ] || exit "$status"
 
+# Every jq call: without HOME, so a ~/.jq cannot redefine its builtins.
+jqx() { HOME=/nonexistent jq "$@"; }
 # The plan never holds the token, only its path; it goes to jq through a pipe, not a file.
-plan_jq() { printf '%s\n' "$plan" | jq "$@"; }
+plan_jq() { printf '%s\n' "$plan" | jqx "$@"; }
 
 plan_jq -e 'type == "object" and (.enabled | type == "boolean")' >/dev/null \
   || fail "unexpected --kb-request output"
@@ -81,13 +87,13 @@ plan_jq -e '(.endpoint | type == "string") and (.token_file | type == "string")
 gaps=$(plan_jq -c '.gaps')
 count=$(plan_jq '.requests | length')
 if [ "$count" = 0 ]; then
-  jq -n --argjson gaps "$gaps" '{enabled: true, gaps: $gaps, results: []}'
+  jqx -n --argjson gaps "$gaps" '{enabled: true, gaps: $gaps, results: []}'
   exit 0
 fi
 
 # Prints the plan's gaps plus one of this script's, with no result, and stops: nothing is sent.
 refuse() {
-  jq -n --argjson gaps "$gaps" --arg code "$1" --arg message "$2" \
+  jqx -n --argjson gaps "$gaps" --arg code "$1" --arg message "$2" \
     '{enabled: true, gaps: ($gaps + [{code: $code, message: $message}]), results: []}'
   exit 0
 }
@@ -155,12 +161,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/repo-context-review-kb.XXXXXX") || fail "cannot
 
 # POSTs request file $1 and writes the answer to $2; prints the HTTP status and returns curl's
 # exit code. The Authorization header reaches curl as config on standard input from the printf
-# builtin, so the token is never in an argument list, the environment or a file. `-q` (first)
-# skips ~/.curlrc. No redirect is followed, no proxy is used, and --fail is not set because
-# kb-check needs the status and the body of every answer.
+# builtin, so the token is never in an argument list, the environment or a file. curl gets an
+# empty environment apart from PATH: no planted CA bundle, key log, host alias, resolver option
+# or proxy reaches it, so it trusts only the system store. `-q` (first) skips ~/.curlrc. No
+# redirect is followed, no proxy is used, and --fail is not set because kb-check needs the
+# status and the body of every answer.
 send() {
   printf 'header = "Authorization: Bearer %s"\n' "$token" |
-    curl -q --config - --silent --globoff --url "$url" --request POST \
+    env -i PATH="$PATH" curl -q --config - --silent --globoff --url "$url" --request POST \
       --proto "$proto" --tlsv1.2 --max-redirs 0 --noproxy '*' \
       --max-time "$max_time" --max-filesize 4194304 \
       --header 'Content-Type: application/json' --header 'Accept: application/json' \
@@ -198,9 +206,9 @@ while [ "$i" -lt "$count" ]; do
     check=$("$bin" kb-check --transport-error "$rc" --request "$request" --use "$use" </dev/null) \
       || fail "kb-check failed"
   fi
-  printf '%s\n' "$check" | jq -c --arg use "$use" '{use: $use, result: .}' >> "$tmp/results"
+  printf '%s\n' "$check" | jqx -c --arg use "$use" '{use: $use, result: .}' >> "$tmp/results"
   i=$((i + 1))
 done
 token=""
-jq -n --argjson gaps "$gaps" --slurpfile results "$tmp/results" \
+jqx -n --argjson gaps "$gaps" --slurpfile results "$tmp/results" \
   '{enabled: true, gaps: $gaps, results: $results}'
