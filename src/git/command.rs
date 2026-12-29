@@ -197,11 +197,12 @@ pub(super) fn run_command(mut cmd: Command) -> Result<Vec<u8>, String> {
     Err(format!("Git failed: {shown}"))
 }
 
-/// Variables that point Git at another repository, or hide one. A caller asking which repository
-/// holds a path must not inherit them, for example from a hook, `git rebase --exec` or an
-/// environment the reviewed repository shaped: a ceiling could make a checkout look like none.
-const REDIRECTS: [&str; 8] = [
-    "GIT_CEILING_DIRECTORIES",
+/// Variables through which a caller's environment picks the repository, hides one, adds Git
+/// configuration (an `insteadOf` can make one repository's URL look like another's) or picks
+/// Git's helpers. The environment may come from a hook, `git rebase --exec` or the reviewed
+/// repository itself (`.envrc`, agent settings). Isolated commands remove these and every other
+/// inherited `GIT_*` variable, such as `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`.
+pub(super) const CALLER_GIT: [&str; 16] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -209,16 +210,43 @@ const REDIRECTS: [&str; 8] = [
     "GIT_OBJECT_DIRECTORY",
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_EXEC_PATH",
 ];
 
-/// `command` for the checks that guard private files: no inherited repository, and English
-/// messages so "not a git repository" is recognised under any locale.
-pub(super) fn guard_command(dir: &Path, args: &[OsString]) -> Command {
-    let mut cmd = command(Some(dir), args);
-    for key in REDIRECTS {
+/// `command` without the caller's Git environment: for the knowledge base path, whose result
+/// must not depend on it, and for the checks that guard private files. Other commands keep the
+/// environment, so the report is unchanged.
+pub(super) fn isolated_command(dir: Option<&Path>, args: &[OsString]) -> Command {
+    let mut cmd = command(dir, args);
+    for key in CALLER_GIT {
         cmd.env_remove(key);
     }
+    for (key, _) in std::env::vars_os() {
+        if key.as_encoded_bytes().starts_with(b"GIT_") {
+            cmd.env_remove(&key);
+        }
+    }
+    for (key, value) in ENV {
+        cmd.env(key, value);
+    }
+    cmd
+}
+
+/// `isolated_command` for the checks that guard private files, with English messages so "not a
+/// git repository" is recognised under any locale, and discovery across file systems on, so a
+/// folder mounted inside a checkout from another file system still counts as inside it.
+pub(super) fn guard_command(dir: &Path, args: &[OsString]) -> Command {
+    let mut cmd = isolated_command(Some(dir), args);
     cmd.env("LC_ALL", "C");
+    cmd.env("GIT_DISCOVERY_ACROSS_FILESYSTEM", "1");
     cmd
 }
 
@@ -248,6 +276,55 @@ pub(super) fn os_args(parts: &[&str]) -> Vec<OsString> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    fn env_of(cmd: &Command) -> Vec<(String, Option<String>)> {
+        cmd.get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn isolated_commands_drop_the_callers_git_environment() {
+        let dir = Path::new(".");
+        for cmd in [
+            guard_command(dir, &os(&["status"])),
+            isolated_command(Some(dir), &os(&["status"])),
+        ] {
+            let env = env_of(&cmd);
+            for key in CALLER_GIT {
+                // The guard sets this one itself; see below.
+                let set_by_guard = key == "GIT_DISCOVERY_ACROSS_FILESYSTEM"
+                    && env.contains(&(key.to_owned(), Some("1".to_owned())));
+                assert!(
+                    env.contains(&(key.to_owned(), None)) || set_by_guard,
+                    "{key} is not removed: {env:?}"
+                );
+            }
+            for (key, value) in ENV {
+                assert!(
+                    env.contains(&(key.to_owned(), Some(value.to_owned()))),
+                    "{key}"
+                );
+            }
+        }
+        // A config dir mounted under a checkout on another file system is still inside it.
+        let env = env_of(&guard_command(dir, &os(&["status"])));
+        assert!(env.contains(&(
+            "GIT_DISCOVERY_ACROSS_FILESYSTEM".to_owned(),
+            Some("1".to_owned())
+        )));
+        // Plain commands, which the report uses, keep the caller's environment as before.
+        assert!(
+            !env_of(&command(Some(dir), &os(&["status"])))
+                .iter()
+                .any(|(_, v)| v.is_none())
+        );
+    }
 
     fn os(parts: &[&str]) -> Vec<OsString> {
         parts.iter().map(OsString::from).collect()

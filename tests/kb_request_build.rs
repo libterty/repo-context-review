@@ -246,6 +246,81 @@ fn a_config_inside_another_git_checkout_is_refused() {
     assert_eq!(value["enabled"], true, "{value}");
 }
 
+/// Command-scope Git configuration and repository variables in the caller's environment do not
+/// reach the knowledge base path: an `insteadOf` there would make this checkout look like the
+/// victim's repository, and `GIT_DIR` would read another checkout's remotes.
+#[test]
+fn the_callers_git_environment_cannot_map_this_checkout_to_another_repository() {
+    let p = pushed();
+    let token = kb::write_token(&p.fx);
+    let victim = "https://scm.example.invalid/victim/private";
+    let mut config = kb::valid_config(&token, victim);
+    config["repos"][victim]["repository"] = json!("victim-private");
+    kb::write_config_text(&p.fx, &config.to_string());
+    let key = format!("url.{victim}.insteadOf");
+    let run = |vars: &[(&str, &str)]| {
+        let mut cmd = std::process::Command::new(common::BIN);
+        cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
+        p.fx.configure(&mut cmd);
+        cmd.env_remove("XDG_CONFIG_HOME");
+        for (k, v) in vars {
+            cmd.env(k, v);
+        }
+        kb::stdout_json(&cmd.output().expect("spawn"))
+    };
+    let parameters = format!("'{key}'='{}'", p.remote);
+    for vars in [
+        vec![
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", key.as_str()),
+            ("GIT_CONFIG_VALUE_0", p.remote.as_str()),
+        ],
+        vec![("GIT_CONFIG_PARAMETERS", parameters.as_str())],
+    ] {
+        let value = run(&vars);
+        assert_eq!(value["enabled"], true, "{value}");
+        assert_eq!(
+            gap_codes(&value),
+            ["kb_repo_not_mapped"],
+            "{vars:?}: {value}"
+        );
+        assert_eq!(value["requests"], json!([]));
+        assert!(!value.to_string().contains("victim-private"));
+    }
+    // Another checkout whose remote is the victim's, named by GIT_DIR.
+    let other = p.fx.root().join("victim-checkout");
+    std::fs::create_dir_all(&other).expect("other");
+    p.fx.git(&["init", "-q", other.to_str().expect("path")]);
+    let git_dir = other.join(".git");
+    p.fx.git(&[
+        "--git-dir",
+        git_dir.to_str().expect("path"),
+        "remote",
+        "add",
+        "origin",
+        victim,
+    ]);
+    let value = run(&[("GIT_DIR", git_dir.to_str().expect("path"))]);
+    assert_eq!(gap_codes(&value), ["kb_repo_not_mapped"], "{value}");
+    assert!(!value.to_string().contains("victim-private"));
+}
+
+/// With an empty HOME (the script's fallback when the password database has no usable home)
+/// the binary finds no user config and says so without failing.
+#[test]
+fn an_empty_home_means_no_user_config() {
+    let p = pushed();
+    configure(&p);
+    let mut cmd = std::process::Command::new(common::BIN);
+    cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
+    p.fx.configure(&mut cmd);
+    cmd.env_remove("XDG_CONFIG_HOME").env("HOME", "");
+    assert_eq!(
+        kb::stdout_json(&cmd.output().expect("spawn")),
+        json!({"enabled": false})
+    );
+}
+
 // ---- request building ----
 
 #[test]

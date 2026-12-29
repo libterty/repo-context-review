@@ -23,7 +23,9 @@ pub use command::{
     ENV, PREFIX, REVERT_SCAN, changed_args, command, edits_args, full_args, grep_args,
     grep_files_args, literal_pathspec, log_args, rev_args, revert_log_args, run,
 };
-use command::{git_error, guard_command, os_args, output_of, run_command, spawn_piped};
+use command::{
+    git_error, guard_command, isolated_command, os_args, output_of, run_command, spawn_piped,
+};
 pub use objects::{Object, ObjectStream};
 pub use parse::{
     Edits, REMOTE_FETCH_KEYS, REMOTE_URL_KEYS, RemoteUrl, Revert, Span, UNMERGED,
@@ -34,8 +36,10 @@ pub use parse::{
 /// Calls git inside one repository root, or in the current directory for the first lookup.
 pub struct Git {
     dir: Option<PathBuf>,
-    /// Look at real objects only: `refs/replace/` cannot add or hide history. Set for the
-    /// knowledge base path, where a replacement could make a local commit look published.
+    /// The knowledge base path: real objects only (`refs/replace/` cannot add or hide history,
+    /// which could make a local commit look published), and none of the caller's Git
+    /// environment (`GIT_DIR`, `GIT_CONFIG_*` and the like), which could make this checkout
+    /// look like another repository.
     plain: bool,
 }
 
@@ -47,8 +51,9 @@ impl Git {
         }
     }
 
-    /// The same repository, with replace objects ignored by every call.
-    pub fn without_replace_objects(&self) -> Git {
+    /// The same repository for the knowledge base path: replace objects ignored and the
+    /// caller's Git environment removed in every call.
+    pub fn isolated(&self) -> Git {
         Git {
             dir: self.dir.clone(),
             plain: true,
@@ -56,11 +61,12 @@ impl Git {
     }
 
     fn cmd(&self, args: &[OsString]) -> Command {
-        let mut cmd = command(self.dir.as_deref(), args);
         if self.plain {
+            let mut cmd = isolated_command(self.dir.as_deref(), args);
             cmd.env("GIT_NO_REPLACE_OBJECTS", "1");
+            return cmd;
         }
-        cmd
+        command(self.dir.as_deref(), args)
     }
 
     fn run(&self, args: &[OsString]) -> Result<Vec<u8>, String> {
@@ -88,6 +94,17 @@ impl Git {
     /// Repository root of the current directory.
     pub fn toplevel() -> Result<PathBuf, String> {
         let out = run(None, &os_args(&["rev-parse", "--show-toplevel"]))?;
+        let trimmed = out.strip_suffix(b"\n").unwrap_or(&out);
+        Ok(PathBuf::from(os_from_bytes(trimmed)))
+    }
+
+    /// Repository root of the current directory for the knowledge base path, found without the
+    /// caller's Git environment, so `GIT_DIR` or `GIT_WORK_TREE` cannot name another checkout.
+    pub fn isolated_toplevel() -> Result<PathBuf, String> {
+        let out = run_command(isolated_command(
+            None,
+            &os_args(&["rev-parse", "--show-toplevel"]),
+        ))?;
         let trimmed = out.strip_suffix(b"\n").unwrap_or(&out);
         Ok(PathBuf::from(os_from_bytes(trimmed)))
     }

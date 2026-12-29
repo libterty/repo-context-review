@@ -68,19 +68,24 @@ bin=$dir/repo-context-review
 # The binary reads the user's config from $XDG_CONFIG_HOME or $HOME, which the caller's
 # environment could point at a config naming another endpoint. It gets the home directory of
 # this user from the password database (~name looks it up; plain ~ would read $HOME) and no
-# XDG_CONFIG_HOME. The rest of its environment stays: Git needs it.
-user=$(id -un) || fail "cannot tell the user name"
-[[ "$user" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || fail "unexpected user name"
+# XDG_CONFIG_HOME. When there is no usable home (an odd user name, no entry, a missing folder),
+# HOME is empty, so no user config is found and only the administrator's file could switch the
+# client on. The rest of its environment stays, except Git's: see below.
 home=""
-eval "home=~$user"
-case "$home" in
-  /*) ;;
-  *) fail "cannot find the home directory of $user" ;;
-esac
-[ -d "$home" ] && [ -O "$home" ] || fail "the home directory of $user is not a folder $user owns"
-HOME=$home
+if user=$(id -un 2>/dev/null) && [[ "$user" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
+  eval "home=~$user"
+fi
+if [[ "$home" == /* ]] && [ -d "$home" ] && [ -O "$home" ]; then
+  HOME=$home
+else
+  HOME=""
+fi
 export HOME
 unset XDG_CONFIG_HOME
+# Git variables from the caller could make this checkout look like another repository (an
+# insteadOf in GIT_CONFIG_KEY_<n>, GIT_CONFIG_PARAMETERS) or read another one (GIT_DIR). A normal
+# checkout needs none of them.
+for v in "${!GIT_@}"; do unset "$v"; done
 
 # A usage error of the binary keeps its exit code; its message is already on stderr.
 status=0

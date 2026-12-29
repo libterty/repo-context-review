@@ -31,6 +31,8 @@ const FIXED_PATH: &str = "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/
 /// home, so a test-only copy names the sandbox home here instead; the installed script never
 /// takes HOME or XDG_CONFIG_HOME from the caller.
 const HOME_LINE: &str = "eval \"home=~$user\"";
+/// The user name lookup, which a test-only copy replaces to reach the failure paths.
+const ID_CALL: &str = "$(id -un 2>/dev/null)";
 
 /// Logs every call: one argument per line, then `--end--`; its environment and its standard
 /// input go to files numbered by call. It copies the request body it was given, writes
@@ -1261,4 +1263,69 @@ fn the_callers_tmpdir_is_ignored() {
     assert_eq!(s.calls().len(), 1);
     assert!(kb::tree(&inside).is_empty(), "{:?}", kb::tree(&inside));
     s.assert_temp_gone();
+}
+
+/// Writes a test-only copy of the script (fake curl first on PATH, the sandbox home unless
+/// `home` says otherwise) whose user name lookup is `id_call`.
+fn copy_with_id(s: &Sandbox, name: &str, id_call: &str, home: Option<&Path>) -> PathBuf {
+    let dir = s.fx.root().join(name);
+    let script = install_into(&dir, Some(Path::new(BIN)), Some(&path_with(&s.fake)), home);
+    let text = std::fs::read_to_string(&script).expect("copy");
+    assert_eq!(text.matches(ID_CALL).count(), 1, "the id call");
+    std::fs::write(&script, text.replacen(ID_CALL, id_call, 1)).expect("rewrite");
+    script
+}
+
+/// When the password database gives no usable home (an odd user name, no entry, a missing
+/// folder), the script does not fail: the binary runs with an empty HOME and no
+/// XDG_CONFIG_HOME, so only an administrator's config could switch the client on.
+#[test]
+fn a_home_lookup_failure_runs_without_a_user_config() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let missing = s.fx.root().join("no-such-home");
+    for (name, id_call, home) in [
+        ("odd-name", "$(printf 'user@corp.example')", None),
+        ("no-entry", "$(false)", None),
+        ("no-folder", ID_CALL, Some(missing.as_path())),
+    ] {
+        let script = copy_with_id(&s, name, id_call, home);
+        let out = s
+            .command_for(&script, &["map"], &Answer::none())
+            .output()
+            .expect("run");
+        assert_eq!(parsed(&out), json!({"enabled": false}), "{name}");
+        assert!(!s.log.exists(), "{name}");
+    }
+}
+
+/// Through the script, the caller's Git variables are gone before the binary runs: an
+/// `insteadOf` in the environment does not map this checkout to the victim's repository.
+#[test]
+fn the_script_drops_the_callers_git_variables() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    let token = kb::write_token(&s.fx);
+    let victim = "https://scm.example.invalid/victim/private";
+    let mut config = kb::valid_config(&token, victim);
+    config["repos"][victim]["repository"] = json!("victim-private");
+    kb::write_config_text(&s.fx, &config.to_string());
+    let mut cmd = s.command(&["map"], &Answer::none());
+    cmd.env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", format!("url.{victim}.insteadOf"))
+        .env("GIT_CONFIG_VALUE_0", &s.remote);
+    let output = parsed(&cmd.output().expect("run"));
+    assert_eq!(codes(&output["gaps"]), ["kb_repo_not_mapped"], "{output}");
+    assert!(!s.log.exists());
+}
+
+#[test]
+fn the_script_unsets_every_git_variable_before_the_binary_runs() {
+    let text = std::fs::read_to_string(SCRIPT).expect("script");
+    assert!(text.contains(r#"for v in "${!GIT_@}"; do unset "$v"; done"#));
 }
