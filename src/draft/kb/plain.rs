@@ -277,6 +277,28 @@ fn mixed_script(no: usize, text: &str, problems: &mut Vec<String>) {
     }
 }
 
+/// Spaces too narrow to see between two letters: thin, hair, narrow no-break and medium
+/// mathematical space.
+fn is_narrow_space(c: char) -> bool {
+    matches!(c, '\u{2009}' | '\u{200A}' | '\u{202F}' | '\u{205F}')
+}
+
+/// A narrow space between two letters anywhere, or a line or paragraph separator in prose: a
+/// reader sees one word, or no break at all, where the text has two.
+fn narrow_spaces(no: usize, text: &str, prose: bool, problems: &mut Vec<String>) {
+    let chars: Vec<char> = text.chars().collect();
+    let inside_word = chars.windows(3).any(|w| match w {
+        [a, space, b] => is_narrow_space(*space) && a.is_alphabetic() && b.is_alphabetic(),
+        _ => false,
+    });
+    let separator = prose && chars.iter().any(|c| matches!(c, '\u{2028}' | '\u{2029}'));
+    if inside_word || separator {
+        problems.push(format!(
+            "line {no}: has a narrow space between letters or a line or paragraph separator; use a normal space or line break."
+        ));
+    }
+}
+
 /// Every plain-text problem of the draft's lines. HTML and character references are read in
 /// prose outside inline code, since code shows them as written; links in prose lines; characters and
 /// mixed-script words are read everywhere.
@@ -285,6 +307,7 @@ pub(super) fn problems(lines: &[Line]) -> Vec<String> {
     for (index, line) in lines.iter().enumerate() {
         let no = index + 1;
         characters(no, &line.text, &mut problems);
+        narrow_spaces(no, &line.text, line.prose, &mut problems);
         if line.prose {
             let prose = without_code(&line.text);
             html(no, &line.text, &prose, &mut problems);

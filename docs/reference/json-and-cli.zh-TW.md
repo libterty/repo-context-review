@@ -370,6 +370,7 @@ repo-context-review-kb review --base main
 - 文字或網址是空的、或只有空白、看不見的字元和排版標籤的連結或圖片，例如 `[](…)`、`![](…)`、`[x]()`、`[<b></b>](…)`，以及文字是這樣的參照式連結，例如 `[][r]`：`line N: has a link or image with empty or invisible text or target; with --kb, every link shows its text.`
 - 任何地方（包括程式碼）的雙向控制字元（U+202A–202E、U+2066–2069、U+200E、U+200F、U+061C）：`line N: has a bidirectional control character; remove it.`
 - 任何地方（包括程式碼）的其他看不見的字元（Unicode `Cf`、其他預設可忽略的字元、變體選擇符、標籤字元），只有需要它的序列例外：兩個 emoji 之間的零寬連接符；emoji 後面或 `0`–`9`、`#`、`*` 後面（keycap）的 VS15、VS16；`U+1F3F4` … `U+E007F` 旗幟裡的標籤字元；同一種阿拉伯、敘利亞或印度系文字兩個字母之間的 ZWNJ、ZWJ；漢字後面的表意文字變體選擇符：`line N: has an invisible character outside an emoji, keycap, flag or joining sequence; remove it.`
+- 任何地方兩個字母之間的細空白、髮絲空白、窄不換行空白或中等數學空白（U+2009、U+200A、U+202F、U+205F），以及內文裡的行分隔符號或段落分隔符號（U+2028、U+2029）。一般空白和 U+00A0 照樣可以用，窄空白接在數字或符號旁邊也可以，例如 `10 000`：`line N: has a narrow space between letters or a line or paragraph separator; use a normal space or line break.`
 - 內文和程式碼裡，一個字（連續的字母）同時有拉丁字母和其他文字的字母：西里爾、希臘、亞美尼亞、切羅基和其他所有文字，以及只是長得像拉丁字母的字母（`ᴀ` 這類小型大寫、IPA 字母、無點的 `ı`、全形和數學字母）。整個字用同一種文字，或漢字、假名、諺文緊接著拉丁字母，都沒問題。`µ`（U+00B5）、`º`、`ª` 算拉丁字母；單位符號（`µ` 或 `μ`、U+03A9 或 U+2126 的 `Ω`、U+212B 的 `Å`）緊接在數字後面，單獨出現或前面最多兩個拉丁字母時（例如 `9µs`、`10kΩ`）也算拉丁字母。有無點 `ı` 的土耳其文字會被擋：`line N: mixes Latin with letters of another script in one word; with --kb, write each word in one script.`
 - 連結的 host 有非 ASCII 字母或 `xn--` 開頭的標籤（host 先做百分比解碼，`。`、`．`、`｡` 當成 `.`）。沒有 IDNA 就沒辦法比對這種 host，所以直接擋下，不拿來比：`line N: links a host with non-ASCII letters or an xn-- label; with --kb, link only to plain ASCII host names.`
 

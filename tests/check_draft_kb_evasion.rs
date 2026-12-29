@@ -708,3 +708,25 @@ fn markdown_escapes_in_a_link_destination_are_read_as_github_opens_them() {
         fails_with(&kb, &summary_with(text), LINKED);
     }
 }
+
+#[test]
+fn narrow_spaces_inside_words_and_line_separators_are_refused() {
+    let kb = enabled(&[]);
+    let narrow = "has a narrow space between letters or a line or paragraph separator";
+    for text in [
+        "No tests ch\u{2009}ange.",
+        "No tests ch\u{200A}ange.",
+        "No tests ch\u{202F}ange.",
+        "No tests ch\u{205F}ange.",
+        "No tests\u{2028}change.",
+        "No tests \u{2029} change.",
+    ] {
+        fails_with(&kb, &summary_with(text), narrow);
+    }
+    for text in [
+        "No tests change, 10\u{202F}000 rows and 5\u{2009}%.",
+        "No tests\u{A0}change.",
+    ] {
+        passes(&kb, &summary_with(text));
+    }
+}
