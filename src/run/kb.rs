@@ -5,7 +5,9 @@
 //! server has, so nothing else counts: not the head, not another branch of the remote. The
 //! head, and any name that exists only there, never leave this process. Git runs with replace
 //! objects off, and a `.git/info/grafts` file makes the revision not synchronized, so neither
-//! can change what is an ancestor of what.
+//! can change what is an ancestor of what. Git also runs without the caller's Git environment
+//! (`GIT_DIR`, `GIT_CONFIG_*` and the like), so it cannot make this checkout look like another
+//! repository.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -41,7 +43,6 @@ pub(super) fn request_json(git: &Git, inspect: &Inspect) -> Result<String, Failu
 }
 
 fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>, Failure> {
-    let git = &git.without_replace_objects();
     if git.has_grafts()? {
         return Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
     }

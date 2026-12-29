@@ -198,13 +198,13 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ### `--kb-request`
 
-自 1.9.0 起。`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
+自 1.9.0 起。`map`、`trace`、`review` 可以帶 `--kb-request`。它不印報告，改印一份 JSON：傳輸腳本要送給知識庫服務的請求。binary 只讀本機的設定檔和 Git，不會連線，也不會讀 token 檔；連線的程式碼在腳本（[`repo-context-review-kb`](#repo-context-review-kb)）裡，不在 binary 裡。沒有設定檔時印出 `{"enabled": false}`；不帶這個 flag 的每個指令，輸出跟以前完全一樣。
 
-**設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
+**設定檔。** 位置固定，只有兩個：使用者的 `${XDG_CONFIG_HOME:-~/.config}/repo-context-review/kb.json`（`XDG_CONFIG_HOME` 是相對路徑或空字串時忽略），以及管理者的 `/etc/repo-context-review/kb.json`。只有 `HOME` 是指向既有資料夾的絕對路徑時，才會找使用者的檔案；`HOME` 沒設、是空的或是相對路徑時，就沒有使用者設定檔（不會去查密碼資料庫），只有管理者的檔案適用。除了 root，受信任的使用者是那個資料夾的擁有者：binary 無法拿它跟目前的使用者 ID 比對，所以透過腳本執行時，`HOME` 一定是目前使用者擁有的資料夾，或是空的。直接執行 binary 時會依 `XDG_CONFIG_HOME` 和 `HOME` 找；透過 [`repo-context-review-kb`](#repo-context-review-kb) 執行時，使用者的檔案一律是密碼資料庫裡家目錄下的 `~/.config/repo-context-review/kb.json`，不理會 `XDG_CONFIG_HOME`。endpoint 和憑證不會從環境變數取得，也不會從受審 repo 的任何檔案取得。遇到下列任一情況，設定檔會被拒絕，用戶端維持關閉，`reason` 為 `config_rejected`：
 
 - 是 symlink，或不是一般檔案；
 - 擁有者不是 root 也不是家目錄的擁有者，或群組、其他人可以寫入它或它所在的目錄；
-- 解析後的路徑在受審 repo 內，或在 skill 的專案安裝目錄內（`.claude/skills/repo-context-review`、`.agents/skills/repo-context-review`）；
+- 解析後的路徑在受審 repo 內、在 skill 的專案安裝目錄內（`.claude/skills/repo-context-review`、`.agents/skills/repo-context-review`），或在任何 Git work tree 內（環境變數可能指向另一個 checkout；環境裡的 `GIT_CEILING_DIRECTORIES` 也藏不住它）；
 - endpoint 不是 `https`（`localhost`、`127.0.0.0/8`、`::1` 可以用純 `http`），或帶有帳號密碼、query、fragment；
 - `token_file` 不是只有擁有者能存取的一般檔案的絕對路徑，或位在任何 Git repo 內；
 - 有不認得的 key，或值超出範圍。
@@ -215,7 +215,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 使用者的檔案只有這些 key：
 
-- `endpoint`：服務的基底網址
+- `endpoint`：服務的基底網址，不含 `/v1` 這類路徑：傳輸腳本會拿掉結尾的一個 `/`，再接上 `/v1/query`
 - `token_file`：存放 token 的檔案的絕對路徑。只檢查它的權限和位置
 - `repos`：物件，鍵是 remote 網址，以 Git 套用 `insteadOf` 改寫後的結果為準（`git remote get-url` 的輸出），值是 `{org, provider_instance, repository}`
 - `recipients_model`：收到結果的模型 `{provider, region}`，也是唯一送出的收件者
@@ -232,7 +232,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `review --base`：`objects`：在 merge base 上存在的變更檔（`file`）；變更行在 merge base 上所屬的宣告，以及在那裡找得到的 `--term`（`symbol`）
 - `review --staged`、`--worktree`：`objects`：同上，比對對象是該 revision
 
-**revision。** 每個指令都一樣：被檢查的 revision（head，即 `--head`，否則 `HEAD`）和對應 remote 預設分支的 merge base。預設分支是 `refs/remotes/<name>/<default>` 在上次 fetch 或 push 時的 commit，`<default>` 是符號 ref `refs/remotes/<name>/HEAD` 指向的分支。head 本來就在該分支裡時，它自己就是 merge base。其他一律不送，連別的 remote-tracking 分支已經有的 head 也不送：本機 ref 證明不了伺服器有什麼，所以只認預設分支。`review --base` 用它本來就會算的 merge base，而且這個 commit 必須在預設分支裡。找不到 `refs/remotes/<name>/HEAD` 時，執行 `git remote set-head <name> --auto`（clone 會設好，`git remote add` 不會）。這段流程的 Git 一律關閉 replace objects，所以 `refs/replace/` 改不了歷史；`.git/info/grafts` 可以偽造祖先關係，所以只要這個檔案存在，就視為未同步。
+**revision。** 每個指令都一樣：被檢查的 revision（head，即 `--head`，否則 `HEAD`）和對應 remote 預設分支的 merge base。預設分支是 `refs/remotes/<name>/<default>` 在上次 fetch 或 push 時的 commit，`<default>` 是符號 ref `refs/remotes/<name>/HEAD` 指向的分支。head 本來就在該分支裡時，它自己就是 merge base。其他一律不送，連別的 remote-tracking 分支已經有的 head 也不送：本機 ref 證明不了伺服器有什麼，所以只認預設分支。`review --base` 用它本來就會算的 merge base，而且這個 commit 必須在預設分支裡。找不到 `refs/remotes/<name>/HEAD` 時，執行 `git remote set-head <name> --auto`（clone 會設好，`git remote add` 不會）。這段流程的 Git 一律關閉 replace objects，也不繼承呼叫端的 Git 環境變數（`GIT_DIR`、`GIT_CONFIG_COUNT` 搭配 `GIT_CONFIG_KEY_<n>`、`GIT_CONFIG_PARAMETERS` 等所有 `GIT_*` 都會拿掉，那裡的 `insteadOf` 無法讓這個 checkout 看起來像另一個 repo），所以 `refs/replace/` 改不了歷史；`.git/info/grafts` 可以偽造祖先關係，所以只要這個檔案存在，就視為未同步。
 
 只有對應的那個 remote 算：它的 fetch 網址在 `repos` 裡，而且它的每個 push 網址都是同一個 repo。只有 `pushurl` 在 `repos` 的 remote 不算已對應。比對的網址是 Git 實際會用的那個（`git remote get-url`），已套用 `insteadOf` 和 `pushInsteadOf`。出現下列任一情況，就視為未同步：
 
@@ -297,6 +297,40 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | 讀取的項目 | 200 |
 | 保留的缺口名稱 | 64（每個名稱都會檢查是不是那三個會丟掉所有項目的缺口） |
 | excerpt 字元數 | 請求的 `max_excerpt_chars`，最多 32,000，所有項目合計；請求沒有寫時是 4,000 |
+
+### `repo-context-review-kb`
+
+自 1.9.0 起。`repo-context-review-kb` 是傳輸腳本，`install user` 在 macOS 和 Linux 上會把它放進各 skill 的 `bin/`（不支援 Windows，也不支援沒有 `/bin/bash` 的系統，例如 NixOS）。只有它會連線到知識庫，binary 本身維持離線。參數跟你給 `repo-context-review` 的 `map`、`trace NAME` 或 `review` 一樣：
+
+```bash
+repo-context-review-kb review --base main
+```
+
+請用路徑直接執行，不要寫成 `bash repo-context-review-kb`：腳本第一行是 `#!/bin/bash -p`，bash 會以 privileged mode 啟動，呼叫端匯出的函式（`BASH_FUNC_curl%%` 可以蓋掉 `curl`，拿到 token）、`BASH_ENV`、`ENV` 和 `SHELLOPTS`（`xtrace` 會把 token 印出來）都不會生效。`bash <腳本>` 會跳過第一行，這層保護也跟著不見，除非寫成 `bash -p <腳本>`。
+
+它在目前目錄執行 `repo-context-review <相同參數> --kb-request`。binary 只用腳本旁邊的 `repo-context-review`（腳本是 symlink 時，先追到它指向的檔案）；找不到就以 1 結束。endpoint、token 檔和請求只取自這份輸出。跟另外兩支腳本不同，它不理會 `REPO_CONTEXT_REVIEW`，也不理會 PATH：受審 repo 能影響 agent 的環境（例如 `.envrc` 或 agent 設定），換掉的 binary 可以印出指向別的 endpoint 的計畫，繞過管理者的 `allowed_endpoints`；換掉的 `curl` 則會拿到 token。所以腳本在執行任何指令之前，先把 `PATH` 設成 `/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin`，清掉 `CURL_HOME`、`BASH_ENV`、`ENV`、`CDPATH`、`GLOBIGNORE`、`EXECIGNORE`、`BASH_COMPAT`，並關掉追蹤輸出。執行 binary 時（`--kb-request` 和每一次 `kb-check`），`HOME` 設成密碼資料庫裡這個使用者的家目錄（用 `~名稱` 查，不看 `$HOME`；查不到可用的家目錄時，例如使用者名稱含 `@`、密碼資料庫沒有這個使用者、資料夾不存在或不屬於使用者，`HOME` 會是空的，找不到使用者的設定檔，只有管理者的檔案能開啟用戶端），並拿掉 `XDG_CONFIG_HOME`，呼叫端就無法讓 binary 去讀別的設定檔。執行 binary 前也會清掉所有 `GIT_*` 變數：一般的 checkout 用不到，留著反而可能讓它看起來像另一個 repo。binary 其他的環境變數保留。暫存檔一律放在 `/tmp`，不用呼叫端的 `TMPDIR`，回覆不會落到受審 repo 裡。`jq` 以 `HOME=/nonexistent` 執行，`~/.jq` 無法改寫它的內建函式；`curl` 執行時除了這個 `PATH` 之外沒有任何環境變數，`SSL_CERT_FILE`、`CURL_CA_BUNDLE`、`SSLKEYLOGFILE`、`HOSTALIASES`、`LOCALDOMAIN`、`RES_OPTIONS` 和 proxy 變數都傳不進去。因此 `curl` 只信任系統的憑證庫，目前還不支援私有 CA。環境變數、參數或受審 repo 裡的檔案都不能指定網址或 token。`--kb-request` 由腳本自己加，使用者再給一次算用法錯誤。
+
+**關閉時。** 計畫寫 `"enabled": false` 時，腳本原樣印出 binary 的輸出，以 0 結束。不會啟動 `curl`、不讀 token，也不建立暫存檔。計畫裡沒有請求（只有 `gaps`，例如 `kb_not_synced`）時，照下面的格式印出缺口，`results` 是空的，什麼都不送。
+
+**開啟時。** 依序對 `requests` 的每一項送一次 `POST <endpoint>/v1/query`（endpoint 結尾的一個 `/` 會拿掉），本文是 `body`，格式 `application/json`，帶 `Authorization: Bearer <token>`。接著執行 `repo-context-review kb-check --status <狀態碼> --request <請求檔> --use <use> <回覆檔>`；沒拿到回覆時改用 `--transport-error <curl 結束碼>`。回覆只由 `kb-check` 讀，腳本不看內容。傳輸結束卻沒有可用的狀態碼時，當成 `--transport-error 1`。`curl` 的參數：
+
+- 第一個是 `-q`，不讀 `~/.curlrc`；再用 `--config -`，header 由 shell 內建的 `printf` 從標準輸入送進去
+- `--proto =https`；只有 `http://` 開頭且主機是 `localhost`、`127.x.x.x` 或 `[::1]` 時才用 `--proto =http`。其他 endpoint 一律拒絕，記一個缺口，什麼都不送
+- `--max-redirs 0`，也不加 `--location`：轉址本身就是回覆，`kb-check` 會回報 `kb_bad_response`
+- `--noproxy '*'`：不經過任何 proxy，環境變數設定的也一樣
+- `--max-time` 是 `deadline_ms` 再加一秒
+- `--max-filesize 4194304`：超過 4 MiB 的回覆不採用；有狀態碼時是 `kb_bad_response`，沒有時是 `kb_unavailable`
+- 不加 `--fail`，因為 `kb-check` 需要每個回覆的狀態碼和本文；另外加上 `--globoff` 和 `--tlsv1.2`
+
+**Token。** `token_file` 必須是絕對路徑，指向你擁有的一般檔案（不能是 symlink），群組和其他人沒有任何權限，也沒有 ACL；內容是一個 token：1 到 512 個可列印的 ASCII 字元，不含空白、`"` 或 `\`，結尾最多一個換行。不符合就什麼都不送，輸出會有 `kb_token_rejected` 缺口。token 不會出現在參數列、子程序的環境變數、檔案、紀錄或輸出裡。每次執行都用自己的 `mktemp -d` 目錄（umask 077）放請求檔和回覆檔，結束、失敗或被中斷時都會刪掉。
+
+**輸出。** 一個 JSON 物件：
+
+- `enabled`：`true`
+- `gaps`：計畫的 `gaps`；腳本拒絕送出時再加上 `kb_endpoint_rejected` 或 `kb_token_rejected`。每一項是 `{code, message}`
+- `results`：每個送出的請求一項 `{use, result}`，順序跟計畫相同。`use` 是請求的 `internal` 或 `outward`，`result` 是 `kb-check` 對那份回覆的輸出，原封不動
+
+**結束碼。** 知識庫的任何結果都以 0 結束，包括沒有回覆、endpoint 或 token 被拒絕，以及找不到 `curl`（這時每個請求都用 `kb-check --transport-error 127`，也就是 `kb_unavailable`）：Agent 一定會交出本機報告。用法錯誤以 2 結束：沒有指令、指令不是 `map`、`trace` 或 `review`、參數裡有 `--kb-request`，或 binary 自己的用法錯誤（保留它的結束碼）。找不到 `jq`、腳本旁邊沒有 binary、binary 執行失敗，或它的輸出不是計畫時，以 1 結束。腳本需要 bash 和 `jq`，要送出請求還需要 `curl`。
 
 ### `diagram`
 

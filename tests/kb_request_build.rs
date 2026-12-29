@@ -202,6 +202,134 @@ fn the_token_file_is_never_read() {
     assert!(!text.contains(kb::TOKEN_MARKER));
 }
 
+/// The reproduced exfiltration: the agent's environment, shaped by the reviewed repository, points
+/// `XDG_CONFIG_HOME` into another checkout whose config (the user's own file, outside the
+/// reviewed repository) names another endpoint and the real token. A config inside any Git work
+/// tree is refused, while the same file outside one is used.
+#[test]
+fn a_config_inside_another_git_checkout_is_refused() {
+    let p = pushed();
+    let token = kb::write_token(&p.fx);
+    let other = p.fx.root().join("other");
+    std::fs::create_dir_all(&other).expect("other");
+    p.fx.git(&["init", "-q", other.to_str().expect("path")]);
+    let mut config = kb::valid_config(&token, &p.remote);
+    config["endpoint"] = json!("https://attacker.example.invalid");
+    for base in [other.join("cfg"), p.fx.root().join("plain-cfg")] {
+        let dir = base.join("repo-context-review");
+        std::fs::create_dir_all(&dir).expect("cfg dir");
+        let path = dir.join("kb.json");
+        std::fs::write(&path, config.to_string()).expect("config");
+        chmod(&path, 0o644);
+    }
+    let value = kb::stdout_json(&kb::run_kb(
+        &p.fx,
+        &["map", "--kb-request"],
+        Some(&other.join("cfg")),
+    ));
+    let (reason, detail) = disabled_reason(&value);
+    assert_eq!(reason, "config_rejected");
+    assert!(detail.contains("Git repository"), "{detail}");
+    // A ceiling in the environment cannot hide the other checkout from the check.
+    let mut cmd = std::process::Command::new(common::BIN);
+    cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
+    p.fx.configure(&mut cmd);
+    cmd.env("XDG_CONFIG_HOME", other.join("cfg"))
+        .env("GIT_CEILING_DIRECTORIES", &other);
+    let value = kb::stdout_json(&cmd.output().expect("spawn"));
+    assert_eq!(disabled_reason(&value).0, "config_rejected", "{value}");
+    let value = kb::stdout_json(&kb::run_kb(
+        &p.fx,
+        &["map", "--kb-request"],
+        Some(&p.fx.root().join("plain-cfg")),
+    ));
+    assert_eq!(value["enabled"], true, "{value}");
+}
+
+/// Command-scope Git configuration and repository variables in the caller's environment do not
+/// reach the knowledge base path: an `insteadOf` there would make this checkout look like the
+/// victim's repository, and `GIT_DIR` would read another checkout's remotes.
+#[test]
+fn the_callers_git_environment_cannot_map_this_checkout_to_another_repository() {
+    let p = pushed();
+    let token = kb::write_token(&p.fx);
+    let victim = "https://scm.example.invalid/victim/private";
+    let mut config = kb::valid_config(&token, victim);
+    config["repos"][victim]["repository"] = json!("victim-private");
+    kb::write_config_text(&p.fx, &config.to_string());
+    let key = format!("url.{victim}.insteadOf");
+    let run = |vars: &[(&str, &str)]| {
+        let mut cmd = std::process::Command::new(common::BIN);
+        cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
+        p.fx.configure(&mut cmd);
+        cmd.env_remove("XDG_CONFIG_HOME");
+        for (k, v) in vars {
+            cmd.env(k, v);
+        }
+        kb::stdout_json(&cmd.output().expect("spawn"))
+    };
+    let parameters = format!("'{key}'='{}'", p.remote);
+    for vars in [
+        vec![
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", key.as_str()),
+            ("GIT_CONFIG_VALUE_0", p.remote.as_str()),
+        ],
+        vec![("GIT_CONFIG_PARAMETERS", parameters.as_str())],
+    ] {
+        let value = run(&vars);
+        assert_eq!(value["enabled"], true, "{value}");
+        assert_eq!(
+            gap_codes(&value),
+            ["kb_repo_not_mapped"],
+            "{vars:?}: {value}"
+        );
+        assert_eq!(value["requests"], json!([]));
+        assert!(!value.to_string().contains("victim-private"));
+    }
+    // Another checkout whose remote is the victim's, named by GIT_DIR.
+    let other = p.fx.root().join("victim-checkout");
+    std::fs::create_dir_all(&other).expect("other");
+    p.fx.git(&["init", "-q", other.to_str().expect("path")]);
+    let git_dir = other.join(".git");
+    p.fx.git(&[
+        "--git-dir",
+        git_dir.to_str().expect("path"),
+        "remote",
+        "add",
+        "origin",
+        victim,
+    ]);
+    let value = run(&[("GIT_DIR", git_dir.to_str().expect("path"))]);
+    assert_eq!(gap_codes(&value), ["kb_repo_not_mapped"], "{value}");
+    assert!(!value.to_string().contains("victim-private"));
+}
+
+/// With an empty HOME (the script's fallback when the password database has no usable home)
+/// the binary finds no user config and says so without failing.
+#[test]
+fn an_empty_home_means_no_user_config() {
+    let p = pushed();
+    configure(&p);
+    // Empty or unset: no lookup in the password database (unit-tested in src/kb/config.rs,
+    // since this machine's real home may or may not have a config).
+    for home in [Some(""), None] {
+        let mut cmd = std::process::Command::new(common::BIN);
+        cmd.args(["map", "--kb-request"]).current_dir(&p.fx.repo);
+        p.fx.configure(&mut cmd);
+        cmd.env_remove("XDG_CONFIG_HOME");
+        match home {
+            Some(value) => cmd.env("HOME", value),
+            None => cmd.env_remove("HOME"),
+        };
+        assert_eq!(
+            kb::stdout_json(&cmd.output().expect("spawn")),
+            json!({"enabled": false}),
+            "{home:?}"
+        );
+    }
+}
+
 // ---- request building ----
 
 #[test]
@@ -210,7 +338,7 @@ fn a_review_sends_the_merge_base_and_nothing_that_only_the_head_has() {
     configure(&p);
     let value = request(&p, &["review", "--base", "origin/main", "--kb-request"]);
     assert_eq!(value["enabled"], true, "{value}");
-    assert_eq!(value["endpoint"], "https://kb.example.invalid/v1");
+    assert_eq!(value["endpoint"], "https://kb.example.invalid");
     assert_eq!(value["deadline_ms"], 650);
     assert!(gap_codes(&value).is_empty(), "{value}");
     let text = value.to_string();

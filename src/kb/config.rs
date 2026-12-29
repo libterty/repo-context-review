@@ -5,14 +5,16 @@
 //! `/etc/repo-context-review/kb.json`. No environment variable names an endpoint or a
 //! credential, and nothing is read from the reviewed repository: a config inside the
 //! repository, or inside a project install of the skill, is refused. A file that is a symlink,
-//! has another owner than the user or root, or that group or others can write is refused too.
+//! has another owner than the user or root, or that group or others can write is refused too,
+//! and so is a config or token file inside any Git work tree.
 //! The token file is only checked with `stat`; its contents are never read here.
 //!
 //! The administrator's file can switch the client off (`disabled`) and limit the endpoints
 //! (`allowed_endpoints`, exact strings). The user's file cannot override either.
 //!
 //! The ownership check compares with the owner of the home directory because the standard
-//! library cannot tell the current user id without `unsafe`.
+//! library cannot tell the current user id without `unsafe` (and the crate forbids it). The
+//! transport script only passes a HOME that the current user owns, or an empty one.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -43,14 +45,36 @@ pub struct Locations {
 }
 
 impl Locations {
-    /// The fixed places. Only `XDG_CONFIG_HOME` (when absolute) and the home directory choose
-    /// the user's path; the trust rules below apply wherever it points.
+    /// The fixed places, from `HOME` and `XDG_CONFIG_HOME`.
     pub fn standard() -> Locations {
-        let home = std::env::home_dir();
+        Locations::from_env(
+            std::env::var_os("HOME"),
+            std::env::var_os("XDG_CONFIG_HOME"),
+        )
+    }
+
+    /// Only `XDG_CONFIG_HOME` (when absolute) and `HOME` choose the user's path; the trust
+    /// rules below apply wherever it points. Without a `HOME` that is an absolute path to an
+    /// existing folder there is no user config and no trusted user besides root, so only the
+    /// administrator's file applies. The password database is never asked (the standard
+    /// library's home lookup would fall back to it), so an empty `HOME`, which the transport
+    /// script sets when it finds no usable home, really means no user config.
+    pub fn from_env(home: Option<OsString>, xdg: Option<OsString>) -> Locations {
+        let admin = PathBuf::from(ADMIN_PATH);
+        let home = home
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute() && path.is_dir());
         let trusted_uid = home.as_deref().and_then(owner_of);
+        if trusted_uid.is_none() {
+            return Locations {
+                user: None,
+                admin,
+                trusted_uid: None,
+            };
+        }
         Locations {
-            user: user_path(std::env::var_os("XDG_CONFIG_HOME"), home),
-            admin: PathBuf::from(ADMIN_PATH),
+            user: user_path(xdg, home),
+            admin,
             trusted_uid,
         }
     }
@@ -252,6 +276,7 @@ fn read_trusted(path: &Path, trust: &Trust) -> Result<Option<String>, String> {
         .canonicalize()
         .map_err(|err| format!("cannot resolve {shown}: {err}"))?;
     check_placement(&canonical, trust)?;
+    outside_git(&canonical, &format!("config {shown}"))?;
     if meta.len() > MAX_CONFIG_BYTES {
         return Err(format!("{shown} is larger than {MAX_CONFIG_BYTES} bytes"));
     }
@@ -359,13 +384,18 @@ fn check_token(path: &Path, trust: &Trust) -> Result<(), String> {
             "token_file {shown} is inside the reviewed repository"
         ));
     }
-    let dir = canonical.parent().unwrap_or(&canonical);
+    outside_git(&canonical, &format!("token_file {shown}"))
+}
+
+/// Refuses a file inside any Git work tree: another checkout can be pointed at through the
+/// environment (`XDG_CONFIG_HOME`, `HOME`), and what a repository holds is not the user's to
+/// trust. `canonical` is the resolved path of the file.
+fn outside_git(canonical: &Path, what: &str) -> Result<(), String> {
+    let dir = canonical.parent().unwrap_or(canonical);
     match Git::work_tree_of(dir) {
         Ok(None) => Ok(()),
-        Ok(Some(_)) => Err(format!("token_file {shown} is inside a Git repository")),
-        Err(err) => Err(format!(
-            "token_file {shown}: cannot check for a repository: {err}"
-        )),
+        Ok(Some(_)) => Err(format!("{what} is inside a Git repository")),
+        Err(err) => Err(format!("{what}: cannot check for a repository: {err}")),
     }
 }
 
@@ -590,7 +620,7 @@ mod tests {
         }
         fn valid(&self) -> serde_json::Value {
             serde_json::json!({
-                "endpoint": "https://kb.example.invalid/v1",
+                "endpoint": "https://kb.example.invalid",
                 "token_file": self.token,
                 "repos": {
                     "https://scm.example.invalid/example-org/repo-17": {
@@ -643,7 +673,7 @@ mod tests {
         let s = setup();
         s.put_user(&s.valid().to_string());
         let config = enabled(s.load());
-        assert_eq!(config.endpoint, "https://kb.example.invalid/v1");
+        assert_eq!(config.endpoint, "https://kb.example.invalid");
         assert_eq!(config.token_file, s.token);
         assert_eq!(config.deadline_ms, 5000);
         assert_eq!(config.max_excerpt_chars, None);
@@ -872,6 +902,43 @@ mod tests {
         assert!(rejected(&s.load()).contains("symlink"));
     }
 
+    /// Makes `dir` the top of a Git repository with files alone, so the tests start no process.
+    fn fake_git_repo(dir: &Path) {
+        let git = dir.join(".git");
+        for sub in ["objects", "refs/heads"] {
+            std::fs::create_dir_all(git.join(sub)).expect("git dir");
+        }
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+    }
+
+    #[test]
+    fn a_config_inside_any_git_repository_is_refused() {
+        let s = setup();
+        s.put_user(&s.valid().to_string());
+        enabled(s.load());
+        // The user's file in another checkout, for example one an attacker's XDG_CONFIG_HOME
+        // points at.
+        fake_git_repo(&s.base().join("cfg"));
+        assert!(rejected(&s.load()).contains("Git repository"));
+    }
+
+    #[test]
+    fn an_admin_config_inside_a_git_repository_is_refused() {
+        let s = setup();
+        s.put_user(&s.valid().to_string());
+        let etc = s.base().join("etc");
+        std::fs::create_dir(&etc).expect("etc");
+        chmod(&etc, 0o755);
+        fake_git_repo(&etc);
+        let admin = etc.join("kb.json");
+        s.put(&admin, "{}");
+        let locations = Locations {
+            admin,
+            ..s.locations()
+        };
+        assert!(rejected(&load(&locations, &s.repo)).contains("Git repository"));
+    }
+
     #[test]
     fn a_token_file_inside_the_reviewed_repository_is_refused() {
         let s = setup();
@@ -910,7 +977,7 @@ mod tests {
         s.put_user(&s.valid().to_string());
         s.put(
             &s.admin_path(),
-            r#"{"allowed_endpoints": ["https://kb.example.invalid/v1"]}"#,
+            r#"{"allowed_endpoints": ["https://kb.example.invalid"]}"#,
         );
         enabled(s.load());
         s.put(
@@ -931,7 +998,7 @@ mod tests {
         ));
         // The user file has no say: these keys are unknown there.
         let mut doc = s.valid();
-        doc["allowed_endpoints"] = serde_json::json!(["https://kb.example.invalid/v1"]);
+        doc["allowed_endpoints"] = serde_json::json!(["https://kb.example.invalid"]);
         s.put_user(&doc.to_string());
         rejected(&s.load());
     }
@@ -949,6 +1016,45 @@ mod tests {
         assert!(rejected(&s.load()).contains("writable"));
         chmod(&s.admin_path(), 0o600);
         enabled(s.load());
+    }
+
+    /// HOME alone says where the user's config is: unset, empty, relative or missing means no
+    /// user config (only the administrator's applies), never a lookup in the password
+    /// database, which would find a home the caller did not name.
+    #[test]
+    fn without_a_usable_home_there_is_no_user_config() {
+        use std::ffi::OsString;
+        let xdg = || Some(OsString::from("/xdg"));
+        for home in [
+            None,
+            Some(""),
+            Some("relative"),
+            Some("/nonexistent-home-dir"),
+        ] {
+            let locations = Locations::from_env(home.map(OsString::from), xdg());
+            assert_eq!(locations.user, None, "{home:?}");
+            assert_eq!(locations.trusted_uid, None, "{home:?}");
+            assert_eq!(locations.admin, PathBuf::from(ADMIN_PATH));
+        }
+        let s = setup();
+        // A HOME that names a file, not a folder, is no home either.
+        let file = s.base().join("not-a-folder");
+        std::fs::write(&file, "").expect("write");
+        let locations = Locations::from_env(Some(file.into_os_string()), xdg());
+        assert_eq!((locations.user, locations.trusted_uid), (None, None));
+        let locations = Locations::from_env(Some(s.base().into_os_string()), None);
+        assert_eq!(
+            locations.user,
+            Some(s.base().join(".config/repo-context-review/kb.json"))
+        );
+        assert_eq!(
+            locations.trusted_uid,
+            Some(std::fs::metadata(s.base()).expect("meta").uid())
+        );
+        // The fallback to the password database must not come back.
+        let source = include_str!("config.rs");
+        let fallback = ["home", "_dir()"].concat();
+        assert!(!source.contains(&fallback), "{fallback} is used");
     }
 
     #[test]
