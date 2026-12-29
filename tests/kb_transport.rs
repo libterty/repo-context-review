@@ -1329,3 +1329,77 @@ fn the_script_unsets_every_git_variable_before_the_binary_runs() {
     let text = std::fs::read_to_string(SCRIPT).expect("script");
     assert!(text.contains(r#"for v in "${!GIT_@}"; do unset "$v"; done"#));
 }
+
+/// The PR summary example of references/report.md for `head`, with `text` in place of its last
+/// Description bullet.
+fn summary_draft(head: &str, text: &str) -> String {
+    const EXAMPLE_HEAD: &str = "3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3";
+    let report =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/references/report.md"))
+            .expect("report.md");
+    let start = report
+        .find("````markdown\n### PR summary")
+        .expect("example")
+        + "````markdown\n".len();
+    let end = start + report[start..].find("\n````").expect("end");
+    report[start..=end]
+        .replacen("No tests change.", text, 1)
+        .replace(EXAMPLE_HEAD, head)
+        .replace(&EXAMPLE_HEAD[..7], &head[..7])
+}
+
+#[test]
+fn check_draft_refuses_a_draft_that_quotes_the_saved_script_output() {
+    if !usable() {
+        return;
+    }
+    let s = sandbox();
+    s.configure(ENDPOINT);
+    let excerpt =
+        "Finance agreed that refunds above the monthly ceiling require a second approver.";
+    let mut body = answer_body(&s.main);
+    let item = &mut body["items"][0];
+    item["evidence"]["object"] = json!({"type": "issue", "native_id": "PAY-1234", "revision": "7"});
+    item["evidence"]["locator"] = json!("https://tracker.example.invalid/browse/PAY-1234");
+    item["evidence"]["sensitivity"] = json!("internal");
+    item["reason"] = json!("text_match");
+    item["excerpt"] = json!(excerpt);
+    let body = s.body("answer.json", body.to_string().as_bytes());
+    let answer = Answer {
+        status: "200",
+        exit: 0,
+        body: Some(body),
+    };
+    let out = s.run(&["review", "--base", "main"], &answer);
+    let saved = s.fx.root().join("kb-out.json");
+    std::fs::write(&saved, &out.stdout).expect("save");
+    assert_eq!(
+        parsed(&out)["results"][0]["result"]["items"][0]["use"],
+        "internal"
+    );
+    let head = s.fx.rev("HEAD");
+    let check = |text: &str| {
+        let draft = s.fx.root().join("summary.md");
+        std::fs::write(&draft, summary_draft(&head, text)).expect("draft");
+        let mut cmd = Command::new(BIN);
+        cmd.args(["check-draft", "--kind", "summary", "--head", &head, "--kb"])
+            .arg(&saved)
+            .arg(&draft)
+            .current_dir(&s.fx.repo);
+        s.fx.configure(&mut cmd);
+        let out = cmd.output().expect("check-draft");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (code, stderr) = check(&format!("Per the ticket, {excerpt}"));
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("repeats text of an internal knowledge base item"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Finance"), "{stderr}");
+    let (code, stderr) = check("No tests change.");
+    assert_eq!(code, Some(0), "{stderr}");
+}

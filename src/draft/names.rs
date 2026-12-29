@@ -7,13 +7,17 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::git::Git;
+use crate::git::Object;
 use crate::paths::RepoPath;
 
 use super::parse::{Draft, INLINE_CODE, parse_sections, split_lines};
 use super::{rx, short};
 
-/// The most names looked up in one draft, which bounds the number of `git grep` runs.
-const MAX_LOOKUPS: usize = 50;
+/// The most names looked up in one draft, which bounds the number of `git grep` runs. The
+/// public-text check of `--kb` runs at most as many `git grep`s, at the head and base together.
+pub(super) const MAX_LOOKUPS: usize = 50;
+/// The largest file a multi-line quote is compared with.
+const MAX_FILE_BYTES: usize = 1024 * 1024;
 
 /// A call, line or line-range suffix after a name: `()`, `:12`, `:12-30`, `#L12-L30`.
 static SUFFIX: LazyLock<Regex> = LazyLock::new(|| rx(r"(?:\(\)|:\d+(?:-\d+)?|#L\d+(?:-L\d+)?)$"));
@@ -108,21 +112,22 @@ fn search_text(name: &str) -> &str {
 }
 
 /// A commit of the repository in the current directory, and its file paths.
-struct Lookup<'a> {
+pub(super) struct Lookup<'a> {
     git: &'a Git,
     commit: String,
-    paths: Vec<RepoPath>,
+    /// Each file's path and blob id.
+    files: Vec<(RepoPath, String)>,
 }
 
 impl<'a> Lookup<'a> {
     /// `None` when `commit`, a full SHA, is not a commit of the repository.
-    fn open(git: &'a Git, commit: &str) -> Option<Lookup<'a>> {
+    pub(super) fn open(git: &'a Git, commit: &str) -> Option<Lookup<'a>> {
         git.rev(OsStr::new(commit)).ok().filter(|id| id == commit)?;
-        let paths = git.inventory(Some(commit)).ok()?;
+        let files = git.inventory(Some(commit)).ok()?;
         Some(Lookup {
             git,
             commit: commit.to_owned(),
-            paths: paths.into_iter().map(|(path, _)| path).collect(),
+            files,
         })
     }
 
@@ -131,9 +136,43 @@ impl<'a> Lookup<'a> {
     fn finds(&self, name: &str) -> bool {
         let text = search_text(name);
         let needle = text.as_bytes();
-        self.paths
+        self.files
             .iter()
-            .any(|path| path.as_bytes().windows(needle.len()).any(|w| w == needle))
+            .any(|(path, _)| path.as_bytes().windows(needle.len()).any(|w| w == needle))
             || self.git.grep_finds(&self.commit, text).unwrap_or(true)
+    }
+
+    /// Whether a file at the commit holds `text` verbatim. Unlike `finds`, a failed search counts
+    /// as not found: here a find lets text through.
+    pub(super) fn contains_text(&self, text: &str) -> bool {
+        !text.is_empty() && self.git.grep_finds(&self.commit, text).unwrap_or(false)
+    }
+
+    /// Whether one file at the commit has `lines`, each trimmed, one after the other. One
+    /// `git grep` finds the files with the longest line; at most `max_files` of them are read.
+    /// Any failure counts as not found.
+    pub(super) fn contains_lines(&self, lines: &[&str], max_files: usize) -> bool {
+        let want: Vec<&str> = lines.iter().map(|l| l.trim()).collect();
+        let Some(longest) = want.iter().copied().max_by_key(|l| l.len()) else {
+            return false;
+        };
+        if longest.is_empty() {
+            return false;
+        }
+        let Ok(paths) = self.git.grep_files(&self.commit, longest) else {
+            return false;
+        };
+        let Ok(mut stream) = self.git.object_stream() else {
+            return false;
+        };
+        paths.iter().take(max_files).any(|path| {
+            let id = self.files.iter().find(|(p, _)| p == path).map(|(_, id)| id);
+            let Some(Ok(Object::Blob(data))) = id.map(|id| stream.blob(id, MAX_FILE_BYTES)) else {
+                return false;
+            };
+            let text = String::from_utf8_lossy(&data);
+            let have: Vec<&str> = text.lines().map(str::trim).collect();
+            have.windows(want.len()).any(|w| w == want.as_slice())
+        })
     }
 }

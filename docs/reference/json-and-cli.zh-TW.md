@@ -160,6 +160,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
 | `--ascii` | 只有 `diagram`。用 ASCII 字元取代框線字元繪圖 |
 | `--kind` | 只有 `check-draft`，而且一定要帶。1.6.0 起。`summary` 或 `review`，指 FILE 是哪一份本文 |
+| `--kb` | 只有 `check-draft`。自 1.9.0 起。一個檔案：[`repo-context-review-kb`](#repo-context-review-kb) 標準輸出存成的檔案。草稿重複或指向知識庫傳回的項目時不會通過，見 [`check-draft`](#check-draft)。寫 `-` 時從標準輸入讀，但只限草稿是檔案的時候。搭配其他指令會以 exit 2 結束 |
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--kb-request` | 只有 `map`、`trace`、`review`。自 1.9.0 起。印出知識庫請求，取代報告，見 [`--kb-request`](#--kb-request)。搭配其他指令會以 exit 2 結束 |
 | `--status` | 只有 `kb-check`。自 1.9.0 起。100 到 599 的整數：回覆的 HTTP 狀態碼。這個和 `--transport-error` 要給一個 |
@@ -169,7 +170,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--use` | 只有 `kb-check`。自 1.9.0 起。`internal`（預設）或 `outward`：這份回覆屬於哪一個請求 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base`、`--kb` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 或 `--kb` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -350,7 +351,7 @@ repo-context-review-kb review --base main
 
 ### `check-draft`
 
-1.6.0 起。`check-draft --kind summary|review --head SHA [--base SHA] [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它讀輸入，1.7.0 起也讀目前目錄所在 repository 裡 `--head` 和 `--base` 那兩個 commit；不寫任何檔案，自己也不發網路請求（partial clone 的情況見下方）。它只檢查格式，不檢查內容對不對。
+1.6.0 起。`check-draft --kind summary|review --head SHA [--base SHA] [--kb FILE] [FILE]` 讀取 FILE；省略 FILE 或寫 `-` 時讀標準輸入，檢查它是不是符合[寫作指引](../../references/writing.md#發到-pr-上的內容)格式的 PR summary 或 code review 本文。它不輸出 JSON，不在 JSON 契約內；它的 flag、上限和 exit code 屬於 CLI 契約。它讀輸入，1.7.0 起也讀目前目錄所在 repository 裡 `--head` 和 `--base` 那兩個 commit；不寫任何檔案，自己也不發網路請求（partial clone 的情況見下方）。它只檢查格式，不檢查內容對不對。
 
 - 兩種都檢查：`<details>` 和 `</details>` 成對，每個程式碼區塊都有結束（縮排四個空白以上的是縮排程式碼，不算區塊開頭）；每個 `</summary>` 後面、每個 `</details>` 前面都有空行；除了 code review 的 `Diagram`，區塊都要收合；程式碼以外只用 `details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd` 這些標籤；每個 `github.com/…/blob/` 連結都固定在完整 SHA；內文和 Mermaid 裡沒有 em dash；內文（不含行內程式碼和連結網址）沒有只給審查要求者看的內容（`P0`、`P1`、`P2`、`Coverage:` 開頭的行、以完整單字出現的 `call_candidates_hop_1` 這類報告 key）；最後一個非空白行在程式碼區塊外，而且剛好是對應種類和 `--head` 的記號：`<!-- repo-context-review summary sha=<--head> -->` 或 `<!-- repo-context-review review sha=<--head> -->`。少了記號、SHA 是舊的或種類不對，都會輸出一行問題，寫出要加的記號。
 - `summary`：以 `### PR summary` 開頭，接著一行說明 PR 目的；第一個區塊之前有一到三個變更類型標籤和一個 review 時間標籤；最上層區塊依序是 `Description`（至少一個項目）、`Merge Risk`、可省略的 `High-Level Assessment`、`Files changed (N) <code>+A / -D</code>`（不能是空的）；`Merge Risk` 有整體等級，底下依序有 `Blast radius`、`Behavioral complexity`、`Potential damage`，各有等級、`💥`、`🧩` 或 `🩹` 標籤和證據項目，最後一行是連到 `https://github.com/<owner>/<repo>/commit/<--head>` 的 `Assessed commit`。
@@ -360,10 +361,40 @@ repo-context-review-kb review --base main
 
 1.7.0 起，上面的檢查做完後，它會到目前目錄所在 repository 的 `--head` commit 裡找本文中用 backtick 包起來的名稱。名稱是行內程式碼的內容，去掉結尾的 `()`、`:行號`、`:行號-行號` 或 `#Lx-Ly`；只能有 ASCII 英文字母、數字和 `_ . / : @ $ -`，要含 `/`、`.`、`_`、`::`，或是 camelCase；URL、`--head` 這類 flag、數字或版本號、commit SHA 都不算。程式碼區塊和 `Fix prompt` 區塊裡的內容不找，因為修正建議常會提到還不存在的程式碼。那個 commit 有檔案路徑包含這個名稱，或 `git grep -F` 在某個檔案裡找到它（`a::b` 只找最後一段 `b`），就算找到。每個哪裡都找不到的名稱，會在 stderr 印一行 `` Warning: not found at <short SHA>: `名稱` ``，排在所有問題之後。Warning 不影響 exit code。有帶 `--base` 時，`--head` 找不到的名稱會用同樣方式到 `--base` 那個 commit 再找一次，兩邊都找不到才警告，這時 warning 寫成 `` Warning: not found at <head 短 SHA> or <base 短 SHA>: `名稱` ``。`--base` 請帶審查時舊內容連結用的 commit，也就是 merge base（`review` JSON 的 `old`），這樣變更刪掉、審查從 base 引用的名稱就不會被警告。沒帶 `--base` 時只找 `--head`。不在 Git repository 裡，或 `--head` 不是那裡的 commit 時，不找也不警告；`--base` 不是那裡的 commit 時略過 base，warning 只寫 `--head`。搜尋失敗當作找到。它執行 Git 時帶 `GIT_NO_LAZY_FETCH=1`，所以 Git 2.44 以上只讀 repository 裡已有的物件，即使是 partial clone 也不會下載。更舊的 Git 不認得這個變數，在 partial clone 裡 `git grep` 可能會從 promisor remote 下載缺少的 blob。
 
+自 1.9.0 起，`--kb FILE` 會另外拿知識庫傳回的內容來檢查。FILE 是同一次檢查的 [`repo-context-review-kb`](#repo-context-review-kb) 標準輸出存成的檔案，最多 4 MiB；寫 `-` 時從標準輸入讀，但只限草稿是檔案的時候。草稿檔要放在最後，也就是 `--kb FILE` 後面：README 裡選用的 hook 會把 `check-draft` 那一步的最後一個字當成檢查過的檔案。內容是 `{"enabled": false}`（不論有沒有 `reason` 和 `detail`）時，不再多檢查什麼。內容是 `{"enabled": true, "gaps": [...], "results": [{"use", "result": {"items": [...]}}]}` 時，會讀每個 result 的每個項目。其他內容一律以 exit 1 結束，只印一行 `The --kb file is not the output of repo-context-review-kb: <原因>.`，其餘都不檢查：檔案不存在、讀不到、超過 4 MiB 或不是 JSON，`enabled` 不是 true 或 false，`gaps` 或 `results` 不是陣列，result 的 `use` 不是 `internal` 或 `outward`、或沒有 `items` 陣列，項目沒有 `evidence_id` 或 `locator`，項目的 `object` 缺少非空白文字的 `type`、`native_id` 或 `revision`，或 `excerpt` 不是文字。這個檔案會比草稿先讀。
+
+帶 `--kb` 時，草稿只能是純 Markdown 文字，裡面不能有讓讀者看到一樣、實際上是另一樣的東西。下面每一種都會印一行問題：
+
+- 內文裡（行內程式碼以外）的 HTML，草稿結尾的隱藏標記那一行（`<!-- repo-context-review summary sha=<--head> -->` 或 `review`）和不帶屬性的排版標籤 `<details>`、`<details open>`、`<summary>`、`<code>`、`<b>`、`<sub>`、`<br>`、`<pre>`、`<dl>`、`<dd>` 除外。其他標籤或註解（不論單行或跨行）和任何屬性都不行；`<https://…>` 這種 autolink 算連結，不算 HTML：`line N: has HTML other than the hidden marker or a bare <details>, <summary>, <code>, <b>, <sub>, <br>, <pre>, <dl> or <dd> tag; with --kb, write plain Markdown.`
+- 內文裡（行內程式碼以外）的字元參照，`&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&#39;` 除外；沒有 `;` 的數字參照，以及瀏覽器不寫 `;` 也認得的名稱（例如 `&copy`）也算。`R&D`、`AT&T` 是一般文字：`line N: has an HTML character reference other than &amp;, &lt;, &gt;, &quot; or &#39;; with --kb, write the character itself.`
+- 文字或網址什麼都看不到的連結或圖片：空的，或只有空白、看不見的字元、排版標籤、點字空白 U+2800 或諺文填充字元（U+3164、U+115F、U+1160、U+FFA0），例如 `[](…)`、`![](…)`、`[x]()`、`[x](<>)`、`[x]( "title")`、`[<b></b>](…)`；文字或標籤是這樣的參照式或簡寫連結，例如 `[][r]`、`[ ][r]`、`[<b></b>]`；以及定義 `[r]: <>`。行內程式碼裡的方括號算程式碼，單獨的 `[ ]` 或 `[x]` 是待辦方框：`line N: has a link or image with empty or invisible text or target; with --kb, every link shows its text.`
+- 行內連結網址裡（行內程式碼以外的任何 `](` 後面，不論連結文字寫了什麼；標題不算），或參照定義的標籤或網址裡（縮排、或在多層引言和清單項目裡也算）有反斜線。註腳定義 `[^1]: …` 不是連結，從程式碼片段裡開始的網址算程式碼。正確的連結用不到反斜線，而跳脫字元可能改變 GitHub 實際開的網址：`line N: has a backslash in a link destination or reference; with --kb, write the link without escapes.`
+- 任何地方（包括程式碼）的雙向控制字元（U+202A–202E、U+2066–2069、U+200E、U+200F、U+061C）：`line N: has a bidirectional control character; remove it.`
+- 任何地方（包括程式碼）的其他看不見的字元（Unicode `Cf`、其他預設可忽略的字元、變體選擇符、標籤字元），只有需要它的序列例外：兩個 emoji 之間的零寬連接符；emoji 後面或 `0`–`9`、`#`、`*` 後面（keycap）的 VS15、VS16；`U+1F3F4` … `U+E007F` 旗幟裡的標籤字元；同一種阿拉伯、敘利亞或印度系文字兩個字母之間的 ZWNJ、ZWJ；漢字後面的表意文字變體選擇符：`line N: has an invisible character outside an emoji, keycap, flag or joining sequence; remove it.`
+- 任何地方兩個字母之間的一串空白，只要裡面有一般空白和 U+00A0 以外的空白字元（例如 U+2006、U+2008、U+2009、U+200A、U+202F、U+205F）或點字空白；這串空白裡也可以夾著一般空白、組合符號和看不見的字元，判斷時看整串前後的字元是不是都是字母。任何地方（包括程式碼）的行分隔符號、段落分隔符號（U+2028、U+2029）或沒有接換行的歸位字元也算。窄空白接在數字或符號旁邊沒問題，例如 `10 000`、`5 %`；除了一般空白以外只有全形空白（U+3000）的一串也沒問題，因為全形空白看起來就是一個明顯的寬空白，例如 `請見　說明`、`使用　Rust　實作`、`AWS　Lambda`：`line N: has a narrow space between letters or a line or paragraph separator; use a normal space or line break.`
+- 內文和程式碼裡，一個字（連續的字母）同時有拉丁字母和其他文字的字母：西里爾、希臘、亞美尼亞、切羅基和其他所有文字，以及只是長得像拉丁字母的字母（`ᴀ` 這類小型大寫、IPA 字母、無點的 `ı`、全形和數學字母）。整個字用同一種文字，或漢字、假名、諺文緊接著拉丁字母，都沒問題。`º`、`ª` 算拉丁字母。單位符號（U+00B5 的 `µ` 或 `μ`、U+03A9 或 U+2126 的 `Ω`、U+212B 的 `Å`）只有當成單位時才不算混用，前面有沒有數字都可以：前面最多一個 ASCII 字首字母，後面最多一個 ASCII 字母，例如 `µs`、`9µs`、`10kΩ`；`µsers`、`2μsers`、`1Ωrders` 會被擋，整個字都是希臘文（例如 `5μέρες`）則沒有拉丁字母，不會被擋。有無點 `ı` 的土耳其文字會被擋：`line N: mixes Latin with letters of another script in one word; with --kb, write each word in one script.`
+- 連結的 host 有非 ASCII 字母或 `xn--` 開頭的標籤（host 先做百分比解碼，`。`、`．`、`｡` 當成 `.`）。沒有 IDNA 就沒辦法比對這種 host，所以直接擋下，不拿來比：`line N: links a host with non-ASCII letters or an xn-- label; with --kb, link only to plain ASCII host names.`
+
+拿來跟項目比對時，文字還會照讀者看到的樣子處理：內文的字元參照解碼，允許的排版標籤拿掉（`<b>`、`<code>`、`<sub>` 不留空白，其他留一個空白），轉成相容形式（先 NFKD 再 NFC），拿掉組合符號和看不見的字元，各種破折號都當成 `-`，長得像拉丁字母的西里爾和希臘字母（固定的一張表）換成拉丁字母。知識庫的文字也經過同樣的處理。下面這些問題排在格式問題之後、名稱 warning 之前，每行都寫出草稿的行號，但絕不重複項目的內容：
+
+- 任何項目的 evidence ID，或它開頭七個以上的十六進位字元，出現在草稿任何地方，包括程式碼區塊和 HTML 註解：`line N: names knowledge base evidence ev-1a2b3c4…; evidence IDs stay in the report.`
+- 草稿任何地方連到受限項目的 `locator`：直接寫出的網址（瀏覽器當成 `https://host` 的 `https:/host`、`https:\\host` 也算）、autolink、`href` 的值、`www.` 開頭的名稱、`//host/…` 這種沒寫協定的連結和 Markdown 連結網址，右括號後面緊接著文字也算；沒寫協定、直接寫出 locator 的 `host/path` 也算。Markdown 連結網址和參照定義裡用反斜線跳脫的標點會先還原（`secret\.plan` 開的是 `secret.plan`）；還原後剩下的反斜線，以及直接寫出的網址裡的反斜線，都跟瀏覽器一樣當成 `/`。直接寫出的網址也會還原跳脫字元後再比一次，因為它可能是引言、清單項目或標籤下一行裡的參照定義網址。比對看的是連到哪裡：`http` 當成 `https`；不看使用者資訊、port、query、fragment 和 host 結尾的點；百分比編碼會先解碼；空的、`.` 和 `..` 路徑段會先處理掉；路徑不分大小寫：`line N: links an internal knowledge base item; cite code public in this PR or leave it out.`
+- 不是程式碼的受限項目（例如 ticket 編號、討論串 ID），它的 `object.native_id` 以完整單字出現在草稿任何地方，包括程式碼區塊，不分大小寫（用 Unicode 大小寫轉換；單字邊界只看 ASCII 字母、數字和 `_`）。少於 3 個字元或全是數字的 ID 不找，因為會跟一般數字撞在一起。
+- `kb-check`、`--kb-request` 或傳輸腳本的 gap 代碼（例如 `kb_not_synced`）出現在內文裡，行內程式碼和連結網址不算：`line N: kb_not_synced is a report detail, not for the author.`
+- 從受限項目的 `excerpt` 照抄的文字：`line N: repeats text of an internal knowledge base item (ev-1a2b3c4…); restate it with code public in this PR or leave it out.` 兩邊都切成 token 來比：`µ` 和 `μ` 當成 `u`；大小寫、空白和換行、標點、引號，以及 `*`、`_`、`~` 這些強調符號都不算；一個英文字是一個 token，不用空白分詞的文字（漢字、假名、諺文、彝文、泰文、寮文、高棉文、緬甸文）每個字也各是一個 token。連續相同的 8 個英文字或 12 個這類字元就不會通過（混合時依比例計算）。摘錄短到湊不出這樣一段時，草稿重複整段摘錄、而且正規化後至少 20 個字元（英文字之間算一個空白，其他字元之間不算），也不會通過。
+- 摘錄裡像金鑰的值：16 個以上由 `A`–`Z`、`a`–`z`、`0`–`9`、`+`、`/`、`=`、`_`、`.`、`-` 組成、同時有字母和數字的一串（例如 access key），以及它被這些分隔符號切開後、本身就有 16 個字元以上的每一段（例如 JWT 的其中一段）。比對前先拿掉內文的排版標籤，再讓值和整份草稿都只留字母和數字、不分大小寫，所以 `AKIAIOSFODNN 7EXAMPLE`、`AKIAIOSFODNN-7EXAMPLE` 或拆成兩行，在內文或程式碼裡都一樣不會通過。只剩不到 12 個字母和數字的值不比對：`line N: repeats a key-like value of an internal knowledge base item (ev-1a2b3c4…); leave it out.`
+
+只有 `--head` 或 `--base` 的程式碼算公開，也只有這樣重複或連結才會放行。照抄的段落要在這兩個 commit 的某個檔案裡找到一模一樣的文字才放行：整段落在同一個片段裡（一段內文、一個行內程式碼，或程式碼區塊的一行），而且 `git grep -F` 找得到這段文字；或整段涵蓋同一個程式碼區塊裡的幾個完整行，而且有一個檔案依序有這幾行（去掉前後空白）。拆在好幾個行內程式碼裡，或分在檔案裡不相連的幾行，都不會通過。像金鑰的值，只有 `git grep -F` 找得到跟摘錄一字不差的寫法才放行。每次 `git grep` 都算一次，`--head` 和 `--base` 一樣算：超過 50 次、搜尋失敗或不在 repository 裡時，都當作找不到。locator 只有在項目是 `--head` 或 `--base` 的 `commit`、`file` 或 `symbol`，而且 locator 照原樣（還沒解碼）的路徑裡有那個完整 SHA 當作一段（permalink 就是這樣）時才放行，`foo%2F<sha>` 不算。沒帶 `--base` 時，base 的程式碼不算公開。只看物件類型和 revision 不會放行任何東西，evidence ID 也一律不會通過。`kb-check` 標成 `outward`、而且是 outward 請求傳回的項目，目前也算受限，草稿不重複知識庫傳回的任何內容；之後的 minor 版本可能會放行 outward 的文字。不帶 `--kb` 時，`check-draft` 檢查和輸出的內容都跟以前一樣。用法錯誤以 exit 2 結束：`--kb` 搭配其他指令、`--kb` 的值是空的，以及草稿也從標準輸入讀時寫 `--kb -`。
+
+它抓得到照抄，抓不到改寫。少於 16 個字元的金鑰，只有在照抄的段落或整段短摘錄裡才會被擋。有非 ASCII 字母的 host 會直接擋下，不拿來比對。混用文字的字會被擋，但整個字都是其他文字時，只靠那張長相對照表比對，表格以外長得像的字母不會轉換。沒寫協定也沒寫 `www.` 的 locator，只會用它的 `host/path` 去找。
+
 | 上限 | 值 |
 |---|---|
 | 本文長度 | 65,536 字元，GitHub 對 comment 和 review 本文的上限 |
 | 查找的名稱數 | 50 個，取本文中最先出現的不重複名稱；1.7.0 起 |
+| `--kb` 檔案 | 4 MiB；1.9.0 起 |
+| 確認公開文字時執行 `git grep` 的次數 | 50 次，`--head` 和 `--base` 合計；1.9.0 起 |
+| 多行引用比對的檔案數 | 每次搜尋 10 個，每個最多 1 MiB；1.9.0 起 |
 
 ### `list-profiles`
 

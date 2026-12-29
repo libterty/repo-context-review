@@ -199,6 +199,7 @@ Agent 的執行步驟見[維護專案設定檔](references/profiles.md#維護專
 | `--worktree` | `review` | 從 HEAD 比到工作區已追蹤的檔案，包含已暫存和未暫存的修改。 |
 | `--ascii` | `diagram` | 只用 ASCII 字元繪圖，不用框線字元。 |
 | `--kind KIND` | `check-draft` | 一定要帶。`summary` 或 `review`，指檔案是哪一份本文。見[發出前檢查草稿](#發出前檢查草稿)。 |
+| `--kb FILE` | `check-draft` | `repo-context-review-kb` 輸出存成的檔案。草稿重複或連到知識庫傳回的項目時不會通過。要放在草稿檔前面，草稿檔維持最後一個。 |
 | `-h`、`--help` | 所有指令 | 顯示用法後結束。 |
 | `-V`、`--version` | 所有指令 | 顯示版本後結束。 |
 
@@ -217,7 +218,7 @@ printf 'graph LR\n  A[Start] --> B[End]\n' | repo-context-review diagram --ascii
 
 ### 發出前檢查草稿
 
-`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。每份本文的最後一行必須是對應種類和這個 SHA 的隱藏標記，`<!-- repo-context-review summary sha=<SHA> -->` 或 `<!-- repo-context-review review sha=<SHA> -->`，沒有的話就不會通過。審查 PR 時也要帶 `--base`，值是 merge base 的完整 SHA（review JSON 的 `old`），變更刪掉的名稱也會到那裡找。它只檢查格式，不檢查內容對不對。另外，Fix prompt 以外用 backtick 包起來的名稱或路徑，如果在你執行它的 repository 裡審查的 commit 找不到，它會印出 warning，但不會因此不通過。
+`check-draft` 在 Agent 發出之前，檢查 PR summary 或 code review 本文是不是符合[寫作指引](references/writing.md#發到-pr-上的內容)的格式。通過時不輸出任何內容，以 exit 0 結束；沒通過時每個問題印一行，以 exit 1 結束。`--head` 是審查的 commit 的完整 SHA，Assessed commit 和 Reviewed commit 的連結都必須指到它。每份本文的最後一行必須是對應種類和這個 SHA 的隱藏標記，`<!-- repo-context-review summary sha=<SHA> -->` 或 `<!-- repo-context-review review sha=<SHA> -->`，沒有的話就不會通過。審查 PR 時也要帶 `--base`，值是 merge base 的完整 SHA（review JSON 的 `old`），變更刪掉的名稱也會到那裡找。它只檢查格式，不檢查內容對不對。另外，Fix prompt 以外用 backtick 包起來的名稱或路徑，如果在你執行它的 repository 裡審查的 commit 找不到，它會印出 warning，但不會因此不通過。帶 `--kb FILE`（`repo-context-review-kb` 輸出存成的檔案）時，草稿只要寫出知識庫的 evidence ID 或 gap 代碼、連到或提到知識庫的項目，或照抄項目內容（連續 8 個英文字或 12 個中文字，或像金鑰的值），就不會通過，只有 `--head` 或 `--base` 裡一模一樣的文字例外。這時草稿也只能是純 Markdown：隱藏標記和不帶屬性的排版標籤以外的 HTML、大部分字元參照、空連結、看不見的字元和雙向控制字元、拉丁字母混用其他文字的字，以及連到非 ASCII host 的連結，都會被擋。它抓得到照抄，抓不到改寫。見 [`check-draft`](docs/reference/json-and-cli.zh-TW.md#check-draft)。
 
 ```bash
 repo-context-review check-draft --kind summary --head 3f1c9a7e5b2d4f6081a3c5e7b9d1f3a5c7e9b1d3 --base 9c2e4a6b8d0f1e3a5c7b9d2f4a6c8e0b1d3f5a7c summary.md

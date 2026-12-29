@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::Use;
 use super::item::{self, Expect, Item, Repo};
-use super::request::Gap;
+use super::request::{self, Gap};
 
 /// The most bytes of an answer that are read. A real answer is far smaller: at most 200
 /// items, at most 32000 characters of excerpt altogether.
@@ -118,6 +118,36 @@ static INFORMATIVE: [Gap; 6] = [
         message: "More related items exist than were returned.",
     },
 ];
+
+/// Gaps the transport script adds itself when it refuses to send.
+const SCRIPT_GAPS: [&str; 2] = ["kb_endpoint_rejected", "kb_token_rejected"];
+
+/// Whether `code` is a gap this tool or the transport script can print: what `check-draft
+/// --kb` keeps out of a draft, since it describes the requester's run, not the change.
+pub fn is_gap_code(code: &str) -> bool {
+    let own = [
+        UNAVAILABLE,
+        ACCESS_DENIED,
+        VERSION_MISMATCH,
+        QUOTA_EXHAUSTED,
+        BAD_RESPONSE,
+        REVISION_MISMATCH,
+        ITEMS_DROPPED,
+        EXCERPT_OVER_LIMIT,
+        INCOMPLETE,
+        GAP_UNRECOGNIZED,
+        request::NOT_SYNCED,
+        request::REPO_NOT_MAPPED,
+        request::REPO_AMBIGUOUS,
+        request::NOTHING_TO_QUERY,
+        request::OBJECTS_TRUNCATED,
+    ];
+    own.iter()
+        .chain(&BLOCKING)
+        .chain(&INFORMATIVE)
+        .any(|gap| gap.code == code)
+        || SCRIPT_GAPS.contains(&code)
+}
 
 /// The request this answer is for: what the answer must agree with and how much it may hold.
 #[derive(Debug)]
