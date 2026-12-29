@@ -6,7 +6,7 @@ Apply this on every non-empty review, including reviews without the CLI. Start f
 |---|---|---|
 | Identity and access | Authentication requirement, role or object policy, tenant scope and default permissions | An existing policy test allows the intended role and denies an unrelated role |
 | Input and output | Documented schema, validation, parameter binding and encoding appropriate to the output | Unit tests cover valid and invalid data and the expected serialized form |
-| Data handling | Field allowlists, logs, errors, retention, secret references and transport settings | Synthetic data stays redacted in responses and logs |
+| Data handling | Field allowlists, logs, errors, retention, secret references and transport settings, and the gaps, counts and flags a cap produces ([caps](evidence.md#caps-truncation-and-gaps)) | Synthetic data stays redacted in responses and logs |
 | Dependencies | Manifest, resolved lockfile or SBOM and existing advisory or approved scanner report | Confirm the affected release was replaced in the actual build |
 | Build and deployment | Job identity, token scope, third-party action or artifact provenance, environment gates, the platform settings behind an environment, branch or tag that a trust policy names, and network defaults | Existing policy checks confirm only required permissions and approvals. A read-only API call shows that each [named gate](#gates-behind-trust-policies) exists and is protected |
 
@@ -87,7 +87,7 @@ Example for a fictional public project, `example-org/pinboard`, a self-hosted bo
 |---|---|---|
 | 身分與授權 | 登入要求、角色與物件權限、租戶範圍、預設權限 | 既有權限測試涵蓋允許與拒絕的角色 |
 | 輸入與輸出 | 資料格式、輸入驗證、參數綁定、輸出編碼 | 單元測試涵蓋有效與無效資料、預期的輸出格式 |
-| 資料保護 | 允許輸出的欄位、日誌、錯誤訊息、保存期限、密鑰引用與傳輸設定 | 用合成資料驗證回應與日誌有遮罩 |
+| 資料保護 | 允許輸出的欄位、日誌、錯誤訊息、保存期限、密鑰引用與傳輸設定，以及上限產生的 gap、計數和旗標（見[上限](evidence.md#上限截斷與-gap)） | 用合成資料驗證回應與日誌有遮罩 |
 | 套件弱點 | 依賴清單、鎖版檔或軟體物料清單（SBOM）、既有弱點公告或核准的掃描報告 | 核對實際建置產物已改用修正版本 |
 | 建置與部署 | 工作身分、權杖範圍、第三方元件來源、部署核准、信任政策指定的環境、分支或標籤在平台上的設定，以及網路預設值 | 用既有政策檢查確認權限與核准範圍。用唯讀 API 確認每個[被指定的關卡](#信任政策背後的部署關卡)存在而且有保護 |
 
