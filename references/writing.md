@@ -53,7 +53,7 @@ Both bodies use `<details>` sections so a reader can open only what they need. G
 
 - Put a blank line after `<summary>…</summary>`, and after `<dd>` if you indent with `<dl><dd>`, before any Markdown. Without it, lists, tables, fences and links show as raw text.
 - Put a blank line before `</details>` when the section ends with Markdown.
-- Inside `<summary>` write HTML only: `<code>` for badges, `<b>` for bold, `<a href="…">` for a link. Markdown there is not rendered. Escape `<` as `&lt;` inside HTML, such as `<code>🕐 &lt;10 Minutes</code>`.
+- Inside `<summary>` write HTML only: `<code>` for badges, `<b>` for bold, `<a href="…">` for a link; while the knowledge base is enabled, put the link in the section body as Markdown instead ([Drafts and posting](kb.md#drafts-and-posting)). Markdown inside `<summary>` is not rendered. Escape `<` as `&lt;` inside HTML, such as `<code>🕐 &lt;10 Minutes</code>`.
 - Use only tags GitHub keeps: `details`, `summary`, `code`, `b`, `sub`, `br`, `pre`, `a`, `dl`, `dd`. No styles, scripts or images.
 - A Mermaid fence inside `<details>` renders when the section is opened. Check it on the rendered page.
 
@@ -358,7 +358,7 @@ What the drafts do with them:
 
 - `<summary>…</summary>` 後面先空一行，用 `<dl><dd>` 縮排的話 `<dd>` 後面也要空一行，再接 Markdown。沒空行的話，條列、表格、程式碼區塊和連結都會變成原始文字。
 - 區塊最後是 Markdown 時，`</details>` 前面也要空一行。
-- `<summary>` 裡面只能寫 HTML：標籤用 `<code>`，粗體用 `<b>`，連結用 `<a href="…">`，寫 Markdown 不會顯示。HTML 裡的 `<` 要寫成 `&lt;`，例如 `<code>🕐 &lt;10 Minutes</code>`。
+- `<summary>` 裡面只能寫 HTML：標籤用 `<code>`，粗體用 `<b>`，連結用 `<a href="…">`；知識庫啟用時改用 Markdown 把連結寫在段落內文（見[草稿與發出](kb.md#草稿與發出)）。`<summary>` 裡寫 Markdown 不會顯示。HTML 裡的 `<` 要寫成 `&lt;`，例如 `<code>🕐 &lt;10 Minutes</code>`。
 - 只用 GitHub 會保留的標籤：`details`、`summary`、`code`、`b`、`sub`、`br`、`pre`、`a`、`dl`、`dd`。不要用 style、script 或圖片。
 - 放在 `<details>` 裡的 Mermaid 區塊，打開區塊就會顯示。要在 PR 頁面上確認。
 

@@ -9,10 +9,13 @@ Since 1.9.0, a review can ask a knowledge base service for evidence about the re
 The `repo-context-review` binary stays offline. Only the transport script `bin/repo-context-review-kb`, which `install user` puts beside it, connects, and only with a trusted config. Each request goes to `<endpoint>/v1/query` with your token and holds:
 
 - the repository named in your config for this checkout's remote, the audience, the model that receives the result, and the limits;
-- the revision: the merge base of the reviewed head with the default branch, never the head itself;
-- up to 50 changed file paths and names that already exist at that merge base.
+- the revision: the merge base of the reviewed head with the default branch. A head that is already in the default branch is its own merge base, so its SHA is then the revision;
+- at most 50 objects that exist at that merge base, which depend on the command:
+  - `map`: each `--term` found there as a whole word, and none without `--term`;
+  - `trace`: the traced name and each `--term` found there;
+  - `review`: changed file paths, the declarations on their changed lines, and each `--term` found there.
 
-It never sends the diff, the head commit's SHA, your working tree, a name that only the head has, or files the review skips, such as `.env*` and keys.
+It never sends the diff, the SHA of a head that is not yet in the default branch, your working tree, a name that only the head has, or files the review skips, such as `.env*` and keys.
 
 ## Requirements
 
@@ -95,7 +98,7 @@ If your skill is installed under `~/.agents` instead, use `~/.agents/skills/repo
 - The code review has no inline comments, because `check-draft` checks only the two bodies: each finding stays in the review body with its file:line link.
 - When you ask to post, the agent runs the script again. Every run that first printed `"enabled": true` must print `"enabled": true` again, with results and no failed one. So a held review is not posted, even when you ask, when `results` is empty (the repository is not in `repos` or not synced, as with `kb_repo_not_mapped` and `kb_not_synced`, there is nothing to query, or the token or endpoint was refused), when any result failed, or when the script fails. Fix the cause and review again. Switching the knowledge base off after the drafts were held does not release them: review again.
 - When the script could not run, such as when the PR head is not in your clone and the agent reads the PR through `gh`, and a config file exists, the agent holds the drafts as if the knowledge base were on. When you ask to post, it runs the script again. If that prints `"enabled": false`, the drafts are posted, since they used no item. If the head is missing, the agent asks before fetching it, and posts nothing when the script still cannot run.
-- For a PR review, the agent keeps each output of the script in its own `mktemp` file under `/tmp`, readable only by you, and deletes them at the end of the run. It writes the two drafts to `/tmp/repo-context-review-kb-draft.*` files and deletes them after posting or when you drop them, so held drafts stay until then. These are the only review files kept on disk.
+- The agent saves each output of the script that prints `"enabled": true`, from any map, trace or review, in its own `mktemp` file under `/tmp`, readable only by you, and keeps it until the conversation ends: every review in that conversation checks its drafts against all of them. If one is lost, or the agent opened a locator, no review is posted in that conversation; review again in a new one. The agent writes the two drafts to `/tmp/repo-context-review-kb-draft.*` files and deletes them after posting or when you drop them. It cannot tell when a conversation ends, so the saved outputs stay until you run the cleanup command in [Turn it off and remove it](#turn-it-off-and-remove-it).
 
 When the script prints `"enabled": false`, reviews and posting work exactly as before.
 
@@ -167,7 +170,7 @@ When the script exits non-zero, it prints why on stderr. The agent treats that r
 
 5. The script stays in each skill's `bin/`, and `install user` and the upgrade put it back. Without a config it connects to nothing. Removing the skill folders removes it with everything else.
 
-Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its saved outputs at the end of each run and its draft files after posting. An interrupted run can leave them behind, and so can a session that ends with drafts held; the script's folder can hold raw answers from the service. Remove them:
+Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its draft files after posting. The agent keeps its saved outputs until the conversation ends, and since it cannot tell when that is, they stay behind. Drafts stay too when a session ends with drafts held, and an interrupted run can leave the script's folder, which can hold raw answers from the service. Remove them all with this cleanup command:
 
 ```bash
 find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +

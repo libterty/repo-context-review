@@ -304,7 +304,7 @@ fn skill_md_gates_knowledge_base_posts_in_both_languages() {
             english,
             "## Knowledge base",
             [
-                "Before you print the drafts and delete the saved output",
+                "Before you print the drafts, check both drafts against every output saved in this conversation",
                 "non-empty `results`",
                 "unchanged",
                 "a path that does not run it",
@@ -315,7 +315,7 @@ fn skill_md_gates_knowledge_base_posts_in_both_languages() {
             chinese,
             "## 知識庫",
             [
-                "印出草稿、刪掉存下的輸出之前",
+                "印出草稿之前，先用這段對話裡存下的每一份輸出檢查兩份草稿",
                 "`results` 不是空的",
                 "沒有改過",
                 "沒有執行腳本的做法",
@@ -346,7 +346,7 @@ fn kb_md_gates_posts_on_both_checks_in_both_languages() {
             english,
             "## Drafts and posting",
             [
-                "Before you print the drafts, and before you delete the saved output",
+                "Before you print the drafts, run `check-draft` on both drafts once per file saved in this conversation",
                 "check-draft --kb \"$out\"",
                 "have not changed since",
                 "never from what you remember of the items",
@@ -355,7 +355,7 @@ fn kb_md_gates_posts_on_both_checks_in_both_languages() {
                 "`kb_nothing_to_query`",
                 "`kb_token_rejected`",
                 "`kb_endpoint_rejected`",
-                "for o in \"$out2\" \"$out2_trace\"",
+                "for o in \"$out2_map\" \"$out2\" \"$out2_trace\"",
             ],
         ),
         (
@@ -363,7 +363,7 @@ fn kb_md_gates_posts_on_both_checks_in_both_languages() {
             chinese,
             "## 草稿與發出",
             [
-                "印出草稿之前，也在刪掉存下的輸出之前",
+                "印出草稿之前，兩份草稿都要用這段對話裡存下的每個檔案各跑一次 `check-draft`",
                 "check-draft --kb \"$out\"",
                 "之後都沒有改過",
                 "不能憑記憶中的項目內容",
@@ -372,7 +372,7 @@ fn kb_md_gates_posts_on_both_checks_in_both_languages() {
                 "`kb_nothing_to_query`",
                 "`kb_token_rejected`",
                 "`kb_endpoint_rejected`",
-                "for o in \"$out2\" \"$out2_trace\"",
+                "for o in \"$out2_map\" \"$out2\" \"$out2_trace\"",
             ],
         ),
     ] {
@@ -426,7 +426,7 @@ fn skill_md_checks_every_saved_output_in_both_languages() {
             "Chinese",
             section(chinese, "## 知識庫", false),
             [
-                "每次腳本的輸出",
+                "印出 `\"enabled\": true` 的腳本輸出",
                 "每份存下的輸出各跑一次",
                 "每份新的輸出",
                 "不加 `--kb`",
@@ -451,10 +451,10 @@ fn kb_md_checks_every_saved_output_in_both_languages() {
             "English",
             section(english, "## Run the script", true),
             [
-                "save every script output",
-                "`trace` or `map`",
+                "every script output that prints `\"enabled\": true`",
+                "`map`, `trace` or `review`",
                 "in its own file",
-                "once per saved file",
+                "once per file saved in this conversation",
                 "every new output",
                 "without `--kb`",
                 "is not posted",
@@ -465,10 +465,10 @@ fn kb_md_checks_every_saved_output_in_both_languages() {
             "Chinese",
             section(chinese, "## 執行腳本", true),
             [
-                "每次腳本的輸出都要存",
-                "`trace` 或 `map`",
+                "印出 `\"enabled\": true` 的腳本輸出",
+                "`map`、`trace` 或 `review`",
                 "各自存進",
-                "每份存下的檔案各跑一次",
+                "存下的每個檔案各跑一次",
                 "每份新的輸出",
                 "不加 `--kb`",
                 "不會發出",
@@ -535,7 +535,7 @@ fn skill_md_closes_the_post_later_gaps_in_both_languages() {
         "at the end of a map or trace report",
         "with this review's arguments",
         "the run before posting is the one exception",
-        "never replaces it with a rerun",
+        "Never replace an earlier output with a rerun",
     ];
     let chinese_needles = [
         "沒有 inline comment",
@@ -544,7 +544,7 @@ fn skill_md_closes_the_post_later_gaps_in_both_languages() {
         "map 或 trace 報告的最後",
         "用這次審查的參數",
         "發出前那一次是唯一的例外",
-        "不能用重跑的結果代替",
+        "不要用重跑的結果代替先前的輸出",
     ];
     let english = section(english, "## Knowledge base", false);
     assert_post_later_rules("SKILL.md English", english, &english_needles);
@@ -652,7 +652,7 @@ fn kb_md_gates_every_retry_and_never_edits_a_posted_body() {
             "English",
             english,
             [
-                "for o in \"$out\" \"$out_trace\"; do",
+                "for o in \"$out_map\" \"$out\" \"$out_trace\"; do",
                 "An unknown run received no item",
                 "[Select the snapshot](../SKILL.md#select-the-snapshot)",
                 "Never edit or replace a posted body",
@@ -663,7 +663,7 @@ fn kb_md_gates_every_retry_and_never_edits_a_posted_body() {
             "Chinese",
             chinese,
             [
-                "for o in \"$out\" \"$out_trace\"; do",
+                "for o in \"$out_map\" \"$out\" \"$out_trace\"; do",
                 "狀態不明的執行沒有收到任何項目",
                 "[先固定比較範圍](../SKILL.md#先固定比較範圍)",
                 "已經發出的本文不要改也不要換掉",
@@ -758,4 +758,122 @@ fn skill_md_releases_unknown_runs_and_never_edits_posted_bodies() {
             needles[2]
         );
     }
+}
+
+/// One conversation-wide rule for knowledge base outputs, said the same way in SKILL.md and kb.md:
+/// every output that prints `"enabled": true` is saved and kept until the conversation ends,
+/// every review checks against all of them, and a lost output or an opened locator blocks posting.
+const CONVERSATION_RULE: [(&str, &str); 6] = [
+    ("until the conversation ends", "留到這段對話結束"),
+    (
+        "Every review in the conversation checks both drafts against every one of these files",
+        "這段對話裡的每次審查",
+    ),
+    (
+        "no review is posted in this conversation",
+        "這段對話裡不發出任何審查",
+    ),
+    (
+        "review again in a new conversation",
+        "請使用者在新的對話裡重新審查",
+    ),
+    (
+        "Never replace an earlier output with a rerun",
+        "不要用重跑的結果代替先前的輸出",
+    ),
+    (
+        "`research`, `refresh`, `suggest-rules`, `sync-profiles` or `upgrade`",
+        "`research`、`refresh`、`suggest-rules`、`sync-profiles` 和 `upgrade` 不用知識庫",
+    ),
+];
+
+/// Phrases of the old per-review bookkeeping that deleted outputs at the end of a run.
+const DELETES_OUTPUTS: [&str; 6] = [
+    "at the end of the run",
+    "delete the output files",
+    "Delete the output files",
+    "Delete the outputs",
+    "這次執行結束時全部刪掉",
+    "再刪掉這些輸出檔",
+];
+
+#[test]
+fn skill_md_keeps_every_enabled_output_until_the_conversation_ends() {
+    let text = std::str::from_utf8(SKILL_MD).expect("utf8");
+    let (english, chinese) = text
+        .split_once("# 從變更追到受影響的行為")
+        .expect("both language sections");
+    let english = section(english, "## Knowledge base", false);
+    let chinese = section(chinese, "## 知識庫", false);
+    for (en, zh) in CONVERSATION_RULE {
+        assert!(english.contains(en), "SKILL.md English lacks {en}");
+        assert!(chinese.contains(zh), "SKILL.md Chinese lacks {zh}");
+    }
+    for wrong in DELETES_OUTPUTS {
+        assert!(!english.contains(wrong), "SKILL.md English keeps {wrong}");
+        assert!(!chinese.contains(wrong), "SKILL.md Chinese keeps {wrong}");
+    }
+}
+
+#[test]
+fn kb_md_keeps_every_enabled_output_until_the_conversation_ends() {
+    let (english, chinese) = KB_MD
+        .split_once("# 使用知識庫證據")
+        .expect("both language sections");
+    for (en, zh) in CONVERSATION_RULE {
+        assert!(english.contains(en), "kb.md English lacks {en}");
+        assert!(chinese.contains(zh), "kb.md Chinese lacks {zh}");
+    }
+    for wrong in DELETES_OUTPUTS {
+        assert!(!english.contains(wrong), "kb.md English keeps {wrong}");
+        assert!(!chinese.contains(wrong), "kb.md Chinese keeps {wrong}");
+    }
+    assert!(
+        section(english, "## Items", false).contains("no review is posted in this conversation"),
+        "kb.md English lets an opened locator pass"
+    );
+    assert!(
+        section(chinese, "## 項目", false).contains("這段對話裡不發出任何審查"),
+        "kb.md Chinese lets an opened locator pass"
+    );
+}
+
+/// The run before posting sets its cleanup before the first rerun, so a failed rerun still
+/// removes every new output.
+#[test]
+fn kb_md_sets_the_pre_post_trap_before_the_reruns() {
+    let trap = "trap 'rm -f \"$out2\" \"${out2_map:-}\" \"${out2_trace:-}\"' EXIT";
+    let (english, chinese) = KB_MD
+        .split_once("# 使用知識庫證據")
+        .expect("both language sections");
+    for (language, half) in [("English", english), ("Chinese", chinese)] {
+        let trap_at = half
+            .find(trap)
+            .unwrap_or_else(|| panic!("kb.md {language} lacks {trap}"));
+        let rerun_at = half
+            .find("> \"$out2\" || exit 1")
+            .unwrap_or_else(|| panic!("kb.md {language} lacks the review rerun"));
+        assert!(
+            trap_at < rerun_at,
+            "kb.md {language} sets the trap too late"
+        );
+    }
+}
+
+/// writing.md sends a `<summary>` link to the section body while the knowledge base is enabled.
+#[test]
+fn writing_md_moves_summary_links_out_while_the_knowledge_base_is_enabled() {
+    let (english, chinese) = WRITING_MD
+        .split_once("# 寫出讓人看得懂、能直接動手的報告和 PR comment")
+        .expect("both language sections");
+    assert!(
+        english.contains("while the knowledge base is enabled, put the link in the section body as Markdown instead ([Drafts and posting](kb.md#drafts-and-posting))"),
+        "writing.md English lacks the knowledge base link rule"
+    );
+    assert!(
+        chinese.contains(
+            "知識庫啟用時改用 Markdown 把連結寫在段落內文（見[草稿與發出](kb.md#草稿與發出)）"
+        ),
+        "writing.md Chinese lacks the knowledge base link rule"
+    );
 }
