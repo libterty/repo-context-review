@@ -45,7 +45,7 @@ Once the policy is applied, anyone who can push a branch can add a job with `env
 
 ## Report
 
-List only supported regressions as findings. Include the affected control, scope, changed and consuming locations, prior and current behavior, evidence, impact, suggested mitigation and a safe regression test. Separate the source's severity from your assessment of change impact. Label unresolved questions with the missing evidence. State what you checked and which reports were unavailable. Never claim a clean scan from missing evidence.
+List only supported regressions as findings. Include the affected control, scope, changed and consuming locations, prior and current behavior, evidence, impact, suggested mitigation and a safe regression test. Separate the source's severity from your assessment of change impact, and label that impact as [finding severity](report.md#finding-severity) says: a hard trigger from untrusted input or a short race window does not lower it. Label unresolved questions with the missing evidence. State what you checked and which reports were unavailable. Never claim a clean scan from missing evidence.
 
 ## Threat model in project profiles
 
@@ -125,7 +125,7 @@ gh api repos/example-org/payments-api/environments --jq '.environments[].name'
 
 ## 回報
 
-只有具體證據支持且由本次引入或惡化的問題才列為發現。附上保護措施、影響範圍、變更與使用端位置、前後行為、依據、影響、修法及安全的回歸測試。公告嚴重度和本次變更的影響分開寫。待確認項目要寫清楚缺哪份證據。列明已查範圍和未取得的報告，沒有資料時不可宣稱掃描通過。
+只有具體證據支持且由本次引入或惡化的問題才列為發現。附上保護措施、影響範圍、變更與使用端位置、前後行為、依據、影響、修法及安全的回歸測試。公告嚴重度和本次變更的影響分開寫，影響依 [Finding 嚴重度](report.md#finding-嚴重度)標示：觸發條件來自不受信任的輸入而且很難觸發，或 race 的時間窗很短，都不能降級。待確認項目要寫清楚缺哪份證據。列明已查範圍和未取得的報告，沒有資料時不可宣稱掃描通過。
 
 ## 專案設定檔的威脅模型
 
