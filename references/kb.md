@@ -24,7 +24,7 @@ out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 | `{"enabled": false}` | off | Review as usual. Add no line about the knowledge base. |
 | `{"enabled": false, "reason": …, "detail": …}` | off | Review as usual. Add `Knowledge base: off (<reason>).` after the coverage line, such as `config_rejected`, `admin_disabled` or `endpoint_not_allowed`. |
 | `{"enabled": true, "gaps": […], "results": […]}` | enabled | Enabled even when `results` is empty or every result failed. Use the items as below, and hold posts ([Drafts and posting](#drafts-and-posting)). |
-| a non-zero exit, or no output | unknown | Name the failure in the `Knowledge base:` line. Treat the knowledge base as enabled when `~/.config/repo-context-review/kb.json` or `/etc/repo-context-review/kb.json` exists, and as off otherwise. |
+| a non-zero exit, or no output | unknown | Name the failure in the `Knowledge base:` line. Treat the knowledge base as enabled when `~/.config/repo-context-review/kb.json`, the same file under your home in the password database (`~$(id -un)`, which the script uses), or `/etc/repo-context-review/kb.json` exists, and as off otherwise. |
 
 The same unknown state applies when the review runs without the binary (through `gh`) while the script exists. Only `"enabled": true` and that fallback hold posts; a refused config does not.
 
@@ -112,7 +112,7 @@ out=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 | `{"enabled": false}` | 關閉 | 照平常審查，不寫知識庫那一行。 |
 | `{"enabled": false, "reason": …, "detail": …}` | 關閉 | 照平常審查，在查核範圍那一行後面加 `知識庫：關閉（<reason>）。`，例如 `config_rejected`、`admin_disabled` 或 `endpoint_not_allowed`。 |
 | `{"enabled": true, "gaps": […], "results": […]}` | 啟用 | `results` 是空的、或每個結果都失敗，也算啟用。照下面的方式使用項目，並暫停發出（見[草稿與發出](#草稿與發出)）。 |
-| exit code 不是 0，或沒有輸出 | 不明 | 在 `知識庫：` 那一行寫出失敗原因。`~/.config/repo-context-review/kb.json` 或 `/etc/repo-context-review/kb.json` 存在時當成啟用，都不存在就當成關閉。 |
+| exit code 不是 0，或沒有輸出 | 不明 | 在 `知識庫：` 那一行寫出失敗原因。`~/.config/repo-context-review/kb.json`、密碼資料庫裡的家目錄（`~$(id -un)`，腳本用的就是這個）下的同一個檔案，或 `/etc/repo-context-review/kb.json`，只要有一個存在就當成啟用，都不存在才當成關閉。 |
 
 腳本存在、但這次審查沒有跑 binary（改用 `gh`）時，也算狀態不明。只有 `"enabled": true` 和上面的退路會暫停發出；設定檔被拒絕不會。
 
