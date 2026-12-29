@@ -133,16 +133,17 @@ env -u XDG_CONFIG_HOME HOME="$home" ~/.claude/skills/repo-context-review/bin/rep
 
 ## 關閉與移除
 
-1. 刪掉設定檔，位置在[設定](#設定)第 1 步查到的家目錄底下。下一次執行就會關閉。
+1. 先記下設定檔裡 `token_file` 的路徑，再刪掉設定檔。設定檔在[設定](#設定)第 1 步查到的家目錄底下，刪掉後下一次執行就會關閉。
 
    ```bash
+   token=$(jq -r .token_file "$home/.config/repo-context-review/kb.json")
    rm "$home/.config/repo-context-review/kb.json"
    ```
 
-2. 刪掉 token 檔，並請管理者撤銷這個 token。
+2. 刪掉 token 檔，並請管理者撤銷這個 token。`token_file` 不在預設位置時，這個指令刪的就是你設定的那個路徑。
 
    ```bash
-   rm "$home/.config/repo-context-review/token"
+   rm "$token"
    ```
 
 3. 管理者要替所有使用者關閉，就在 `/etc/repo-context-review/kb.json` 寫 `{"disabled": true}`，或連同使用者的檔案一起刪掉這個檔案。

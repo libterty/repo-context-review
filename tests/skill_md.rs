@@ -355,7 +355,7 @@ fn kb_md_gates_posts_on_both_checks_in_both_languages() {
                 "`kb_nothing_to_query`",
                 "`kb_token_rejected`",
                 "`kb_endpoint_rejected`",
-                "--kb \"$out2\"",
+                "for o in \"$out2\" \"$out2_trace\"",
             ],
         ),
         (
@@ -372,7 +372,7 @@ fn kb_md_gates_posts_on_both_checks_in_both_languages() {
                 "`kb_nothing_to_query`",
                 "`kb_token_rejected`",
                 "`kb_endpoint_rejected`",
-                "--kb \"$out2\"",
+                "for o in \"$out2\" \"$out2_trace\"",
             ],
         ),
     ] {
@@ -565,7 +565,7 @@ fn kb_md_closes_the_post_later_gaps_in_both_languages() {
         "the run before posting is the one exception",
         "git remote get-url --all <remote>",
         "git remote get-url --all --push <remote>",
-        "--kb \"$out2\" \"$summary\"",
+        "--kind review --head \"$HEAD\" --base \"$OLD\" --kb \"$o\" \"$review\"",
     ];
     let chinese_needles = [
         "沒有 inline comment",
@@ -577,7 +577,7 @@ fn kb_md_closes_the_post_later_gaps_in_both_languages() {
         "發出前那一次是唯一的例外",
         "git remote get-url --all <remote>",
         "git remote get-url --all --push <remote>",
-        "--kb \"$out2\" \"$summary\"",
+        "--kind review --head \"$HEAD\" --base \"$OLD\" --kb \"$o\" \"$review\"",
     ];
     assert_post_later_rules("kb.md English", english, &english_needles);
     assert_post_later_rules("kb.md Chinese", chinese, &chinese_needles);

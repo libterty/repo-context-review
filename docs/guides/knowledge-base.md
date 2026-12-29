@@ -133,16 +133,17 @@ When it is on but nothing came back, the output has gaps instead:
 
 ## Turn it off and remove it
 
-1. Delete your config, under the home folder from step 1 of [Set it up](#set-it-up). The client is off from the next run.
+1. Note the `token_file` path from your config, then delete the config, under the home folder from step 1 of [Set it up](#set-it-up). The client is off from the next run.
 
    ```bash
+   token=$(jq -r .token_file "$home/.config/repo-context-review/kb.json")
    rm "$home/.config/repo-context-review/kb.json"
    ```
 
-2. Delete the token file, and ask the administrator to revoke the token.
+2. Delete the token file, and ask the administrator to revoke the token. This removes the path your config named, also when `token_file` is not the default.
 
    ```bash
-   rm "$home/.config/repo-context-review/token"
+   rm "$token"
    ```
 
 3. An administrator switches it off for every user with `{"disabled": true}` in `/etc/repo-context-review/kb.json`, or by deleting that file along with the users' files.

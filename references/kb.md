@@ -94,16 +94,18 @@ While the knowledge base is enabled:
 
 - An unknown run has no valid output to pass to `--kb`, and no item was received from it. When no output was saved at all, check both drafts without `--kb` before you print them. When the user asks to post, run each unknown run again with this review's arguments (in a review through `gh` only, run the script once with them), and apply the gate and the checks below.
 - When the user asks to post, post only drafts that passed those checks and have not changed since. If a draft must change after the saved outputs are gone, rewrite it only from code public in the PR, never from what you remember of the items.
-- Before posting, run the script again for every run you saved and every unknown run, with the same arguments, each into a new `mktemp` file: the run before posting is the one exception to not retrying. Post only if every new output prints `"enabled": true`, a non-empty `results` and no result with `status` `failed`; otherwise post nothing and say why. An empty `results` means the script sent nothing, as with `kb_not_synced`, `kb_repo_not_mapped`, `kb_nothing_to_query`, `kb_token_rejected` or `kb_endpoint_rejected`, so there would be no items to check against. So in a repository that is not in `repos` or not synced, the review is not posted: tell the user to fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them either: the new output is not `"enabled": true`, so tell the user to review again. Then follow [Publish the summary and the review](writing.md#publish-the-summary-and-the-review), and check each draft against every new output before you post it:
+- Before posting, run the script again for every run you saved and every unknown run, with the same arguments, each into a new `mktemp` file: the run before posting is the one exception to not retrying. Post only if every new output prints `"enabled": true`, a non-empty `results` and no result with `status` `failed`; otherwise post nothing and say why. A run that exits non-zero or prints nothing, or no new output at all, also means nothing is posted. An empty `results` means the script sent nothing, as with `kb_not_synced`, `kb_repo_not_mapped`, `kb_nothing_to_query`, `kb_token_rejected` or `kb_endpoint_rejected`, so there would be no items to check against. So in a repository that is not in `repos` or not synced, the review is not posted: tell the user to fix the mapping or the sync and review again. Switching the knowledge base off after the drafts were held does not release them either: the new output is not `"enabled": true`, so tell the user to review again. Then follow [Publish the summary and the review](writing.md#publish-the-summary-and-the-review), and check both drafts against every new output before you post either of them:
 
 ```bash
 out2=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out2"
 out2_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" trace "NAME" --head "$HEAD" > "$out2_trace"
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2" "$summary" &&
-  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2_trace" "$summary" &&
-  gh api … -F body=@"$summary"
+for o in "$out2" "$out2_trace"; do
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
+    "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
+done
+gh api … -F body=@"$summary"
 ```
 
 - If either draft fails, post neither. Rewrite what it lists from code public in the PR, without the knowledge base content, and check again. Delete the output files when you are done, and the draft files once they are posted.
@@ -206,16 +208,18 @@ test -e ~/.config/repo-context-review/kb.json ||
 
 - 狀態不明的那次執行沒有能交給 `--kb` 的有效輸出，也沒有從它收到任何項目。完全沒有存下任何輸出時，印出草稿之前兩份都不加 `--kb` 檢查。使用者要求發出時，狀態不明的每一次都用這次審查的參數再跑一次（只用 `gh` 審查時，用這些參數跑一次腳本），照下面的條件和檢查處理。
 - 使用者要求發出時，只發通過那些檢查、之後都沒有改過的草稿。存下的輸出刪掉之後草稿還得改的話，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。
-- 發出前，把存下來的每一次執行和狀態不明的每一次執行，都用同樣的參數再跑一次腳本，各自寫進新的 `mktemp` 檔案：發出前那一次是唯一的例外，其他時候都不重跑。每份新的輸出都要是 `"enabled": true`、`results` 不是空的，而且沒有任何結果的 `status` 是 `failed`，才可以發；否則什麼都不發，並說明原因。`results` 是空的代表腳本什麼都沒送出，例如遇到 `kb_not_synced`、`kb_repo_not_mapped`、`kb_nothing_to_query`、`kb_token_rejected` 或 `kb_endpoint_rejected`，這時沒有項目可以拿來比對。所以 repo 不在 `repos` 裡或還沒同步時，審查不會發出：請使用者修好對應或同步，再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出：新的輸出不是 `"enabled": true`，請使用者重新審一次。接著照[發出 summary 和 review](writing.md#發出-summary-和-review)做，每份草稿發出前都要用每份新的輸出檢查過：
+- 發出前，把存下來的每一次執行和狀態不明的每一次執行，都用同樣的參數再跑一次腳本，各自寫進新的 `mktemp` 檔案：發出前那一次是唯一的例外，其他時候都不重跑。每份新的輸出都要是 `"enabled": true`、`results` 不是空的，而且沒有任何結果的 `status` 是 `failed`，才可以發；否則什麼都不發，並說明原因。有任何一次執行的 exit code 不是 0 或沒有輸出，或是一份新的輸出都沒有，也一樣不發。`results` 是空的代表腳本什麼都沒送出，例如遇到 `kb_not_synced`、`kb_repo_not_mapped`、`kb_nothing_to_query`、`kb_token_rejected` 或 `kb_endpoint_rejected`，這時沒有項目可以拿來比對。所以 repo 不在 `repos` 裡或還沒同步時，審查不會發出：請使用者修好對應或同步，再審一次。草稿暫停之後才關掉知識庫，也不會讓已經暫停的草稿發出：新的輸出不是 `"enabled": true`，請使用者重新審一次。接著照[發出 summary 和 review](writing.md#發出-summary-和-review)做，兩份草稿都要用每份新的輸出檢查過，才可以發出其中任何一份：
 
 ```bash
 out2=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" review --base "$BASE" --head "$HEAD" > "$out2"
 out2_trace=$(mktemp /tmp/repo-context-review-kb-out.XXXXXX)
 "$KB" trace "NAME" --head "$HEAD" > "$out2_trace"
-"$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2" "$summary" &&
-  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$out2_trace" "$summary" &&
-  gh api … -F body=@"$summary"
+for o in "$out2" "$out2_trace"; do
+  "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
+    "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
+done
+gh api … -F body=@"$summary"
 ```
 
 - 只要有一份沒通過，兩份都不發。根據 PR 裡公開的程式碼，把列出的地方拿掉知識庫的內容重寫，再檢查一次。輸出檔用完就刪掉，草稿檔發出後也刪掉。

@@ -12,7 +12,9 @@ fn read(relative: &str) -> String {
 }
 
 /// Needles both guides carry word for word.
-const GUIDE_NEEDLES: [&str; 19] = [
+const GUIDE_NEEDLES: [&str; 21] = [
+    "token=$(jq -r .token_file",
+    "rm \"$token\"",
     "~/.config/repo-context-review/kb.json",
     "/etc/repo-context-review/kb.json",
     "chmod 600",
