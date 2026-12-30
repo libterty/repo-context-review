@@ -59,16 +59,17 @@ impl Locations {
         locations
     }
 
-    /// Test-only build (`test-kb-config`): an absolute `path` replaces the user's config path.
-    /// Nothing else changes: the user stays the owner of `HOME`, the administrator's file still
+    /// Test-only build (`test-kb-config`): an absolute `path` replaces the user's config path,
+    /// and any other value (relative or empty) leaves no user config, so a mistyped override
+    /// never falls back to the real one. Nothing else changes: the user stays the owner of `HOME`, the administrator's file still
     /// wins, and the file and its token pass the same trust rules. Without a trusted user
     /// there is no user config to replace.
     #[cfg(feature = "test-kb-config")]
     fn with_test_config(mut self, path: Option<OsString>) -> Locations {
-        let path = path.map(PathBuf::from).filter(|path| path.is_absolute());
-        if let (Some(path), Some(_)) = (path, self.trusted_uid) {
-            self.user = Some(path);
-        }
+        let Some(path) = path.map(PathBuf::from) else {
+            return self;
+        };
+        self.user = (path.is_absolute() && self.trusted_uid.is_some()).then_some(path);
         self
     }
 
@@ -1107,13 +1108,15 @@ mod tests {
         use super::*;
 
         #[test]
-        fn an_absolute_path_replaces_the_user_path_and_a_relative_one_does_not() {
+        fn an_absolute_path_replaces_the_user_path_and_a_relative_one_leaves_none() {
             let s = setup();
             let other = s.base().join("other.json");
             let got = s.locations().with_test_config(Some(other.clone().into()));
             assert_eq!(got.user, Some(other));
             let got = s.locations().with_test_config(Some("rel.json".into()));
-            assert_eq!(got.user, Some(s.user_path()));
+            assert_eq!(got.user, None);
+            let got = s.locations().with_test_config(Some("".into()));
+            assert_eq!(got.user, None);
             let got = s.locations().with_test_config(None);
             assert_eq!(got.user, Some(s.user_path()));
         }

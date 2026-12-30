@@ -42,3 +42,4 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: rustup target add aarch64-apple-darwin
       - run: cargo test --locked --target aarch64-apple-darwin
+      - run: cargo test --locked --features test-kb-config --target aarch64-apple-darwin

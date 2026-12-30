@@ -160,7 +160,7 @@ mod test_build {
     }
 
     #[test]
-    fn a_relative_override_is_ignored() {
+    fn a_relative_override_leaves_no_user_config() {
         let fx = Fixture::init("work");
         write_override(&fx);
         let plan = kb::stdout_json(&run_with(&fx, Path::new("override/kb.json")));
