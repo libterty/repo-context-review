@@ -1245,6 +1245,7 @@ fn an_evidence_citation_without_an_enabled_output_fails() {
 // ---- one copied-text pass, one grep budget ----
 
 /// Runs the binary with a `git` in front of the real one that logs each `grep` it is asked for.
+#[cfg(unix)]
 fn grep_calls(r: &Repo, doc: &Value, kb: &Value) -> (Failure, usize) {
     let wrapper = r.fx.root().join("wrapper");
     std::fs::create_dir_all(&wrapper).expect("wrapper dir");
@@ -1286,6 +1287,7 @@ fn grep_calls(r: &Repo, doc: &Value, kb: &Value) -> (Failure, usize) {
     (out, calls)
 }
 
+#[cfg(unix)]
 #[test]
 fn many_copied_fields_share_one_grep_budget() {
     let r = repo();
@@ -1403,6 +1405,7 @@ fn control_characters_in_export_text_never_reach_the_output_raw() {
 
 /// Rewrites a commit graph file so that `child` has `parent` as its first parent, and so that
 /// `child` and the commits listed after it have the generation numbers that makes Git believe it.
+#[cfg(unix)]
 fn forge_parent(graph: &std::path::Path, child: &str, parent: &str, generations: &[(&str, u32)]) {
     let mut data = std::fs::read(graph).expect("read graph");
     let be = |data: &[u8], at: usize, len: usize| {
@@ -1441,6 +1444,7 @@ fn forge_parent(graph: &std::path::Path, child: &str, parent: &str, generations:
     std::fs::write(graph, data).expect("write graph");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_forged_commit_graph_cannot_fake_the_ancestry() {
     let r = repo();
