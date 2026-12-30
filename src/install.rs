@@ -75,6 +75,9 @@ const SCRIPTS: [(&str, &[u8]); 3] = [
 pub fn run(target: Target) -> Result<Vec<PathBuf>, String> {
     match target {
         Target::User => {
+            if cfg!(feature = "test-kb-config") {
+                return Err("This is a test-only build (cargo feature test-kb-config) and cannot be installed; build without the feature.".to_owned());
+            }
             let home = std::env::home_dir()
                 .filter(|path| !path.as_os_str().is_empty())
                 .ok_or("Cannot determine the home directory")?;

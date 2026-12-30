@@ -1,5 +1,7 @@
 //! `install user` and `install project`: embedded docs, the copied binary, and every refusal.
-
+//! A `test-kb-config` build refuses `install user` (tested in `kb_test_config.rs`), so these
+//! run only in the default build.
+#![cfg(not(feature = "test-kb-config"))]
 // Tests spawn the binary and write fixture files, which the crate bans in src/.
 #![allow(clippy::disallowed_methods)]
 

@@ -55,6 +55,7 @@ jobs:
       # The runner's rustup reads rust-toolchain.toml and installs the pinned version.
       - run: rustup target add ${{ matrix.target }}
       - run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo test --locked --features test-kb-config --target ${{ matrix.target }}
 
   rust-lint:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -69,6 +70,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy --all-targets --locked --features test-kb-config -- -D warnings
       # ubuntu-latest ships shellcheck.
       - run: shellcheck scripts/repo-context-review-upgrade scripts/repo-context-review-stale-profiles scripts/repo-context-review-kb
 
