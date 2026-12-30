@@ -29,6 +29,9 @@ use crate::git::Git;
 
 /// The administrator's file.
 pub const ADMIN_PATH: &str = "/etc/repo-context-review/kb.json";
+/// The variable only a `test-kb-config` build reads.
+#[cfg(feature = "test-kb-config")]
+const TEST_CONFIG_VAR: &str = "RCR_TEST_KB_CONFIG";
 /// The default wait, in milliseconds, when the config has no `deadline_ms`.
 pub const DEFAULT_DEADLINE_MS: u32 = 5000;
 const MAX_DEADLINE_MS: u32 = 60_000;
@@ -47,10 +50,26 @@ pub struct Locations {
 impl Locations {
     /// The fixed places, from `HOME` and `XDG_CONFIG_HOME`.
     pub fn standard() -> Locations {
-        Locations::from_env(
+        let locations = Locations::from_env(
             std::env::var_os("HOME"),
             std::env::var_os("XDG_CONFIG_HOME"),
-        )
+        );
+        #[cfg(feature = "test-kb-config")]
+        let locations = locations.with_test_config(std::env::var_os(TEST_CONFIG_VAR));
+        locations
+    }
+
+    /// Test-only build (`test-kb-config`): an absolute `path` replaces the user's config path.
+    /// Nothing else changes: the user stays the owner of `HOME`, the administrator's file still
+    /// wins, and the file and its token pass the same trust rules. Without a trusted user
+    /// there is no user config to replace.
+    #[cfg(feature = "test-kb-config")]
+    fn with_test_config(mut self, path: Option<OsString>) -> Locations {
+        let path = path.map(PathBuf::from).filter(|path| path.is_absolute());
+        if let (Some(path), Some(_)) = (path, self.trusted_uid) {
+            self.user = Some(path);
+        }
+        self
     }
 
     /// Only `XDG_CONFIG_HOME` (when absolute) and `HOME` choose the user's path; the trust
@@ -1081,5 +1100,48 @@ mod tests {
         assert_eq!(user_path(None, None), None);
         assert_eq!(user_path(None, Some(PathBuf::from("rel"))), None);
         assert_eq!(user_path(None, Some(PathBuf::new())), None);
+    }
+
+    #[cfg(feature = "test-kb-config")]
+    mod test_config {
+        use super::*;
+
+        #[test]
+        fn an_absolute_path_replaces_the_user_path_and_a_relative_one_does_not() {
+            let s = setup();
+            let other = s.base().join("other.json");
+            let got = s.locations().with_test_config(Some(other.clone().into()));
+            assert_eq!(got.user, Some(other));
+            let got = s.locations().with_test_config(Some("rel.json".into()));
+            assert_eq!(got.user, Some(s.user_path()));
+            let got = s.locations().with_test_config(None);
+            assert_eq!(got.user, Some(s.user_path()));
+        }
+
+        #[test]
+        fn nothing_is_replaced_without_a_trusted_user() {
+            let s = setup();
+            let mut locations = s.locations();
+            locations.user = None;
+            locations.trusted_uid = None;
+            let got = locations.with_test_config(Some(s.base().join("o.json").into()));
+            assert_eq!(got.user, None);
+        }
+
+        #[test]
+        fn the_admin_file_still_switches_the_override_off() {
+            let s = setup();
+            let other = s.base().join("other.json");
+            s.put(&other, &s.valid().to_string());
+            s.put(&s.admin_path(), r#"{"disabled": true}"#);
+            let locations = s.locations().with_test_config(Some(other.into()));
+            assert!(matches!(
+                load(&locations, &s.repo),
+                Loaded::Disabled {
+                    code: "admin_disabled",
+                    ..
+                }
+            ));
+        }
     }
 }

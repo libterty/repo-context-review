@@ -24,6 +24,12 @@ tree-sitter-typescript = "0.23.2"
 unicode-ident = "1.0.27"
 unicode-normalization = "0.1.26"
 
+[features]
+# Test-only: the binary reads the user's knowledge base config from RCR_TEST_KB_CONFIG, so the
+# knowledge-platform baseline can point `repo-context-review-kb` at a loopback stub. Off by
+# default and never enabled by a release or an install: see docs/guides/knowledge-base.md.
+test-kb-config = []
+
 [lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"

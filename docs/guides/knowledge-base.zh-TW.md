@@ -115,6 +115,10 @@ skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.ag
 {"allowed_endpoints": ["https://kb.example.com"]}
 ```
 
+## 測試用建置
+
+用 cargo feature `test-kb-config` 建出的版本，會從 `RCR_TEST_KB_CONFIG` 指定的絕對路徑讀使用者設定檔，讓 knowledge-platform 的 baseline 可以把 `repo-context-review-kb` 指向本機的 stub，不用動你的 `~/.config`。它只給那個 baseline 用：這個 feature 預設關閉，release、CI 發佈 job 和 `install user` 都不會啟用或安裝它；預設的 binary 和隨附的腳本裡沒有讀這個變數的程式碼（測試兩者都檢查）。這個檔案和它的 token 仍要通過上面所有信任規則，管理者的 `/etc/repo-context-review/kb.json` 也仍然可以把它關掉。如果你自己用這個 feature 建置，不要安裝結果。
+
 ## 疑難排解
 
 因為某個原因而關閉時，查詢計畫會是 `"enabled": false`，加上 `reason` 和 `detail`：

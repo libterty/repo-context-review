@@ -115,6 +115,10 @@ or allows only listed endpoints, compared as exact strings:
 {"allowed_endpoints": ["https://kb.example.com"]}
 ```
 
+## Test build
+
+A build with the cargo feature `test-kb-config` reads the user's config from the absolute path in `RCR_TEST_KB_CONFIG`, so the knowledge-platform baseline can point `repo-context-review-kb` at a loopback stub without touching your `~/.config`. It exists for that baseline only: the feature is off by default, no release, CI publish job or `install user` enables or installs it, and the default binary and the shipped script contain no code that reads the variable (tests check both). The file and its token still pass every trust rule above, and the administrator's `/etc/repo-context-review/kb.json` can still switch it off. If you build with that feature yourself, do not install the result.
+
 ## Troubleshooting
 
 When the client is off for a reason, the plan says `"enabled": false` with a `reason` and a `detail`:

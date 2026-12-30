@@ -8,13 +8,14 @@ SHELL := bash
 
 help:
 	@echo "make check  run every check below (CI runs the same ones)"
-	@echo "make test   cargo test --locked"
+	@echo "make test   cargo test --locked and again with --features test-kb-config"
 	@echo "make lint   cargo fmt --check, clippy with warnings denied, shellcheck"
 	@echo "make deny   cargo deny check (advisories, licenses, bans, sources)"
 
 # CI job: rust-test (one run per platform; locally, your own platform)
 test:
 	cargo test --locked
+	cargo test --locked --features test-kb-config
 
 # CI job: rust-lint
 lint:
