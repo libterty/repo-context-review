@@ -160,7 +160,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--limit` | Items per list, an integer from 1 to 200, default 24. It changes what is shown, not what is scanned |
 | `--ascii` | `diagram` only. Draw with ASCII characters instead of box-drawing characters |
 | `--kind` | `check-draft` only, and required there. Since 1.6.0. `summary` or `review`: which body FILE is |
-| `--kb` | `check-draft` only. Since 1.9.0. A file: the saved standard output of [`repo-context-review-kb`](#repo-context-review-kb). The draft fails when it repeats or points at an item the knowledge base returned; see [`check-draft`](#check-draft). `-` reads it from standard input, only when the draft is a file. With any other command it exits 2 |
+| `--kb` | `check-draft` and `check-findings` only. Since 1.9.0. A file: the saved standard output of [`repo-context-review-kb`](#repo-context-review-kb). The draft fails when it repeats or points at an item the knowledge base returned; see [`check-draft`](#check-draft). With `check-findings`, the free text fields fail when they repeat one; see [`check-findings`](#check-findings). `-` reads it from standard input, only when the draft is a file. With any other command it exits 2 |
 | `--profile` | `review` only. Since 1.4.0. A profile file, relative to the current directory. Only this file is read for `profile_rules` and no profile is looked up by remote. It must be a regular file (not a symlink) of at most 512 KiB in UTF-8, or the run exits 1. It is read only when the review has a changed file |
 | `--kb-request` | `map`, `trace`, `review` only. Since 1.9.0. Prints the knowledge base request instead of the report; see [`--kb-request`](#--kb-request). With any other command it exits 2 |
 | `--status` | `kb-check` only. Since 1.9.0. An integer from 100 to 599: the HTTP status of the answer. Give this or `--transport-error` |
@@ -170,7 +170,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--use` | `kb-check` only. Since 1.9.0. `internal` (default) or `outward`: which request the answer is for |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base`, `--kb` and a file; any other flag exits 2, and `--kind` or `--kb` with any other command exits 2. `kb-check` takes only `--status`, `--transport-error`, `--request`, `--revision`, `--use` and a file; those five flags with any other command exit 2. `check-findings` takes only a file, which is required (it never reads standard input); any flag with it exits 2.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base`, `--kb` and a file; any other flag exits 2, and `--kind` with any other command exits 2, as does `--kb` with any command but `check-draft` and `check-findings`. `kb-check` takes only `--status`, `--transport-error`, `--request`, `--revision`, `--use` and a file; those five flags with any other command exit 2. `check-findings` takes only `--kb` and a file, which is required (it never reads standard input); any other flag with it exits 2.
 
 | Limit | Value |
 |---|---|
@@ -398,18 +398,34 @@ It catches copied text, not paraphrase. A secret shorter than 16 characters fail
 
 ### `check-findings`
 
-Since 1.9.0. `check-findings FILE` checks the findings export that the agent writes after a commit review, only when the user asks for it ([Findings export](../../references/report.md#findings-export)). It reads FILE and the objects of the repository in the current directory. It prints no JSON and writes nothing: exit 0 and no output when FILE is valid; exit 1 and one problem per line on stderr when it is not (a missing, oversized or non-JSON file, or a file inside a Git work tree, is one line); exit 2 for wrong arguments. FILE is required; standard input is not read.
+Since 1.9.0. `check-findings [--kb KBFILE] FILE` checks the findings export that the agent writes after a commit review, only when the user asks for it ([Findings export](../../references/report.md#findings-export)). It reads FILE (and KBFILE) and the objects of the repository in the current directory. It prints no JSON and writes nothing: exit 0 and no output when FILE is valid; exit 1 and one problem per line on stderr when it is not (a missing, oversized or non-JSON file, a `--kb` file that is not the output of `repo-context-review-kb`, or a file inside a Git work tree, is one line); exit 2 for wrong arguments. FILE is required; standard input is not read. `--kb` takes one file per call, with the same meaning as for `check-draft`: a file with `"enabled": false` is ignored.
 
-The format has the schema `repo-context-review.findings/v1`. Its field names are the ones of the knowledge platform baseline's review output, so an adapter only wraps it. Every object refuses keys that are not listed here, so there is no place for an excerpt.
+The repository is read without the caller's Git environment, so `GIT_OBJECT_DIRECTORY` and `GIT_ALTERNATE_OBJECT_DIRECTORIES` cannot make another repository's objects stand in for this one's. A `GIT_DIR` or `GIT_WORK_TREE` in the environment is refused with a one-line message that tells you to unset it, since either can define a work tree (for example a bare repository for dotfiles with the home folder as its work tree) that the check for a file inside a work tree would not find. A work tree set only by a command-line option or another tool's configuration cannot be detected, so keep the file in a `mktemp` path under `/tmp`, as the skill does.
+
+The format has the schema `repo-context-review.findings/v1`. Its field names are the ones of the knowledge platform baseline's review output. An adapter maps the gap codes by meaning and rejects paths outside the baseline's path pattern (see below). Every object refuses keys that are not listed here, so there is no place for an excerpt.
 
 - `schema`: `repo-context-review.findings/v1`
-- `head`, `old`: the reviewed commit and the merge base, as full SHAs in lower case (40 hex digits) of commits the current repository has
+- `head`, `old`: the reviewed commit and the merge base, as full SHAs in lower case (40 hex digits) of commits the current repository has; `old` is an ancestor of `head` and a different commit
 - `findings`: a list of `{severity, title, anchor, citations}`; `severity` is `P0`, `P1` or `P2`, and `title` is text
 - `withdrawn`: a list of `{concern, anchor, reason, citations}`: an issue dismissed with evidence, and why
 - `open_questions`: a list of texts
-- `gaps`: a list of knowledge base gap codes, each `kb_` followed by lowercase letters and underscores
+- `gaps`: a list of the gap codes that `repo-context-review` and `repo-context-review-kb` print (`kb_partial_history`, `kb_unavailable`, `kb_access_denied` and the others of [`kb-check`](#kb-check)); any other string, `kb__` included, fails
 
-An `anchor` is `{path, rev, line}`. A citation is `{"kind": "code", rev, path, line}` or `{"kind": "evidence", evidence_id, locator}`: its `kind` is `code` or `evidence`, and `locator` is optional. A text (`title`, `concern`, `reason`, `evidence_id`, `locator`, an open question) is not empty. Each `rev` is `head` or `old`. Each `path` is relative, with no empty, `.`, `..` or `.git` segment, and is a regular file at its `rev`; each `line` is a whole number from 1 to the number of lines of that file. A `findings`, `withdrawn`, `open_questions`, `gaps` or `citations` list has at most 200 items, and the file at most 1 MiB. A file inside any Git work tree is refused, since it can hold evidence IDs that the repository must never contain.
+An `anchor` is `{path, rev, line}`. A citation is `{"kind": "code", rev, path, line}` or `{"kind": "evidence", evidence_id, locator}`: its `kind` is `code` or `evidence`, and `locator` is optional. A text (`title`, `concern`, `reason`, `evidence_id`, `locator`, an open question) is not empty. Each `rev` is `head` or `old`. Each `path` is relative, with no empty, `.`, `..` or `.git` segment, and is a regular file at its `rev`; each `line` is a whole number from 1 to the number of lines of that file. The lines of a file are counted from the whole file, so a file over 16 MiB cannot be checked and any citation in it fails. A `findings`, `withdrawn`, `open_questions`, `gaps` or `citations` list has at most 200 items, and the file at most 1 MiB. A file inside any Git work tree is refused, since it can hold evidence IDs that the repository must never contain.
+
+With `--kb`, the free text fields (`title`, `concern`, `reason` and each open question) fail when they repeat an excerpt or a key-like value of an item in the knowledge base output, found with the same detection as `check-draft --kb`; text that is in the repository at `head` or `old` passes. `evidence_id` and `locator` are not checked, since this file is for the requester. Without `--kb`, nothing checks the text fields for copied knowledge base text: `excerpt` and every other unknown key fail, but a free text field can still hold it. The check catches copying, not paraphrase.
+
+The baseline's review output is narrower than the export, so an adapter does two things. It rejects a `path` that does not match `^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$` (`check-findings` accepts other characters, such as spaces, because real repositories have them). It maps each gap code by meaning:
+
+| Export gap | Baseline gap |
+|---|---|
+| kb_partial_history | partial_history |
+| kb_excerpt_withheld | excerpt_withheld |
+| kb_permission_unverified | permission_unverified |
+| kb_not_synced | not_synced |
+| every other code (`kb_unavailable`, `kb_access_denied`, `kb_quota_exhausted`, `kb_repo_not_mapped`, …) | `source_unavailable` |
+
+A denied and a missing repository stay identical in the baseline, as they are in the knowledge base answer.
 
 ### `list-profiles`
 

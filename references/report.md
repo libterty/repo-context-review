@@ -131,10 +131,10 @@ When CI still running on the reviewed commit is the only thing between the score
 
 Write this file only when the user asks for the findings as a file, after a commit review. It is a local JSON file for a later tool. It is not part of the report and not part of the drafts.
 
-- Create it with `mktemp /tmp/repo-context-review-findings.XXXXXX` (mode 0600), never inside the repository. It is never posted, never committed and never pasted into a draft. Tell the user the path, and that the cleanup command in [the knowledge base guide](kb.md#drafts-and-posting) removes it.
+- Create it with `mktemp /tmp/repo-context-review-findings.XXXXXX` (mode 0600), never inside the repository. It is never posted, never committed and never pasted into a draft. Tell the user the path, and that the cleanup command in [the knowledge base reference](kb.md#run-the-script) removes it.
 - Fill it from the report: `schema` is `repo-context-review.findings/v1`; `head` and `old` are the full SHAs of the reviewed commit and the merge base (`old` in the review JSON); each Finding goes to `findings` as `{severity, title, anchor, citations}` with the `P0`, `P1` or `P2` label of the report; each issue you dismissed with evidence goes to `withdrawn` as `{concern, anchor, reason, citations}`; the open questions go to `open_questions`, and the gap codes of the `Knowledge base:` line (`kb_…`) go to `gaps`.
-- `anchor` is `{path, rev, line}` and a code citation is `{"kind": "code", rev, path, line}`, each at `head` or `old` and at a line that exists there. An evidence citation is `{"kind": "evidence", evidence_id, locator}` and may hold an `evidence_id` and a `locator`, never an excerpt: no quoted text from the knowledge base, a ticket or the code. The tool refuses a key it does not know.
-- Before you hand the file over, run `repo-context-review check-findings FILE` from the reviewed repository, fix every problem it prints and run it again. If you cannot make it pass, say so and do not hand the file over. See [`check-findings`](../docs/reference/json-and-cli.md#check-findings).
+- `anchor` is `{path, rev, line}` and a code citation is `{"kind": "code", rev, path, line}`, each at `head` or `old` and at a line that exists there. An evidence citation is `{"kind": "evidence", evidence_id, locator}` and may hold an `evidence_id` and a `locator`, never an excerpt: no quoted text from the knowledge base, a ticket or the code. The tool refuses a key it does not know, but the text fields (`title`, `concern`, `reason`, the open questions) can still hold copied text, so write them in your own words. With `--kb` the tool checks them for copied knowledge base text; it catches copying, not paraphrase.
+- Before you hand the file over, run `repo-context-review check-findings FILE` from the reviewed repository, fix every problem it prints and run it again. In a conversation that used the knowledge base, run it with `--kb` against every saved output, as in [the knowledge base reference](kb.md#run-the-script); otherwise without. If you cannot make it pass, say so and do not hand the file over. See [`check-findings`](../docs/reference/json-and-cli.md#check-findings).
 
 ```json
 {"schema": "repo-context-review.findings/v1",
@@ -494,10 +494,10 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 
 只有使用者要求時才寫：commit 審查之後，把 finding 存成檔案。這是給後續工具用的本機 JSON 檔，不算報告的一部分，也不是草稿的一部分。
 
-- 用 `mktemp /tmp/repo-context-review-findings.XXXXXX` 建檔（mode 0600），不要放在 repo 裡面。這個檔案不發出、不 commit，也不貼進草稿。把路徑告訴使用者，並說明[知識庫指南](kb.md#草稿與發出)裡的清理指令會一併刪掉它。
+- 用 `mktemp /tmp/repo-context-review-findings.XXXXXX` 建檔（mode 0600），不要放在 repo 裡面。這個檔案不發出、不 commit，也不貼進草稿。把路徑告訴使用者，並說明[知識庫參考](kb.md#執行腳本)裡的清理指令會一併刪掉它。
 - 內容從報告來：`schema` 是 `repo-context-review.findings/v1`；`head` 和 `old` 是審查的 commit 和 merge base 的完整 SHA（review JSON 的 `old`）；每個 Finding 寫進 `findings`，格式是 `{severity, title, anchor, citations}`，`severity` 用報告裡的 `P0`、`P1` 或 `P2`；每個用證據排除的疑點寫進 `withdrawn`，格式是 `{concern, anchor, reason, citations}`；待確認事項寫進 `open_questions`，`知識庫：` 那一行的缺口代碼（`kb_…`）寫進 `gaps`。
-- `anchor` 是 `{path, rev, line}`，程式碼引用是 `{"kind": "code", rev, path, line}`，`rev` 都是 `head` 或 `old`，行號要真的存在於那個版本。證據引用是 `{"kind": "evidence", evidence_id, locator}`，可以放 `evidence_id` 和 `locator`，不放摘錄：知識庫、ticket 或程式碼的原文一個字都不能放。不認得的 key，工具會拒絕。
-- 交出檔案之前，在被審查的 repo 裡執行 `repo-context-review check-findings FILE`，把它印出的問題逐一修好再跑一次。修不好就說明修不好，不要把檔案交出去。見 [`check-findings`](../docs/reference/json-and-cli.zh-TW.md#check-findings)。
+- `anchor` 是 `{path, rev, line}`，程式碼引用是 `{"kind": "code", rev, path, line}`，`rev` 都是 `head` 或 `old`，行號要真的存在於那個版本。證據引用是 `{"kind": "evidence", evidence_id, locator}`，可以放 `evidence_id` 和 `locator`，不放摘錄：知識庫、ticket 或程式碼的原文一個字都不能放。不認得的 key，工具會拒絕，但文字欄位（`title`、`concern`、`reason`、待確認事項）仍然可能放進照抄的文字，所以要用自己的話寫。加上 `--kb` 時，工具會檢查這些欄位有沒有照抄知識庫的文字；它抓得到照抄，抓不到改寫。
+- 交出檔案之前，在被審查的 repo 裡執行 `repo-context-review check-findings FILE`，把它印出的問題逐一修好再跑一次。修不好就說明修不好，不要把檔案交出去。這段對話用過知識庫時，對存下的每一份輸出都加上 `--kb` 檢查，做法見[知識庫參考](kb.md#執行腳本)；沒用過就不加。見 [`check-findings`](../docs/reference/json-and-cli.zh-TW.md#check-findings)。
 
 ```json
 {"schema": "repo-context-review.findings/v1",

@@ -90,8 +90,9 @@ pub struct Cli {
     /// `check-draft` only: which body FILE is.
     #[arg(long, value_enum, value_name = "KIND")]
     kind: Option<DraftKind>,
-    /// `check-draft` only: the saved output of `repo-context-review-kb`. The draft fails when
-    /// it repeats or points at an item the knowledge base returned.
+    /// `check-draft` and `check-findings`: the saved output of `repo-context-review-kb`. The
+    /// draft fails when it repeats or points at an item the knowledge base returned; the
+    /// findings file fails when its free text repeats one.
     #[arg(long, value_name = "FILE")]
     kb: Option<OsString>,
     /// `map`, `trace`, `review`: print the knowledge base request for this inspection instead of
@@ -178,6 +179,8 @@ pub enum Command {
     /// Check the findings export of a review: the file is required, never standard input.
     CheckFindings {
         path: PathBuf,
+        /// `--kb`: the saved output of `repo-context-review-kb`, for copied text.
+        kb: Option<PathBuf>,
     },
     Inspect(Inspect),
     KbCheck(KbCheck),
@@ -276,7 +279,8 @@ impl Cli {
         }
         if self.mode == Mode::CheckFindings {
             let others = scans || self.ascii || self.limit.is_some();
-            return check_findings(others || raw_head.is_some() || raw_base.is_some(), name);
+            let kb = self.kb.take();
+            return check_findings(others || raw_head.is_some() || raw_base.is_some(), kb, name);
         }
         let inspects = scans || base.is_some();
         if matches!(
@@ -302,8 +306,8 @@ impl Cli {
         if self.kind.is_some() && self.mode != Mode::CheckDraft {
             return Err("--kind applies only to check-draft.".to_owned());
         }
-        if self.kb.is_some() && self.mode != Mode::CheckDraft {
-            return Err("--kb applies only to check-draft.".to_owned());
+        if self.kb.is_some() && !matches!(self.mode, Mode::CheckDraft | Mode::CheckFindings) {
+            return Err("--kb applies only to check-draft and check-findings.".to_owned());
         }
         Ok(())
     }
@@ -488,14 +492,23 @@ fn check_draft(
     })
 }
 
-/// `check-findings` takes a file and nothing else; standard input is not read.
-fn check_findings(others: bool, name: Option<String>) -> Result<Command, String> {
+/// `check-findings` takes an optional `--kb` file and a file; standard input is not read.
+fn check_findings(
+    others: bool,
+    kb: Option<OsString>,
+    name: Option<String>,
+) -> Result<Command, String> {
     if others {
-        return Err("check-findings takes only a file.".to_owned());
+        return Err("check-findings takes only --kb and a file.".to_owned());
+    }
+    let kb = kb.map(PathBuf::from);
+    if kb.as_ref().is_some_and(|k| k.as_os_str().is_empty()) {
+        return Err("check-findings --kb needs a file.".to_owned());
     }
     match name {
         Some(name) if name != "-" => Ok(Command::CheckFindings {
             path: PathBuf::from(name),
+            kb,
         }),
         _ => Err("check-findings needs a file; it does not read standard input.".to_owned()),
     }
@@ -906,7 +919,8 @@ mod tests {
             ],
         ] {
             assert!(
-                usage_message(args).contains("--kb applies only to check-draft."),
+                usage_message(args)
+                    .contains("--kb applies only to check-draft and check-findings."),
                 "{args:?}"
             );
         }

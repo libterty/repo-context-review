@@ -28,6 +28,20 @@ find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*'
 
 - A findings export (see [Findings export](report.md#findings-export)) written in a conversation that used the knowledge base can hold the evidence IDs and locators of the items you read. Treat it like the saved outputs: never inside the repository, never in a draft. Never post it, even when the user asks; the user passes the file on. The cleanup command above removes it too.
 
+- Before you hand a findings export over in such a conversation, run `check-findings --kb "$o" "$findings"` against every output saved in it, like the draft check below, and without `--kb` when none was saved. It fails a `title`, `concern`, `reason` or open question that copies text of an item; it catches copying, not paraphrase, and does not check `evidence_id` or `locator`, which belong in this file.
+
+```bash
+ran=
+for o in "$out_map" "$out" "$out_trace"; do
+  [ -n "$o" ] || continue
+  "$BIN" check-findings --kb "$o" "$findings" || exit 1
+  ran=1
+done
+if [ -z "$ran" ]; then
+  "$BIN" check-findings "$findings" || exit 1
+fi
+```
+
 - Do not use the knowledge base for `research`, `refresh`, `suggest-rules`, `sync-profiles` or `upgrade`. A saved map never holds an excerpt, an evidence ID or a locator.
 
 ## Read the output
@@ -143,6 +157,20 @@ find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*'
 ```
 
 - 這段對話用過知識庫時，寫出來的[匯出檔](report.md#匯出-findings)可能有你讀過的項目的 evidence ID 和 locator。當成存下來的輸出一樣處理：不要放進 repo，也不要放進草稿，不要發出，就算使用者要求也一樣，檔案由使用者自己轉交。上面的清理指令也會刪掉它。
+
+- 這種對話裡要交出匯出檔之前，對存下的每一份輸出各跑一次 `check-findings --kb "$o" "$findings"`，做法和下面的草稿檢查一樣；一份都沒存下時，改成不加 `--kb`。`title`、`concern`、`reason` 或待確認事項照抄了項目的文字就不會通過；它抓得到照抄，抓不到改寫，也不檢查 `evidence_id` 和 `locator`，這兩個本來就可以放在這個檔案裡。
+
+```bash
+ran=
+for o in "$out_map" "$out" "$out_trace"; do
+  [ -n "$o" ] || continue
+  "$BIN" check-findings --kb "$o" "$findings" || exit 1
+  ran=1
+done
+if [ -z "$ran" ]; then
+  "$BIN" check-findings "$findings" || exit 1
+fi
+```
 
 - `research`、`refresh`、`suggest-rules`、`sync-profiles` 和 `upgrade` 不用知識庫。存下來的地圖不放摘錄、evidence ID 或 locator。
 

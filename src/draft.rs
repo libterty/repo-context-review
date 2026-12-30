@@ -130,6 +130,20 @@ fn read_limited(reader: impl Read, name: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub use kb::Kb;
+
+/// Reads the saved output of `repo-context-review-kb` (standard input when `-`), as
+/// `check-draft --kb` does.
+pub fn load_kb(path: &Path) -> Result<Kb, String> {
+    kb::load(path)
+}
+
+/// The lines of `text` that repeat text the knowledge base returned, checked with the same
+/// detection as `check-draft --kb` and nothing else. A line reads `line N: <what>`.
+pub fn copied_kb_text(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> Vec<String> {
+    kb::copied_problems(text, kb, head, base)
+}
+
 /// Whether `text` is a full commit SHA in lower case: 40 hex digits, or 64 for SHA-256.
 pub fn is_full_sha(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))

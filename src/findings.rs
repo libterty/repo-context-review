@@ -1,12 +1,15 @@
 //! `check-findings`: check the findings export an agent writes after a commit review, when the
 //! user asks for it. The file is local JSON in the `repo-context-review.findings/v1` format; its
-//! field names are the ones of the knowledge platform's baseline, so a later adapter only wraps
-//! it.
+//! field names are the ones of the knowledge platform's baseline. A later adapter maps the gap
+//! codes by meaning and rejects paths outside the baseline's path pattern.
 //!
 //! It reads one file and the objects of the repository in the current directory, prints no JSON
-//! and writes nothing. Every struct refuses unknown keys, so there is no slot for an excerpt.
-//! A file inside a Git work tree is refused: the export can hold evidence IDs the repository
-//! must never contain.
+//! and writes nothing. Every struct refuses unknown keys, so there is no slot for an excerpt;
+//! with `--kb FILE`, the free text fields are also checked for text copied from the knowledge
+//! base output FILE. A file inside a Git work tree is refused: the export can hold evidence IDs
+//! the repository must never contain. The repository is read without the caller's Git
+//! environment, and a `GIT_DIR` or `GIT_WORK_TREE` in it is refused, since either can name
+//! another repository or hide a work tree.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -16,13 +19,15 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::draft::Checked;
+use crate::draft::{self, Checked, Kb};
 use crate::git::{Git, Object, ObjectStream};
+use crate::kb::check::is_gap_code;
 
 const SCHEMA: &str = "repo-context-review.findings/v1";
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_ITEMS: usize = 200;
-/// The largest file whose lines are counted.
+/// The largest file whose lines are counted: the blob is read whole, so a citation in a bigger
+/// file cannot be checked.
 const MAX_BLOB_BYTES: usize = 16 * 1024 * 1024;
 const SEVERITIES: [&str; 3] = ["P0", "P1", "P2"];
 
@@ -86,24 +91,47 @@ fn present_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>
     String::deserialize(d).map(Some)
 }
 
-/// Check the findings file at `path` against the repository in the current directory. The error
-/// is a file that cannot be read or parsed, or a repository that cannot be opened; everything
-/// else is a problem line.
-pub fn run(path: &Path) -> Result<Checked, String> {
+/// Check the findings file at `path` against the repository in the current directory, and with
+/// `kb`, the saved output of `repo-context-review-kb`, its free text against what the knowledge
+/// base returned. The error is a file that cannot be read or parsed, a `kb` file that is not
+/// that output, or a repository that cannot be opened; everything else is a problem line.
+pub fn run(path: &Path, kb: Option<&Path>) -> Result<Checked, String> {
+    refuse_git_environment()?;
     refuse_work_tree(path)?;
     let bytes = read_limited(path)?;
     let file: Findings =
         serde_json::from_slice(&bytes).map_err(|err| format!("Invalid findings file: {err}"))?;
+    let kb = kb.map(draft::load_kb).transpose()?;
     let mut problems = shape_problems(&file);
-    let git = Git::at(Git::toplevel().map_err(|err| format!("Cannot open the repository: {err}"))?);
+    let top =
+        Git::isolated_toplevel().map_err(|err| format!("Cannot open the repository: {err}"))?;
+    let git = Git::at(top).isolated();
     let mut lookup = Lookup::new(&git);
     let commits = commit_problems(&file, &mut lookup);
     problems.extend(commits.1);
     problems.extend(ref_problems(&file, &commits.0, &mut lookup));
+    if let Some(kb) = &kb {
+        problems.extend(copied_problems(&file, kb));
+    }
     Ok(Checked {
         problems,
         warnings: Vec::new(),
     })
+}
+
+/// A `GIT_DIR` or `GIT_WORK_TREE` can define a work tree that discovery from the file's folder
+/// does not find (a bare repository with its work tree set to the home folder), so either one
+/// fails the check. A work tree set only by a command-line option or another tool's
+/// configuration cannot be detected here.
+fn refuse_git_environment() -> Result<(), String> {
+    for key in ["GIT_DIR", "GIT_WORK_TREE"] {
+        if std::env::var_os(key).is_some() {
+            return Err(format!(
+                "{key} is set in the environment; unset it and run check-findings again."
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A file in any work tree is refused, found through its real path so a link cannot hide it.
@@ -158,7 +186,7 @@ fn shape_problems(file: &Findings) -> Vec<String> {
     for (i, gap) in file.gaps.iter().enumerate() {
         if !is_gap_code(gap) {
             problems.push(format!(
-                "gaps[{i}]: must be kb_ followed by lowercase letters and underscores."
+                "gaps[{i}]: must be a gap code that repo-context-review prints, such as kb_not_synced."
             ));
         }
     }
@@ -194,22 +222,48 @@ fn check_limits(file: &Findings, problems: &mut Vec<String>) {
     }
 }
 
-/// Every text that must not be empty, with where it is.
-fn texts(file: &Findings) -> Vec<(String, &str)> {
+/// The free text fields, with where they are: the ones that could carry copied text.
+fn free_texts(file: &Findings) -> Vec<(String, &str)> {
     let mut out = Vec::new();
     for (i, finding) in file.findings.iter().enumerate() {
         out.push((format!("findings[{i}].title"), finding.title.as_str()));
-        cited_texts(&format!("findings[{i}]"), &finding.citations, &mut out);
     }
     for (i, item) in file.withdrawn.iter().enumerate() {
         out.push((format!("withdrawn[{i}].concern"), item.concern.as_str()));
         out.push((format!("withdrawn[{i}].reason"), item.reason.as_str()));
-        cited_texts(&format!("withdrawn[{i}]"), &item.citations, &mut out);
     }
     for (i, question) in file.open_questions.iter().enumerate() {
         out.push((format!("open_questions[{i}]"), question.as_str()));
     }
     out
+}
+
+/// Every text that must not be empty, with where it is.
+fn texts(file: &Findings) -> Vec<(String, &str)> {
+    let mut out = free_texts(file);
+    for (i, finding) in file.findings.iter().enumerate() {
+        cited_texts(&format!("findings[{i}]"), &finding.citations, &mut out);
+    }
+    for (i, item) in file.withdrawn.iter().enumerate() {
+        cited_texts(&format!("withdrawn[{i}]"), &item.citations, &mut out);
+    }
+    out
+}
+
+/// A problem per free text field that repeats text of the knowledge base output. Evidence IDs
+/// and locators are not read: this file is for the requester, who may have them.
+fn copied_problems(file: &Findings, kb: &Kb) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (at, text) in free_texts(file) {
+        for problem in draft::copied_kb_text(text, kb, &file.head, Some(&file.old)) {
+            // A field is one text, so the line number of the draft check says nothing here.
+            let what = problem
+                .split_once(": ")
+                .map_or(problem.as_str(), |(_, what)| what);
+            problems.push(format!("{at}: {what}"));
+        }
+    }
+    problems
 }
 
 fn cited_texts<'a>(at: &str, citations: &'a [Citation], out: &mut Vec<(String, &'a str)>) {
@@ -229,13 +283,6 @@ fn cited_texts<'a>(at: &str, citations: &'a [Citation], out: &mut Vec<(String, &
 
 fn is_full_sha(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// `^kb_[a-z_]+$`.
-fn is_gap_code(text: &str) -> bool {
-    text.strip_prefix("kb_").is_some_and(|rest| {
-        !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-    })
 }
 
 /// No empty, `.`, `..` or `.git` segment, which also rules out an absolute path.
@@ -260,7 +307,24 @@ fn commit_problems(file: &Findings, lookup: &mut Lookup<'_>) -> (HashSet<String>
             }
         }
     }
+    if found.contains(&file.head) && found.contains(&file.old) {
+        problems.extend(history_problem(file, lookup));
+    }
     (found, problems)
+}
+
+/// `old` is the merge base, so it is an ancestor of `head` and not `head` itself.
+fn history_problem(file: &Findings, lookup: &Lookup<'_>) -> Option<String> {
+    if file.head == file.old {
+        return Some("head: must not be the same commit as old.".to_owned());
+    }
+    match lookup.is_ancestor(&file.old, &file.head) {
+        Ok(true) => None,
+        Ok(false) => Some("old: must be an ancestor of head (the merge base).".to_owned()),
+        Err(err) => Some(format!(
+            "old: cannot check that it is an ancestor of head: {err}"
+        )),
+    }
 }
 
 /// One place that names a file at a revision: an anchor or a code citation.
@@ -378,6 +442,10 @@ impl<'a> Lookup<'a> {
         self.git.rev(OsStr::new(sha)).is_ok_and(|id| id == sha)
     }
 
+    fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, String> {
+        self.git.is_ancestor(ancestor, descendant)
+    }
+
     /// The lines of the file `path` at the commit `rev`, or why they cannot be counted.
     fn line_count(&mut self, rev: &str, path: &str) -> Result<u64, String> {
         let key = (rev.to_owned(), path.to_owned());
@@ -393,7 +461,10 @@ impl<'a> Lookup<'a> {
         let id = self.blob_id(rev, path)?;
         match self.stream()?.blob(&id, MAX_BLOB_BYTES)? {
             Object::Blob(data) => Ok(count_lines(&data)),
-            Object::Oversize => Err(format!("{path} is too large to count its lines.")),
+            Object::Oversize => Err(format!(
+                "{path} is over {} MiB, so a citation in it cannot be checked.",
+                MAX_BLOB_BYTES >> 20
+            )),
         }
     }
 
@@ -468,11 +539,24 @@ mod tests {
     }
 
     #[test]
-    fn gap_codes_are_kb_then_lowercase_or_underscore() {
-        assert!(is_gap_code("kb_partial_history"));
-        assert!(is_gap_code("kb__"));
+    fn gap_codes_are_the_ones_the_tool_and_the_script_print() {
+        for good in [
+            "kb_partial_history",
+            "kb_unavailable",
+            "kb_access_denied",
+            "kb_endpoint_rejected",
+        ] {
+            assert!(is_gap_code(good), "{good}");
+        }
         for bad in [
-            "kb_", "kb", "KB_x", "kb_X", "kb_a1", "kb_a-b", "kb_a\n", "x_kb_a",
+            "kb__",
+            "kb_",
+            "kb",
+            "KB_x",
+            "kb_x",
+            "kb_a1",
+            "kb_a\n",
+            "x_kb_partial_history",
         ] {
             assert!(!is_gap_code(bad), "{bad}");
         }

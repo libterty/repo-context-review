@@ -1,5 +1,7 @@
 // Table-style tests list many cases in one function, so they may run past the 50-line limit.
 #![allow(clippy::too_many_lines)]
+// One test spawns the built binary, which the crate bans in src/.
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 
@@ -165,7 +167,7 @@ fn usage_error_of(args: &[&str]) -> String {
 #[test]
 fn check_findings_takes_only_a_file() {
     let sha = "a".repeat(40);
-    let takes_only = "check-findings takes only a file.";
+    let takes_only = "check-findings takes only --kb and a file.";
     for extra in [
         vec!["--head", sha.as_str()],
         vec!["--base", sha.as_str()],
@@ -205,14 +207,25 @@ fn check_findings_takes_only_a_file() {
 }
 
 #[test]
-fn kind_or_kb_with_check_findings_exits_2() {
-    for (flag, value) in [("--kind", "summary"), ("--kb", "kb.json")] {
-        let stderr = usage_error_of(&["check-findings", "findings.json", flag, value]);
-        assert!(
-            stderr.contains(&format!("{flag} applies only to check-draft.")),
-            "{flag}: {stderr}"
-        );
-    }
+fn kind_with_check_findings_exits_2_and_kb_is_taken() {
+    let stderr = usage_error_of(&["check-findings", "findings.json", "--kind", "summary"]);
+    assert!(
+        stderr.contains("--kind applies only to check-draft."),
+        "{stderr}"
+    );
+    // `--kb` is the one flag it takes, and it needs a file.
+    let stderr = usage_error_of(&["check-findings", "findings.json", "--kb", ""]);
+    assert!(
+        stderr.contains("check-findings --kb needs a file."),
+        "{stderr}"
+    );
+    // `--kb` with a file is not a usage error: the binary reads both files, so a missing one is
+    // exit 1.
+    let out = std::process::Command::new(common::BIN)
+        .args(["check-findings", "--kb", "kb.json", "absent-findings.json"])
+        .output()
+        .expect("spawn binary");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
     // The flags of kb-check do not apply either.
     for (flag, value) in [
         ("--status", "200"),

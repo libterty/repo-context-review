@@ -8,6 +8,8 @@
 #![allow(clippy::too_many_lines)]
 
 mod common;
+#[path = "common/draft_kb.rs"]
+mod draft_kb;
 #[path = "common/schema.rs"]
 mod schema;
 
@@ -402,27 +404,36 @@ fn an_empty_title_or_evidence_id_fails() {
 }
 
 #[test]
-fn a_gap_that_is_not_a_kb_code_fails() {
+fn a_gap_that_repo_context_review_does_not_emit_fails() {
     let r = repo();
     for bad in [
         "partial_history",
         "kb_",
+        "kb__",
+        "kb_x",
         "kb_Partial",
         "kb_a-b",
         "KB_x",
         "kb_x1",
         "kb_a b",
-        "kb_x\n",
-        " kb_x",
+        "kb_partial_history\n",
+        " kb_not_synced",
         "",
     ] {
         let doc = mutated(&r, |doc| doc["gaps"] = json!([bad]));
         fails(&r, &doc, &["gaps[0]"]);
     }
+    // Every code the tool and the transport script can print passes.
     passes(
         &r,
         &mutated(&r, |doc| {
-            doc["gaps"] = json!(["kb_not_synced", "kb_excerpt_withheld"])
+            doc["gaps"] = json!([
+                "kb_not_synced",
+                "kb_excerpt_withheld",
+                "kb_unavailable",
+                "kb_access_denied",
+                "kb_endpoint_rejected",
+            ])
         }),
     );
 }
@@ -430,7 +441,10 @@ fn a_gap_that_is_not_a_kb_code_fails() {
 #[test]
 fn a_list_over_200_items_fails() {
     let r = repo();
-    for (key, item) in [("open_questions", json!("q")), ("gaps", json!("kb_x"))] {
+    for (key, item) in [
+        ("open_questions", json!("q")),
+        ("gaps", json!("kb_not_synced")),
+    ] {
         passes(
             &r,
             &mutated(&r, |doc| doc[key] = Value::Array(vec![item.clone(); 200])),
@@ -554,12 +568,21 @@ fn a_missing_non_json_or_oversized_file_fails_with_one_line() {
     one_line(&out, "repository");
 }
 
-/// The baseline's gap codes are the `kb_` codes without the prefix.
+/// The adapter maps a gap code by meaning: three codes have a baseline twin, and every other
+/// `kb_` code, denied and missing included, is `source_unavailable`.
 fn baseline_gaps(gaps: &Value) -> Value {
     gaps.as_array()
         .expect("gaps")
         .iter()
-        .map(|gap| json!(gap.as_str().expect("gap").trim_start_matches("kb_")))
+        .map(|gap| {
+            json!(match gap.as_str().expect("gap") {
+                "kb_partial_history" => "partial_history",
+                "kb_excerpt_withheld" => "excerpt_withheld",
+                "kb_permission_unverified" => "permission_unverified",
+                "kb_not_synced" => "not_synced",
+                _ => "source_unavailable",
+            })
+        })
         .collect()
 }
 
@@ -586,9 +609,25 @@ fn wrapped(export: &Value) -> Value {
 #[test]
 fn the_export_wraps_into_the_baseline_review_output_schema() {
     let r = repo();
-    let export = example(&r);
+    let export = mutated(&r, |doc| {
+        doc["gaps"] = json!([
+            "kb_partial_history",
+            "kb_unavailable",
+            "kb_access_denied",
+            "kb_not_synced",
+        ])
+    });
     passes(&r, &export);
     let run = wrapped(&export);
+    assert_eq!(
+        run["gaps"],
+        json!([
+            "partial_history",
+            "source_unavailable",
+            "source_unavailable",
+            "not_synced"
+        ])
+    );
     assert_eq!(
         schema::validate(&run, "review-output.v1.json"),
         Vec::<String>::new()
@@ -601,7 +640,212 @@ fn the_export_wraps_into_the_baseline_review_output_schema() {
     let mut bad = run.clone();
     bad["findings"][0]["severity"] = json!("P3");
     assert!(!schema::validate(&bad, "review-output.v1.json").is_empty());
+    // Unmapped, a `kb_` code is not in the baseline's list.
     let mut bad = run;
     bad["gaps"] = json!(["kb_partial_history"]);
     assert!(!schema::validate(&bad, "review-output.v1.json").is_empty());
+}
+
+// ---- the caller's Git environment ----
+
+fn run_with_env(
+    r: &Repo,
+    cwd: &std::path::Path,
+    file: &std::path::Path,
+    env: &[(&str, &str)],
+) -> Failure {
+    let mut cmd = std::process::Command::new(common::BIN);
+    cmd.args(["check-findings", file.to_str().expect("utf8")])
+        .current_dir(cwd);
+    r.fx.configure(&mut cmd);
+    for (key, value) in env {
+        cmd.env(key, value);
+    }
+    failure(cmd.output().expect("spawn binary"))
+}
+
+#[test]
+fn another_repositorys_objects_never_stand_in_for_this_ones() {
+    let r = repo();
+    // A second repository that does not have the reviewed commits.
+    let elsewhere = Fixture::init("elsewhere");
+    elsewhere.write("a.py", "x\n");
+    elsewhere.commit("Unrelated");
+    let file = elsewhere.root().join("findings.json");
+    std::fs::write(&file, example(&r).to_string()).expect("write");
+    let alternates = r.fx.repo.join(".git/objects");
+    let alternates = alternates.to_str().expect("utf8");
+    let out = run_with_env(
+        &r,
+        &elsewhere.repo,
+        &file,
+        &[("GIT_ALTERNATE_OBJECT_DIRECTORIES", alternates)],
+    );
+    assert_eq!(out.code, Some(1), "{out:?}");
+    assert!(out.stderr.contains("not a commit"), "{}", out.stderr);
+    // Without the variable the same file fails the same way.
+    let out = run_with_env(&r, &elsewhere.repo, &file, &[]);
+    assert_eq!(out.code, Some(1), "{out:?}");
+}
+
+#[test]
+fn a_git_dir_or_work_tree_in_the_environment_is_refused() {
+    let r = repo();
+    let elsewhere = Fixture::init("elsewhere");
+    elsewhere.write("a.py", "x\n");
+    elsewhere.commit("Unrelated");
+    let file = export_path(&r);
+    std::fs::write(&file, example(&r).to_string()).expect("write");
+    let git_dir = r.fx.repo.join(".git");
+    let git_dir = git_dir.to_str().expect("utf8");
+    let home = r.fx.home().to_str().expect("utf8").to_owned();
+    for (key, value) in [("GIT_DIR", git_dir), ("GIT_WORK_TREE", home.as_str())] {
+        let out = run_with_env(&r, &elsewhere.repo, &file, &[(key, value)]);
+        assert_eq!(out.code, Some(1), "{key}: {out:?}");
+        assert_eq!(out.stdout, "");
+        assert!(
+            out.stderr.contains(key) && out.stderr.contains("unset"),
+            "{}",
+            out.stderr
+        );
+        assert_eq!(out.stderr.trim_end().lines().count(), 1, "{}", out.stderr);
+    }
+    // The file itself is fine: without the variable it passes in the right repository.
+    let out = run_with_env(&r, &r.fx.repo, &file, &[]);
+    assert_eq!(out.code, Some(0), "{out:?}");
+}
+
+// ---- the reviewed pair ----
+
+#[test]
+fn old_must_be_an_ancestor_of_head_and_differ_from_it() {
+    let r = repo();
+    // A commit next to the history of the head, not under it.
+    r.fx.git(&["switch", "-q", "-c", "side", &r.old]);
+    r.fx.write("side.py", "side\n");
+    r.fx.commit("Side");
+    let side = r.fx.rev("HEAD");
+    r.fx.git(&["switch", "-q", "main"]);
+    let doc = mutated(&r, |doc| doc["old"] = json!(side));
+    fails(&r, &doc, &["old", "ancestor of head"]);
+    // The other way round is no better.
+    let doc = mutated(&r, |doc| {
+        doc["head"] = json!(r.old);
+        doc["old"] = json!(r.head);
+    });
+    fails(&r, &doc, &["ancestor of head"]);
+    // The same commit twice is not a change.
+    let doc = mutated(&r, |doc| doc["old"] = json!(r.head));
+    fails(&r, &doc, &["same commit"]);
+    // An older ancestor, not only the parent, is fine.
+    let tip = &r.other;
+    let doc = mutated(&r, |doc| doc["head"] = json!(tip));
+    let out = check(&r, &doc);
+    assert!(!out.stderr.contains("ancestor"), "{}", out.stderr);
+}
+
+// ---- files over the line counting limit ----
+
+#[test]
+fn a_file_over_16_mib_says_its_citation_cannot_be_checked() {
+    let r = repo();
+    r.fx.write("big.txt", &"a\n".repeat(8 * 1024 * 1024 + 1));
+    r.fx.commit("Big");
+    let big = r.fx.rev("HEAD");
+    let doc = mutated(&r, |doc| {
+        doc["head"] = json!(big);
+        doc["findings"][0]["anchor"] = json!({"path": "big.txt", "rev": big, "line": 1});
+        doc["findings"][0]["citations"] = json!([]);
+        doc["withdrawn"] = json!([]);
+    });
+    fails(
+        &r,
+        &doc,
+        &[
+            "findings[0].anchor",
+            "big.txt",
+            "cannot be checked",
+            "16 MiB",
+        ],
+    );
+}
+
+// ---- copied knowledge base text ----
+
+fn kb_file(r: &Repo, kb: &Value) -> PathBuf {
+    let file = r.fx.root().join("kb.json");
+    std::fs::write(&file, kb.to_string()).expect("write kb");
+    file
+}
+
+fn check_with_kb(r: &Repo, doc: &Value, kb: &Value) -> Failure {
+    let file = export_path(r);
+    std::fs::write(&file, doc.to_string()).expect("write export");
+    let kb = kb_file(r, kb);
+    failure(r.fx.run(&[
+        "check-findings",
+        "--kb",
+        kb.to_str().expect("utf8"),
+        file.to_str().expect("utf8"),
+    ]))
+}
+
+#[test]
+fn text_copied_from_the_knowledge_base_fails_only_with_kb() {
+    let r = repo();
+    let kb = draft_kb::ticket_kb();
+    let copy = draft_kb::TICKET_EXCERPT;
+    for (pointer, at) in [
+        ("/findings/0/title", "findings[0].title"),
+        ("/withdrawn/0/concern", "withdrawn[0].concern"),
+        ("/withdrawn/0/reason", "withdrawn[0].reason"),
+        ("/open_questions/0", "open_questions[0]"),
+    ] {
+        let doc = mutated(&r, |doc| {
+            *doc.pointer_mut(pointer).expect("pointer") = json!(copy)
+        });
+        // Without --kb the same file passes.
+        passes(&r, &doc);
+        let out = check_with_kb(&r, &doc, &kb);
+        assert_eq!(out.code, Some(1), "{at}: {out:?}");
+        assert_eq!(out.stdout, "");
+        assert!(out.stderr.contains(at), "{at} not in {}", out.stderr);
+        assert!(out.stderr.contains("knowledge base item"), "{}", out.stderr);
+        assert!(
+            !out.stderr.contains("second approver"),
+            "a problem never quotes the item: {}",
+            out.stderr
+        );
+    }
+}
+
+#[test]
+fn evidence_ids_and_locators_from_the_knowledge_base_are_allowed() {
+    let r = repo();
+    let kb = draft_kb::ticket_kb();
+    let doc = mutated(&r, |doc| {
+        doc["findings"][0]["citations"][1] = json!({
+            "kind": "evidence",
+            "evidence_id": draft_kb::evidence_id('1'),
+            "locator": draft_kb::TICKET_LOCATOR,
+        });
+    });
+    let out = check_with_kb(&r, &doc, &kb);
+    assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{out:?}");
+    // Ordinary text passes too, and a disabled knowledge base checks nothing.
+    let doc = mutated(&r, |doc| {
+        doc["findings"][0]["title"] = json!(draft_kb::TICKET_EXCERPT)
+    });
+    let off = json!({"enabled": false});
+    assert_eq!(check_with_kb(&r, &doc, &off).code, Some(0));
+    assert_eq!(check_with_kb(&r, &example(&r), &kb).code, Some(0));
+}
+
+#[test]
+fn a_kb_file_that_is_not_the_script_output_is_an_error() {
+    let r = repo();
+    let out = check_with_kb(&r, &example(&r), &json!({"nope": 1}));
+    assert_eq!(out.code, Some(1), "{out:?}");
+    assert!(out.stderr.contains("--kb"), "{}", out.stderr);
+    assert_eq!(out.stderr.trim_end().lines().count(), 1);
 }

@@ -1234,11 +1234,14 @@ fn check_findings_section(file: &str) -> String {
 #[test]
 fn check_findings_follows_the_contract() {
     let fx = Fixture::minimal();
+    let old = fx.rev("HEAD");
+    fx.write("second.md", "second\n");
+    fx.commit("Second");
     let head = fx.rev("HEAD");
     let doc = serde_json::json!({
         "schema": "repo-context-review.findings/v1",
         "head": head,
-        "old": head,
+        "old": old,
         "findings": [{
             "severity": "P2",
             "title": "t",
@@ -1291,6 +1294,17 @@ fn check_findings_follows_the_contract() {
             "1.9.0",
             "excerpt",
             "kb_",
+            "--kb",
+            "16 MiB",
+            "source_unavailable",
+            "partial_history",
+            "excerpt_withheld",
+            "permission_unverified",
+            "not_synced",
+            "kb_unavailable",
+            "kb_access_denied",
+            "GIT_DIR",
+            "GIT_WORK_TREE",
         ] {
             assert!(section.contains(needle), "{file}: no {needle}");
         }

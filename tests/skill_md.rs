@@ -678,6 +678,10 @@ const FINDINGS_IN_REPORT: [&[&str]; 2] = [
         "never committed",
         "never pasted into a draft",
         "`check-findings`",
+        "--kb",
+        "kb.md#run-the-script",
+        "knowledge base reference",
+        "not paraphrase",
     ],
     &[
         "只有使用者要求時才寫",
@@ -693,6 +697,10 @@ const FINDINGS_IN_REPORT: [&[&str]; 2] = [
         "不 commit",
         "不貼進草稿",
         "`check-findings`",
+        "--kb",
+        "kb.md#執行腳本",
+        "知識庫參考",
+        "抓不到改寫",
     ],
 ];
 
@@ -744,9 +752,14 @@ fn kb_md_cleans_up_findings_files_in_both_languages() {
                 "findings export",
                 "Never post it",
                 "never inside the repository",
+                "check-findings --kb",
             ],
         ),
-        ("Chinese", chinese, ["匯出檔", "不要發出", "不要放進 repo"]),
+        (
+            "Chinese",
+            chinese,
+            ["匯出檔", "不要發出", "不要放進 repo", "check-findings --kb"],
+        ),
     ] {
         assert!(half.contains(CLEANUP), "kb.md {language} lacks the cleanup");
         assert!(CLEANUP.contains("-name 'repo-context-review-findings.*'"));

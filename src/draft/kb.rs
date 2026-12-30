@@ -31,7 +31,7 @@ use normalize::{
 /// What the drafts are checked against: every item of every result, in order. Empty when the
 /// knowledge base is off.
 #[derive(Debug, Default)]
-pub(super) struct Kb {
+pub struct Kb {
     enabled: bool,
     items: Vec<KbItem>,
 }
@@ -192,6 +192,19 @@ impl KbItem {
         let start: String = self.evidence_id.chars().take(10).collect();
         format!("{start}…")
     }
+}
+
+/// The lines of `text` that repeat excerpt text or a key-like value of the knowledge base, and
+/// nothing else: for a file whose evidence IDs and locators are allowed but whose free text is
+/// not. Code public at `head` or `base` passes, as in `problems`. Each line has the form
+/// `line N: <what>`.
+pub(super) fn copied_problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> Vec<String> {
+    if !kb.enabled {
+        return Vec::new();
+    }
+    let (lines, _) = split_lines(&text.replace("\r\n", "\n"));
+    let blocked: Vec<&KbItem> = kb.items.iter().filter(|i| i.blocked()).collect();
+    copied::problems(&lines, &blocked, head, base)
 }
 
 /// One line per way `text` repeats or points at an item of `kb`. Code at `head`, or at `base`
