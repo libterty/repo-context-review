@@ -280,6 +280,61 @@ fn readme_notices_say_nothing_is_posted() {
     }
 }
 
+/// Where the head-on-the-default-branch case is stated, and how, in each language.
+const HEAD_REVISION_NEEDLES: [(&str, &str); 7] = [
+    (
+        "SECURITY.md",
+        "For `map`, `trace` and staged or worktree reviews, a head that is already in the default branch is its own merge base, so its SHA is sent as the revision.",
+    ),
+    (
+        "SECURITY.md",
+        "head 已經在預設分支上時，merge base 就是它自己，所以它的 SHA 會當成 revision 送出。",
+    ),
+    (
+        "docs/reference/json-and-cli.md",
+        "Never sent: the SHA of a head that is not yet in the default branch",
+    ),
+    (
+        "CHANGELOG.md",
+        "for `map`, `trace` and staged or worktree reviews, a head that is already in it is its own merge base",
+    ),
+    (
+        "docs/reference/json-and-cli.zh-TW.md",
+        "不會送出：還不在預設分支上的 head SHA",
+    ),
+    (
+        "docs/guides/knowledge-base.md",
+        "A head that is already in the default branch is its own merge base",
+    ),
+    (
+        "docs/guides/knowledge-base.zh-TW.md",
+        "已經在預設分支上的 head，merge base 就是它自己",
+    ),
+];
+
+/// Earlier wording that said the head is never sent.
+const HEAD_NEVER_SENT: [&str; 6] = [
+    "Never sent: the head commit's SHA",
+    "so no head SHA and no name that only the head has is sent",
+    "never the head itself",
+    "不會送出：head commit SHA",
+    "所以不會送出 head SHA",
+    "一定不是 head 本身",
+];
+
+/// The contract, SECURITY.md and the guide say in both languages that only a head not yet in
+/// the default branch stays unsent, and that a head already in it is sent as its own merge base.
+#[test]
+fn a_head_on_the_default_branch_is_sent_as_its_own_merge_base() {
+    for (file, needle) in HEAD_REVISION_NEEDLES {
+        let text = read(file);
+        assert!(text.contains(needle), "{file} lacks {needle}");
+        for wrong in HEAD_NEVER_SENT {
+            assert!(!text.contains(wrong), "{file} keeps {wrong}");
+        }
+    }
+}
+
 /// The `find` lines of a document, whole, in order.
 fn cleanup_lines(text: &str) -> Vec<&str> {
     text.lines()

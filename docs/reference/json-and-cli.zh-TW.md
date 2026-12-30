@@ -226,14 +226,14 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 **用戶端開啟時的輸出。** `enabled`（true）、`endpoint`、`token_file`（路徑）、`deadline_ms`、`requests` 和 `gaps`。`requests` 的每一項是 `{use, body}`：`use` 是 `internal`，`review` 在設定檔有 outward 時另有 `outward`；`body` 是 `query-request/v1` 文件。用戶端關閉時輸出 `{"enabled": false}`；設定檔存在但沒有採用時，另外加上 `reason` 和 `detail`。
 
-**請求裡有什麼。** 全部來自設定檔和 Git，不來自 Agent 寫的字：repo（這份 checkout 的 remote 在 `repos` 對應的項目）、revision、對象、收件者和上限。`objects` 是變更檔的路徑，以及在那個 revision 上確實存在的名稱，最多 50 個。名稱只有在審查會讀的檔案（不是 `.env*` 或金鑰，不是二進位檔，也不超過 512 KiB）在那個 revision 上有它、而且是完整的一個字時才會送出：`charge` 不會在 `discharge_ledger` 裡找到。不會送出：head commit SHA、只有 head 才有的名稱，以及審查會略過的路徑。
+**請求裡有什麼。** 全部來自設定檔和 Git，不來自 Agent 寫的字：repo（這份 checkout 的 remote 在 `repos` 對應的項目）、revision、對象、收件者和上限。`objects` 是變更檔的路徑，以及在那個 revision 上確實存在的名稱，最多 50 個。名稱只有在審查會讀的檔案（不是 `.env*` 或金鑰，不是二進位檔，也不超過 512 KiB）在那個 revision 上有它、而且是完整的一個字時才會送出：`charge` 不會在 `discharge_ledger` 裡找到。不會送出：還不在預設分支上的 head SHA、只有 head 才有的名稱，以及審查會略過的路徑。`map`、`trace`、`review --staged` 和 `review --worktree` 的 head 已經在預設分支上時，merge base 就是它自己，所以它的 SHA 會當成下面說的 revision 送出。`review --base` 送出的則是它從 base 和 head 算出的 merge base：`review --base <sha>~1 --head <sha>` 送出的是 `<sha>~1`，即使 `<sha>` 已經在預設分支上。
 
 - `map`：`objects`：每個 `--term`，只有審查不會略過的檔案在該 revision 上有它才送，type 為 `symbol`；沒有 `--term` 就沒有。請求帶一段固定的文字，問模組與負責人
 - `trace`：`objects`：名稱和每個 `--term`，只有 `git grep` 在該 revision 上、審查會讀的檔案裡找到完整一個字的才送，type 為 `symbol`
 - `review --base`：`objects`：在 merge base 上存在的變更檔（`file`）；變更行在 merge base 上所屬的宣告，以及在那裡找得到的 `--term`（`symbol`）
 - `review --staged`、`--worktree`：`objects`：同上，比對對象是該 revision
 
-**revision。** 每個指令都一樣：被檢查的 revision（head，即 `--head`，否則 `HEAD`）和對應 remote 預設分支的 merge base。預設分支是 `refs/remotes/<name>/<default>` 在上次 fetch 或 push 時的 commit，`<default>` 是符號 ref `refs/remotes/<name>/HEAD` 指向的分支。head 本來就在該分支裡時，它自己就是 merge base。其他一律不送，連別的 remote-tracking 分支已經有的 head 也不送：本機 ref 證明不了伺服器有什麼，所以只認預設分支。`review --base` 用它本來就會算的 merge base，而且這個 commit 必須在預設分支裡。找不到 `refs/remotes/<name>/HEAD` 時，執行 `git remote set-head <name> --auto`（clone 會設好，`git remote add` 不會）。這段流程的 Git 一律關閉 replace objects，也不繼承呼叫端的 Git 環境變數（`GIT_DIR`、`GIT_CONFIG_COUNT` 搭配 `GIT_CONFIG_KEY_<n>`、`GIT_CONFIG_PARAMETERS` 等所有 `GIT_*` 都會拿掉，那裡的 `insteadOf` 無法讓這個 checkout 看起來像另一個 repo），所以 `refs/replace/` 改不了歷史；`.git/info/grafts` 可以偽造祖先關係，所以只要這個檔案存在，就視為未同步。
+**revision。** `map`、`trace`、`review --staged` 和 `review --worktree` 都一樣：被檢查的 revision（head，即 `--head`，否則 `HEAD`）和對應 remote 預設分支的 merge base。預設分支是 `refs/remotes/<name>/<default>` 在上次 fetch 或 push 時的 commit，`<default>` 是符號 ref `refs/remotes/<name>/HEAD` 指向的分支。head 本來就在該分支裡時，它自己就是 merge base，送出的 revision 就是它的 SHA。其他一律不送，連別的 remote-tracking 分支已經有的 head 也不送：本機 ref 證明不了伺服器有什麼，所以只認預設分支。`review --base` 用它本來就會算的 merge base，而且這個 commit 必須在預設分支裡。找不到 `refs/remotes/<name>/HEAD` 時，執行 `git remote set-head <name> --auto`（clone 會設好，`git remote add` 不會）。這段流程的 Git 一律關閉 replace objects，也不繼承呼叫端的 Git 環境變數（`GIT_DIR`、`GIT_CONFIG_COUNT` 搭配 `GIT_CONFIG_KEY_<n>`、`GIT_CONFIG_PARAMETERS` 等所有 `GIT_*` 都會拿掉，那裡的 `insteadOf` 無法讓這個 checkout 看起來像另一個 repo），所以 `refs/replace/` 改不了歷史；`.git/info/grafts` 可以偽造祖先關係，所以只要這個檔案存在，就視為未同步。
 
 只有對應的那個 remote 算：它的 fetch 網址在 `repos` 裡，而且它的每個 push 網址都是同一個 repo。只有 `pushurl` 在 `repos` 的 remote 不算已對應。比對的網址是 Git 實際會用的那個（`git remote get-url`），已套用 `insteadOf` 和 `pushInsteadOf`。出現下列任一情況，就視為未同步：
 
