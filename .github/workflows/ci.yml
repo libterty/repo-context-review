@@ -70,6 +70,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy --all-targets --locked --features test-kb-config -- -D warnings
       # ubuntu-latest ships shellcheck.
       - run: shellcheck scripts/repo-context-review-upgrade scripts/repo-context-review-stale-profiles scripts/repo-context-review-kb
 

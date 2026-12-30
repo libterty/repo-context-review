@@ -89,7 +89,21 @@ fn the_shipped_script_and_the_release_workflow_never_mention_the_override() {
         let text = std::fs::read_to_string(&file).expect("read");
         assert!(!text.contains(VAR), "{file} names {VAR}");
         assert!(!text.contains("test-kb-config"), "{file} names the feature");
+        assert!(
+            !text.contains("--all-features"),
+            "{file} enables every feature"
+        );
     }
+    // The feature must never become a default, or the default-build checks below stop compiling.
+    let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+        .expect("Cargo.toml");
+    let default = manifest
+        .lines()
+        .find(|line| line.trim_start().starts_with("default") && line.contains('='));
+    assert!(
+        !default.is_some_and(|line| line.contains("test-kb-config")),
+        "{default:?}"
+    );
 }
 
 #[cfg(not(feature = "test-kb-config"))]
@@ -163,7 +177,37 @@ mod test_build {
     fn a_relative_override_leaves_no_user_config() {
         let fx = Fixture::init("work");
         write_override(&fx);
-        let plan = kb::stdout_json(&run_with(&fx, Path::new("override/kb.json")));
-        assert_eq!(plan, json!({"enabled": false}));
+        // A home config that would enable the client: a mistyped override must not fall back to it.
+        let home_token = kb::write_token(&fx);
+        let home = kb::valid_config(
+            &home_token,
+            "https://scm.example.invalid/example-org/repo-17",
+        );
+        kb::write_config_text(&fx, &home.to_string());
+        let mut cmd = Command::new(BIN);
+        cmd.args(["map", "--kb-request"]).current_dir(&fx.repo);
+        fx.configure(&mut cmd);
+        cmd.env_remove("XDG_CONFIG_HOME").env_remove(VAR);
+        let unset = kb::stdout_json(&cmd.output().expect("spawn"));
+        assert_eq!(unset["enabled"], json!(true), "{unset}");
+        for value in ["override/kb.json", ""] {
+            let plan = kb::stdout_json(&run_with(&fx, Path::new(value)));
+            assert_eq!(plan, json!({"enabled": false}), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn a_test_build_refuses_to_install_itself() {
+        let fx = Fixture::init("work");
+        let mut cmd = Command::new(BIN);
+        cmd.args(["install", "user"]).current_dir(&fx.repo);
+        fx.configure(&mut cmd);
+        let out = cmd.output().expect("spawn");
+        assert_ne!(out.status.code(), Some(0));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("test-only"),
+            "{out:?}"
+        );
+        assert!(!fx.home().join(".claude").exists() && !fx.home().join(".agents").exists());
     }
 }

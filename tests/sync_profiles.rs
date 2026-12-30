@@ -1,5 +1,6 @@
 //! `sync-profiles`: mirror a checkout's private profiles into both user skill installs.
-
+// The setup runs `install user`, which a `test-kb-config` build refuses.
+#![cfg(not(feature = "test-kb-config"))]
 // Tests spawn the binary and write fixture files, which the crate bans in src/.
 #![allow(clippy::disallowed_methods)]
 

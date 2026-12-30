@@ -21,6 +21,7 @@ test:
 lint:
 	cargo fmt --check
 	cargo clippy --all-targets --locked -- -D warnings
+	cargo clippy --all-targets --locked --features test-kb-config -- -D warnings
 	shellcheck scripts/repo-context-review-upgrade scripts/repo-context-review-stale-profiles scripts/repo-context-review-kb
 
 # CI job: rust-deny (needs `cargo install --locked cargo-deny`)
