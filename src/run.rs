@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use crate::cli::{self, Command, Inspect};
 use crate::diagram;
 use crate::draft;
+use crate::findings;
 use crate::git::Git;
 use crate::install;
 use crate::output;
@@ -69,6 +70,10 @@ where
             base,
             kb,
         } => match draft::run(path.as_deref(), kind, &head, base.as_deref(), kb.as_deref()) {
+            Ok(checked) => report_draft(&checked),
+            Err(message) => fail(&message),
+        },
+        Command::CheckFindings { path, kb } => match findings::run(&path, &kb) {
             Ok(checked) => report_draft(&checked),
             Err(message) => fail(&message),
         },

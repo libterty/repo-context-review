@@ -23,6 +23,7 @@ pub enum Mode {
     ListProfiles,
     Diagram,
     CheckDraft,
+    CheckFindings,
     KbCheck,
 }
 
@@ -46,7 +47,7 @@ pub struct Cli {
     /// Symbol or event for `trace`; `user` or `project` for `install`; the checkout for
     /// `sync-profiles` (default: the current Git root); the checkout or skill folder for
     /// `list-profiles` (default: where `review` looks); the file for `diagram` (default:
-    /// standard input, also `-`); the draft for `check-draft` and the answer for `kb-check` (default: standard input, also `-`).
+    /// standard input, also `-`); the draft for `check-draft` and the answer for `kb-check` (default: standard input, also `-`); the findings file for `check-findings` (required).
     name: Option<String>,
     /// Review the commits since the merge base with REF; for `check-draft`, the full SHA of
     /// the commit to look names up at when the head does not have them.
@@ -89,10 +90,12 @@ pub struct Cli {
     /// `check-draft` only: which body FILE is.
     #[arg(long, value_enum, value_name = "KIND")]
     kind: Option<DraftKind>,
-    /// `check-draft` only: the saved output of `repo-context-review-kb`. The draft fails when
-    /// it repeats or points at an item the knowledge base returned.
+    /// `check-draft` and `check-findings`: the saved output of `repo-context-review-kb`. The
+    /// draft fails when it repeats or points at an item the knowledge base returned; the
+    /// findings file fails when its free text repeats one or an evidence citation names none.
+    /// `check-draft` takes one; `check-findings` takes one per saved output.
     #[arg(long, value_name = "FILE")]
-    kb: Option<OsString>,
+    kb: Vec<OsString>,
     /// `map`, `trace`, `review`: print the knowledge base request for this inspection instead of
     /// the report. Reads the trusted knowledge base config; never contacts the network.
     #[arg(long)]
@@ -174,6 +177,12 @@ pub enum Command {
         /// `--kb`: the saved output of `repo-context-review-kb`; standard input when `-`.
         kb: Option<PathBuf>,
     },
+    /// Check the findings export of a review: the file is required, never standard input.
+    CheckFindings {
+        path: PathBuf,
+        /// `--kb`, once per saved output of `repo-context-review-kb`.
+        kb: Vec<PathBuf>,
+    },
     Inspect(Inspect),
     KbCheck(KbCheck),
 }
@@ -244,21 +253,7 @@ impl Cli {
         let head = non_empty(raw_head.clone());
         let profile = non_empty(self.profile.take()).map(PathBuf::from);
         let name = self.name.take().filter(|n| !n.is_empty());
-        if self.has_kb_check_flags() && self.mode != Mode::KbCheck {
-            return Err(
-                "--status, --transport-error, --request, --revision and --use apply only to kb-check."
-                    .to_owned(),
-            );
-        }
-        if self.ascii && self.mode != Mode::Diagram {
-            return Err("--ascii applies only to diagram.".to_owned());
-        }
-        if self.kind.is_some() && self.mode != Mode::CheckDraft {
-            return Err("--kind applies only to check-draft.".to_owned());
-        }
-        if self.kb.is_some() && self.mode != Mode::CheckDraft {
-            return Err("--kb applies only to check-draft.".to_owned());
-        }
+        self.check_flag_scopes()?;
         // Every inspection argument except `--base`, `--head` and `--limit`.
         let scans = self.staged
             || self.worktree
@@ -280,8 +275,13 @@ impl Cli {
         if self.mode == Mode::CheckDraft {
             let others = scans || self.ascii || self.limit.is_some();
             // An explicit empty `--head` or `--base` is an invalid SHA here, not an omitted flag.
-            let kb = self.kb.take();
+            let kb = std::mem::take(&mut self.kb);
             return check_draft(others, self.kind, [raw_head, raw_base], kb, name);
+        }
+        if self.mode == Mode::CheckFindings {
+            let others = scans || self.ascii || self.limit.is_some();
+            let kb = std::mem::take(&mut self.kb);
+            return check_findings(others || raw_head.is_some() || raw_base.is_some(), kb, name);
         }
         let inspects = scans || base.is_some();
         if matches!(
@@ -291,6 +291,26 @@ impl Cli {
             return maintenance_command(self.mode, inspects || head.is_some(), name, self.ascii);
         }
         self.inspect_command(base, head, profile, name)
+    }
+
+    /// Flags that belong to one command are refused with any other.
+    fn check_flag_scopes(&self) -> Result<(), String> {
+        if self.has_kb_check_flags() && self.mode != Mode::KbCheck {
+            return Err(
+                "--status, --transport-error, --request, --revision and --use apply only to kb-check."
+                    .to_owned(),
+            );
+        }
+        if self.ascii && self.mode != Mode::Diagram {
+            return Err("--ascii applies only to diagram.".to_owned());
+        }
+        if self.kind.is_some() && self.mode != Mode::CheckDraft {
+            return Err("--kind applies only to check-draft.".to_owned());
+        }
+        if !self.kb.is_empty() && !matches!(self.mode, Mode::CheckDraft | Mode::CheckFindings) {
+            return Err("--kb applies only to check-draft and check-findings.".to_owned());
+        }
+        Ok(())
     }
 
     fn has_kb_check_flags(&self) -> bool {
@@ -439,7 +459,7 @@ fn check_draft(
     others: bool,
     kind: Option<DraftKind>,
     [head, base]: [Option<OsString>; 2],
-    kb: Option<OsString>,
+    kb: Vec<OsString>,
     name: Option<String>,
 ) -> Result<Command, String> {
     if others {
@@ -453,7 +473,10 @@ fn check_draft(
     let base = base
         .map(|b| full_sha(Some(b)).ok_or("check-draft --base needs the full SHA of a commit."))
         .transpose()?;
-    let kb = kb.map(PathBuf::from);
+    if kb.len() > 1 {
+        return Err("check-draft takes one --kb file.".to_owned());
+    }
+    let kb = kb.into_iter().next().map(PathBuf::from);
     if kb.as_ref().is_some_and(|k| k.as_os_str().is_empty()) {
         return Err("check-draft --kb needs a file.".to_owned());
     }
@@ -471,6 +494,33 @@ fn check_draft(
         base,
         kb,
     })
+}
+
+/// `check-findings` takes a `--kb` file per saved output and a file; standard input is not read.
+fn check_findings(
+    others: bool,
+    kb: Vec<OsString>,
+    name: Option<String>,
+) -> Result<Command, String> {
+    if others {
+        return Err("check-findings takes only --kb and a file.".to_owned());
+    }
+    let kb: Vec<PathBuf> = kb.into_iter().map(PathBuf::from).collect();
+    if kb.iter().any(|k| k.as_os_str().is_empty()) {
+        return Err("check-findings --kb needs a file.".to_owned());
+    }
+    if kb.iter().any(|k| k.as_os_str() == "-") {
+        return Err(
+            "check-findings --kb needs a file; it does not read standard input.".to_owned(),
+        );
+    }
+    match name {
+        Some(name) if name != "-" => Ok(Command::CheckFindings {
+            path: PathBuf::from(name),
+            kb,
+        }),
+        _ => Err("check-findings needs a file; it does not read standard input.".to_owned()),
+    }
 }
 
 /// The value in lower case when it is a full commit SHA.
@@ -878,7 +928,8 @@ mod tests {
             ],
         ] {
             assert!(
-                usage_message(args).contains("--kb applies only to check-draft."),
+                usage_message(args)
+                    .contains("--kb applies only to check-draft and check-findings."),
                 "{args:?}"
             );
         }

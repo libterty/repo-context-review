@@ -169,10 +169,10 @@ skill 裝在 `~/.agents` 底下的話，這裡和後面的指令都改用 `~/.ag
 
 5. 腳本會留在每個 skill 的 `bin/` 裡，`install user` 和升級也會把它放回去。沒有設定檔，它什麼都不會連。移除 skill 資料夾，它就跟著其他檔案一起移除。
 
-除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，你用完草稿，Agent 就會刪掉草稿檔。Agent 存下的輸出要留到這段對話結束，而它沒辦法知道對話什麼時候結束，所以這些檔案會留下來。session 結束時你還沒用完草稿，草稿檔也會留下來；執行中途被打斷，腳本的資料夾也可能留下來，裡面可能有服務回傳的原始內容。用這個清理指令全部刪掉：
+除此之外沒有存任何東西。binary 不留狀態，腳本結束時會刪掉自己的暫存資料夾，你用完草稿，Agent 就會刪掉草稿檔。Agent 存下的輸出要留到這段對話結束，而它沒辦法知道對話什麼時候結束，所以這些檔案會留下來。你要求匯出 findings 時 Agent 寫的檔案（`/tmp/repo-context-review-findings.*`）也會留下來，用過知識庫的對話裡，它可能有 evidence ID 和 locator，所以不要放進 repo，也不要發出去。session 結束時你還沒用完草稿，草稿檔也會留下來；執行中途被打斷，腳本的資料夾也可能留下來，裡面可能有服務回傳的原始內容。用這個清理指令全部刪掉：
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \) -exec rm -rf {} +
 ```
 
 `/tmp/` 結尾的斜線不能省：macOS 上的 `/tmp` 是 symlink，少了斜線 `find` 不會進去找。

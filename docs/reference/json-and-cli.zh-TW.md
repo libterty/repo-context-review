@@ -146,7 +146,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ## CLI
 
-指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`list-profiles [DIR]`、`diagram [FILE]`，`check-draft [FILE]`，以及 `kb-check [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
+指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`list-profiles [DIR]`、`diagram [FILE]`，`check-draft [FILE]`、`check-findings FILE`，以及 `kb-check [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
 
 | Flag | 說明與規則 |
 |---|---|
@@ -160,7 +160,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--limit` | 每個清單顯示的筆數，1 到 200 的整數，預設 24。只改變顯示數量，不改變掃描範圍 |
 | `--ascii` | 只有 `diagram`。用 ASCII 字元取代框線字元繪圖 |
 | `--kind` | 只有 `check-draft`，而且一定要帶。1.6.0 起。`summary` 或 `review`，指 FILE 是哪一份本文 |
-| `--kb` | 只有 `check-draft`。自 1.9.0 起。一個檔案：[`repo-context-review-kb`](#repo-context-review-kb) 標準輸出存成的檔案。草稿重複或指向知識庫傳回的項目時不會通過，見 [`check-draft`](#check-draft)。寫 `-` 時從標準輸入讀，但只限草稿是檔案的時候。搭配其他指令會以 exit 2 結束 |
+| `--kb` | 只有 `check-draft` 和 `check-findings`。自 1.9.0 起。一個檔案：[`repo-context-review-kb`](#repo-context-review-kb) 標準輸出存成的檔案。草稿重複或指向知識庫傳回的項目時不會通過，見 [`check-draft`](#check-draft)。搭配 `check-findings` 時，每份存下的輸出各帶一個 `--kb`；自由文字欄位藏起或重複其中的文字就不會通過，證據引用也必須指向其中的項目，見 [`check-findings`](#check-findings)。`check-draft` 只收一個。寫 `-` 時從標準輸入讀，只限 `check-draft`，而且草稿要是檔案；`check-findings --kb -` 以 exit 2 結束。搭配其他指令會以 exit 2 結束 |
 | `--profile` | 只有 `review`。1.4.0 起。一個設定檔路徑，從目前目錄算起。`profile_rules` 只讀這個檔案，不再依 remote 找設定檔。必須是一般檔案（不能是 symlink）、最多 512 KiB、UTF-8，否則以 exit 1 結束。只有在 review 有變更檔時才會讀 |
 | `--kb-request` | 只有 `map`、`trace`、`review`。自 1.9.0 起。印出知識庫請求，取代報告，見 [`--kb-request`](#--kb-request)。搭配其他指令會以 exit 2 結束 |
 | `--status` | 只有 `kb-check`。自 1.9.0 起。100 到 599 的整數：回覆的 HTTP 狀態碼。這個和 `--transport-error` 要給一個 |
@@ -170,7 +170,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--use` | 只有 `kb-check`。自 1.9.0 起。`internal`（預設）或 `outward`：這份回覆屬於哪一個請求 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base`、`--kb` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 或 `--kb` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base`、`--kb` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 搭配其他指令會以 exit 2 結束，`--kb` 搭配 `check-draft` 和 `check-findings` 以外的指令也一樣。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。`check-findings` 只接受 `--kb` 和一個檔案，而且檔案一定要給（不會讀標準輸入）；帶其他 flag 會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -395,6 +395,42 @@ repo-context-review-kb review --base main
 | `--kb` 檔案 | 4 MiB；1.9.0 起 |
 | 確認公開文字時執行 `git grep` 的次數 | 50 次，`--head` 和 `--base` 合計；1.9.0 起 |
 | 多行引用比對的檔案數 | 每次搜尋 10 個，每個最多 1 MiB；1.9.0 起 |
+
+### `check-findings`
+
+自 1.9.0 起。`check-findings [--kb KBFILE]... FILE` 檢查 Agent 在 commit 審查後寫出的 findings 匯出檔，只有使用者要求時才會有這個檔案（見[匯出 findings](../../references/report.md#匯出-findings)）。它讀 FILE（和每個 KBFILE），以及目前目錄所在 repo 的物件，不印任何 JSON，也不寫任何檔案：FILE 合格時 exit 0 且沒有任何輸出；不合格時 exit 1，stderr 每行一個問題（檔案不存在、超過大小上限、不是 JSON、`--kb` 檔案不是 `repo-context-review-kb` 的輸出，或檔案在 Git work tree 裡，都只輸出一行）；參數錯誤 exit 2。一定要給 FILE，不會讀標準輸入，`--kb` 也一樣（`--kb -` 以 exit 2 結束）。`--kb` 每份存下的輸出各帶一個，意思和 `check-draft` 一樣：檔案裡是 `"enabled": false` 就略過；沒有任何啟用的檔案時，不檢查自由文字欄位。證據引用一定要有啟用的輸出：匯出檔只要有 `kind: "evidence"` 的引用（不論在 `findings` 或 `withdrawn`），卻沒給任何啟用的 `--kb`，就只輸出一行 `evidence citations need --kb with an enabled saved knowledge base output.`，所以輸出缺少、是空的或被停用，都不會默默通過。只引用程式碼的匯出檔不需要輸出。
+
+每個問題都只占一行：匯出檔文字裡的控制字元、行分隔和段落分隔字元、雙向控制字元會印成 `\u{..}`，`path` 有控制字元本身就是問題。它讀 repo 時不帶呼叫端的 Git 環境變數，關閉 replace 物件，也關閉 commit graph（每個隔離的 Git 指令都帶 `core.commitGraph=false`，`--kb-request` 的 merge base 也一樣），所以偽造的 `.git/objects/info/commit-graph` 騙不了 parent 或祖先關係。`GIT_OBJECT_DIRECTORY`、`GIT_ALTERNATE_OBJECT_DIRECTORIES`、`GIT_REPLACE_REF_BASE` 和 `git replace` 都不會讓別的 repo 的物件或歷史頂替這個 repo 的。`check-draft --kb` 檢查照抄文字時也是這樣讀 repo。repo 裡有兩個檔案，上面的做法關不掉。`.git/info/grafts` 可以偽造祖先關係，所以有這個檔案時，`check-findings` 只輸出一行問題，不檢查 `old` 是不是 `head` 的祖先。`.git/objects/info/alternates` 不是空檔案時，別的 repo 的 commit 和檔案可以頂替這個 repo 的，所以有這個檔案時，同樣只輸出一行問題，也完全不拿 repo 來比對（commit、祖先關係、路徑與行號、照抄文字都不查）。環境裡有 `GIT_DIR` 或 `GIT_WORK_TREE` 時會直接拒絕，只輸出一行，請你先 unset 再執行：這兩個變數都可能定義出一個 work tree（例如用 bare repo 管 dotfiles，work tree 設成家目錄），「檔案是否在 work tree 裡」的檢查找不到它。只用命令列選項或其他工具的設定指定的 work tree 偵測不到，所以檔案要放在 `/tmp` 底下用 `mktemp` 建的路徑，skill 就是這樣做的。
+
+格式的 schema 是 `repo-context-review.findings/v1`。欄位名稱沿用知識平台 baseline 的 review output。轉接程式依意思對應缺口代碼，並拒絕不符合 baseline 路徑格式的路徑（見下方）。每個物件都不接受沒列在這裡的 key，所以格式沒有摘錄（excerpt）欄位。文字只有加 `--kb` 才會檢查，見下方。
+
+- `schema`：`repo-context-review.findings/v1`
+- `head`、`old`：審查的 commit 和 merge base，寫成小寫完整 SHA（40 位十六進位），而且是目前的 repo 裡有的 commit；`old` 是 `head` 的祖先，而且不能是同一個 commit
+- `findings`：一串 `{severity, title, anchor, citations}`；`severity` 是 `P0`、`P1` 或 `P2`，`title` 是文字
+- `withdrawn`：一串 `{concern, anchor, reason, citations}`：用證據排除的疑點，和排除的原因
+- `open_questions`：一串文字
+- `gaps`：一串 `repo-context-review` 和 `repo-context-review-kb` 實際會印的缺口代碼（`kb_partial_history`、`kb_unavailable`、`kb_access_denied`，以及 [`kb-check`](#kb-check) 的其他代碼）；其他字串都不通過，`kb__` 也一樣
+
+`anchor` 是 `{path, rev, line}`。citation 是 `{"kind": "code", rev, path, line}` 或 `{"kind": "evidence", evidence_id, locator}`：`kind` 是 `code` 或 `evidence`，`locator` 可省略。文字欄位（`title`、`concern`、`reason`、`evidence_id`、`locator` 和待確認事項）不能是空的：只有空白、零寬空格這類看不見的字元、點字空白（Braille blank）或韓文填充字元，也算空的。每個 `rev` 都是 `head` 或 `old`。每個 `path` 是相對路徑，不能有控制字元，也不能有空的、`.`、`..` 或 `.git` 段，而且在它的 `rev` 上是一般檔案；每個 `line` 是整數，從 1 到該檔案的行數。算行數時整個檔案會讀進記憶體，所以超過 16 MiB 的檔案查不了，引用它的位置一律不通過。`findings`、`withdrawn`、`open_questions`、`gaps` 和 `citations` 每串最多 200 項，檔案最多 1 MiB。檔案只要在任何 Git work tree 裡就會被拒絕，因為裡面可能有 evidence ID，不能讓它進到 repo。
+
+至少有一個啟用的 `--kb` 時，會對每一份給定的輸出檢查：
+
+- 自由文字欄位（`title`、`concern`、`reason` 和每一則待確認事項）要通過 `check-draft` 的標記、字元和連結檢查，所以 HTML、註解、看不見的字元或沒有關閉的 code block 藏不住文字。欄位如果重複某個項目的摘錄或像金鑰的值就不會通過，偵測方式和 `check-draft --kb` 相同；同樣的文字在 `head` 或 `old` 的 repo 裡找得到就算公開，會通過。問題訊息會指出是哪個欄位。所有欄位和輸出在同一輪檢查，共用 `check-draft --kb` 的 50 次 repo 搜尋，所以兩個欄位的文字接起來才構成的照抄片段也會被報出來。
+- 每個證據引用的 `evidence_id` 必須是其中某份輸出裡的項目 ID，`locator` 如果有，必須和那個項目的 locator 一樣。否則這兩個欄位都是自由文字，摘錄放得進去。程式碼引用不受影響。
+
+沒有啟用的 `--kb` 時，不檢查自由文字：`excerpt` 和其他不認得的 key 會失敗，但自由文字欄位仍然放得進照抄的知識庫文字。文字檢查抓得到照抄，抓不到改寫。
+
+baseline 的 review output 比匯出檔窄，所以轉接程式要做兩件事。第一，拒絕不符合 `^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$` 的 `path`（`check-findings` 接受其他字元，例如空白，因為真實的 repo 有這種路徑）。第二，依意思對應每個缺口代碼：
+
+| 匯出檔的缺口 | baseline 的缺口 |
+|---|---|
+| kb_partial_history | partial_history |
+| kb_excerpt_withheld | excerpt_withheld |
+| kb_permission_unverified | permission_unverified |
+| kb_not_synced | not_synced |
+| 其他所有代碼（`kb_unavailable`、`kb_access_denied`、`kb_quota_exhausted`、`kb_repo_not_mapped` 等） | `source_unavailable` |
+
+被拒絕存取和不存在的 repo 在 baseline 裡仍然看不出差別，跟知識庫的回答一樣。
 
 ### `list-profiles`
 

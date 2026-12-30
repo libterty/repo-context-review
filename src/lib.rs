@@ -6,6 +6,7 @@ pub mod cli;
 pub mod context;
 pub mod diagram;
 pub mod draft;
+pub mod findings;
 pub mod git;
 pub mod install;
 pub mod kb;

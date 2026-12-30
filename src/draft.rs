@@ -19,6 +19,8 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+use crate::git::Git;
+
 mod kb;
 mod names;
 mod parse;
@@ -110,7 +112,12 @@ pub fn run(
     let text = String::from_utf8(bytes).map_err(|_| "The input is not valid UTF-8.".to_owned())?;
     let mut problems = check(&text, kind, head);
     if let Some(kb) = &kb {
-        problems.extend(kb::problems(&text, kb, head, base));
+        // The repository is read as the knowledge base path does: real objects, none of the
+        // caller's Git environment, so neither can make copied text look public.
+        let git = Git::isolated_toplevel()
+            .ok()
+            .map(|top| Git::at(top).isolated());
+        problems.extend(kb::problems(&text, kb, head, base, git.as_ref()));
     }
     Ok(Checked {
         problems,
@@ -128,6 +135,40 @@ fn read_limited(reader: impl Read, name: &str) -> Result<Vec<u8>, String> {
         return Err(TOO_LONG.to_owned());
     }
     Ok(bytes)
+}
+
+pub use kb::Kb;
+
+/// Reads the saved output of `repo-context-review-kb` (standard input when `-`), as
+/// `check-draft --kb` does.
+pub fn load_kb(path: &Path) -> Result<Kb, String> {
+    kb::load(path)
+}
+
+/// The problems of every text of `fields` that repeats text the knowledge base returned, with
+/// the index of the text, checked with the same detection as `check-draft --kb`. All texts and
+/// outputs `kbs` are checked in one pass with one budget of repository searches, as one draft
+/// is. Text found in the repository `git` reads, at `head` or `base`, passes.
+pub fn copied_kb_text(
+    fields: &[&str],
+    kbs: &[&Kb],
+    head: &str,
+    base: Option<&str>,
+    git: &Git,
+) -> Vec<(usize, String)> {
+    kb::copied_in_fields(fields, kbs, head, base, git)
+}
+
+/// The markup, character and link problems of `text`, the ones `check-draft` finds in a body
+/// before it looks at the knowledge base. A line reads `line N: <what>`.
+pub fn plain_text_problems(text: &str) -> Vec<String> {
+    kb::plain_text_problems(text)
+}
+
+/// Whether `text` shows nothing: empty, or only whitespace and invisible format characters
+/// such as a zero-width space.
+pub fn is_blank(text: &str) -> bool {
+    kb::is_blank(text)
 }
 
 /// Whether `text` is a full commit SHA in lower case: 40 hex digits, or 64 for SHA-256.

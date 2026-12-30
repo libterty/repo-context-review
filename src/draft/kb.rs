@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use super::parse::{split_lines, without_code};
 use super::{LINK_TARGET, rx};
+use crate::git::Git;
 use crate::kb::check::{MAX_BODY, is_gap_code};
 
 mod copied;
@@ -31,9 +32,25 @@ use normalize::{
 /// What the drafts are checked against: every item of every result, in order. Empty when the
 /// knowledge base is off.
 #[derive(Debug, Default)]
-pub(super) struct Kb {
+pub struct Kb {
     enabled: bool,
     items: Vec<KbItem>,
+}
+
+impl Kb {
+    /// Whether the knowledge base was on, so its output has items to check against.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// The locator of every item with this evidence ID, in order; empty when no item has it.
+    pub fn locators_of(&self, evidence_id: &str) -> Vec<&str> {
+        self.items
+            .iter()
+            .filter(|i| i.evidence_id == evidence_id)
+            .map(|i| i.locator.as_str())
+            .collect()
+    }
 }
 
 /// The parts of one item the checks read. Everything here is data from the knowledge base and
@@ -194,10 +211,72 @@ impl KbItem {
     }
 }
 
+/// The problems of every field of `fields` that repeats excerpt text or a key-like value of an
+/// item of `kbs`, with the index of the field: one pass over all fields and outputs, one budget of
+/// repository searches for the whole run. Each field is split into lines on its own, so a code
+/// block never runs on into the next field. Code public at `head` or `base` passes, as in
+/// `problems`. Each problem reads `<what>`, without the line number.
+pub(super) fn copied_in_fields(
+    fields: &[&str],
+    kbs: &[&Kb],
+    head: &str,
+    base: Option<&str>,
+    git: &Git,
+) -> Vec<(usize, String)> {
+    let mut lines = Vec::new();
+    let mut owner: Vec<usize> = Vec::new();
+    for (index, text) in fields.iter().enumerate() {
+        let (split, _) = split_lines(&text.replace("\r\n", "\n"));
+        owner.extend(std::iter::repeat_n(index, split.len()));
+        lines.extend(split);
+    }
+    let blocked: Vec<&KbItem> = kbs
+        .iter()
+        .filter(|kb| kb.enabled)
+        .flat_map(|kb| kb.items.iter())
+        .filter(|i| i.blocked())
+        .collect();
+    copied::problems(&lines, &blocked, head, base, Some(git))
+        .into_iter()
+        .filter_map(|problem| {
+            let (line, what) = problem.strip_prefix("line ")?.split_once(": ")?;
+            let field = owner.get(line.parse::<usize>().ok()?.checked_sub(1)?)?;
+            Some((*field, what.to_owned()))
+        })
+        .collect()
+}
+
+/// Whether `text` shows nothing: empty, or only whitespace, invisible format characters, the
+/// Braille blank and the Hangul fillers.
+pub(super) fn is_blank(text: &str) -> bool {
+    text.chars().all(link_text::is_blank_looking)
+}
+
+/// The plain-text problems of `text` (HTML, character references, invisible and bidirectional
+/// characters, links), as `check-draft` finds them; each line reads `line N: <what>`.
+pub(super) fn plain_text_problems(text: &str) -> Vec<String> {
+    let text = text.replace("\r\n", "\n");
+    let (lines, unclosed) = split_lines(&text);
+    let mut problems = plain::problems(&lines);
+    if let Some(start) = unclosed {
+        problems.push(format!(
+            "line {}: the code block is never closed.",
+            start + 1
+        ));
+    }
+    problems
+}
+
 /// One line per way `text` repeats or points at an item of `kb`. Code at `head`, or at `base`
 /// when given, is public: a permalink to it and text found there verbatim pass. An evidence ID
 /// is refused whatever the item. A problem line never quotes the item.
-pub(super) fn problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> Vec<String> {
+pub(super) fn problems(
+    text: &str,
+    kb: &Kb,
+    head: &str,
+    base: Option<&str>,
+    git: Option<&Git>,
+) -> Vec<String> {
     if !kb.enabled {
         return Vec::new();
     }
@@ -235,7 +314,7 @@ pub(super) fn problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> V
             gap_codes(no, &line.text, &mut problems);
         }
     }
-    problems.extend(copied::problems(&lines, &blocked, head, base));
+    problems.extend(copied::problems(&lines, &blocked, head, base, git));
     problems
 }
 

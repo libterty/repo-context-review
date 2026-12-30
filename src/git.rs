@@ -253,6 +253,23 @@ impl Git {
         Ok(self.dir().join(relative).exists())
     }
 
+    /// Whether the repository has a non-empty `objects/info/alternates` file, which lets the
+    /// commits and trees of another repository stand in; Git strips the environment variable
+    /// for it but not the file.
+    pub fn has_alternates(&self) -> Result<bool, String> {
+        let out = self.run(&os_args(&[
+            "rev-parse",
+            "--git-path",
+            "objects/info/alternates",
+        ]))?;
+        let relative = PathBuf::from(os_from_bytes(out.strip_suffix(b"\n").unwrap_or(&out)));
+        match std::fs::metadata(self.dir().join(relative)) {
+            Ok(meta) => Ok(meta.len() > 0),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(format!("cannot check objects/info/alternates: {err}")),
+        }
+    }
+
     /// `(remote name, refspec)` for every `remote.<name>.fetch` value.
     pub fn fetch_refspecs(&self) -> Result<Vec<(String, String)>, String> {
         let args = os_args(&["config", "-z", "--get-regexp", REMOTE_FETCH_KEYS]);

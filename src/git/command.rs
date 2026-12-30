@@ -224,8 +224,13 @@ pub(super) const CALLER_GIT: [&str; 16] = [
 /// `command` without the caller's Git environment: for the knowledge base path, whose result
 /// must not depend on it, and for the checks that guard private files. Other commands keep the
 /// environment, so the report is unchanged.
+///
+/// The commit graph is off too: it is a cache that a repository can ship with parents or
+/// generation numbers other than the commits', and ancestry read from it would be fake.
 pub(super) fn isolated_command(dir: Option<&Path>, args: &[OsString]) -> Command {
-    let mut cmd = command(dir, args);
+    let no_graph = ["-c", "core.commitGraph=false"].map(OsString::from);
+    let args: Vec<OsString> = no_graph.into_iter().chain(args.iter().cloned()).collect();
+    let mut cmd = command(dir, &args);
     for key in CALLER_GIT {
         cmd.env_remove(key);
     }
@@ -323,6 +328,29 @@ mod tests {
             !env_of(&command(Some(dir), &os(&["status"])))
                 .iter()
                 .any(|(_, v)| v.is_none())
+        );
+    }
+
+    #[test]
+    fn isolated_commands_ignore_the_commit_graph() {
+        let args = |cmd: &Command| cmd.get_args().map(OsString::from).collect::<Vec<_>>();
+        let dir = Path::new(".");
+        for cmd in [
+            isolated_command(Some(dir), &os(&["merge-base", "a", "b"])),
+            guard_command(dir, &os(&["status"])),
+        ] {
+            let args = args(&cmd);
+            assert!(
+                args.windows(2)
+                    .any(|w| w == os(&["-c", "core.commitGraph=false"])),
+                "{args:?}"
+            );
+        }
+        // The report keeps the caller's configuration.
+        assert!(
+            !args(&command(Some(dir), &os(&["status"])))
+                .iter()
+                .any(|a| a == "core.commitGraph=false")
         );
     }
 
