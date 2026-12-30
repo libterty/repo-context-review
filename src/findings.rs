@@ -433,7 +433,7 @@ fn commit_problems(
     if found.contains(&file.head) && found.contains(&file.old) {
         if grafts {
             problems.push(
-                "old: the repository has a .git/info/grafts file, which can fake history, so whether old is an ancestor of head is not checked; remove the file and check again.".to_owned(),
+                "old: the repository has a .git/info/grafts file, which can fake history, so whether old is an ancestor of head is not checked; move the file aside and check again.".to_owned(),
             );
         } else {
             problems.extend(history_problem(file, lookup));
