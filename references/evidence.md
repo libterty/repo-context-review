@@ -47,6 +47,7 @@ When the change adds or changes a cap on items, rows, bytes or time (a `LIMIT`, 
 - **The signal can fire.** When the change or its docs say what happens past the cap, confirm that the code producing the signal sees the items the cap removed. A cap applied before the count (`take(n)` before the total is taken) means the signal never fires: report it.
 - **Order with authorization.** Check whether the cap runs before or after a filter that removes what the recipient may not see. When it runs before, hidden items can push out visible ones. Report it as a finding when those visible items are dropped with no way to reach them: no continuation cursor, next page or truncation signal. If the project documents short pages as acceptable, ask instead. What the signal reveals is checked in the next item.
 - **The signal is output.** A gap, a count, a flag or an error code reaches the recipient like an item. When the project requires that results, counts or errors not reveal hidden data, each signal must depend only on data the recipient may see; report one that does not, even when the docs describe the counting as intended. When the project states no such requirement, ask whether the signal may reveal that hidden data exists.
+- **Limits against the contract.** For every fixed limit the change adds on what the code reads (a size, a count, a time), check what the contract, the docs for that input or the linked issue's acceptance criteria say. A limit that rejects or silently drops input they accept is a finding, with the side that is wrong decided as [evidence from the change itself](#evidence-from-the-change-itself) says. A limit with no stated reason and nothing it contradicts is a [decision question](report.md#decision-questions).
 
 ## Guides, runbooks and other procedures
 
@@ -230,6 +231,7 @@ A badge with an unknown key, a value not listed above, a malformed `paths` patte
 - **訊號發得出來。** 變更或文件說明超過上限會怎樣時，確認產生訊號的程式碼看得到被上限截掉的項目。上限套在計數之前（先 `take(n)` 再算總數），訊號就永遠不會出現，要回報。
 - **跟授權的先後。** 檢查上限是套在過濾掉收件者不能看的資料之前還是之後。套在之前，被隱藏的項目會把看得到的擠掉。被擠掉的項目沒有任何方式拿到（沒有接續的 cursor、下一頁或截斷訊號）時，列為 finding。專案文件寫明某一頁筆數不足是可以接受的，就改成提問。訊號會透露什麼，在下一項檢查。
 - **訊號也是輸出。** gap、計數、旗標和錯誤代碼跟項目一樣會送到收件者手上。專案要求結果、計數或錯誤不能透露隱藏的資料時，每個訊號都只能取決於收件者看得到的資料；不符合就回報，即使文件說這樣計數是刻意的。專案沒有這類要求時，問訊號能不能透露有隱藏的資料存在。
+- **上限跟契約比對。** 變更對程式讀取的資料新增的每個固定上限（大小、數量、時間），都要查契約、那份輸入的文件或所屬 issue 的驗收條件怎麼寫。上限會拒絕或默默丟掉它們接受的輸入時，就是 finding，哪一邊錯照[變更本身帶來的證據](#變更本身帶來的證據)判斷。沒寫原因、也沒有跟任何依據矛盾的上限，寫成[決策提問](report.md#決策提問)。
 
 ## 操作指南、runbook 和其他程序
 
