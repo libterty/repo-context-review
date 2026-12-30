@@ -103,6 +103,10 @@ The knowledge base was used in a conversation once any script output in it print
 - Before you print the drafts, run `check-draft` on both drafts once per output saved in this conversation, such as `check-draft --kb "$out"`, and fix them until both pass against every file. Rewrite what a check lists from code public in the PR, never from what you remember of the items. When no output was saved (the state was unknown), check both drafts without `--kb`. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word. In the example, write the real path of every saved output into the loop list, including a `map` or `trace` output from earlier in the conversation, as literal paths: a variable from an earlier command does not exist in a new shell, and the loop would then skip it. When no output was saved, the loop list is empty and both drafts are checked without `--kb`. Outputs from other inspections in the conversation are checked with this review's `--head` and `--base`, so a code locator at another revision does not count as public: such a check can only fail more, never less.
 
 ```bash
+HEAD=0123456789abcdef0123456789abcdef01234567  # head: the full SHA of the review JSON
+OLD=89abcdef0123456789abcdef0123456789abcdef  # old: the full SHA of the review JSON
+summary=/tmp/repo-context-review-kb-draft.AbC123  # the path mktemp printed for each draft
+review=/tmp/repo-context-review-kb-draft.DeF456
 BIN=/absolute/path/to/repo-context-review
 ran=
 # one path per saved "enabled": true output, written out as it is
@@ -228,6 +232,10 @@ test -e ~/.config/repo-context-review/kb.json ||
 - 印出草稿之前，這段對話裡存下的每份輸出都要拿來對兩份草稿各跑一次 `check-draft`，例如 `check-draft --kb "$out"`，改到兩份草稿對每個檔案都通過為止。檢查列出的地方，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。沒有存下任何輸出時（狀態不明），兩份草稿都不加 `--kb` 檢查。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字。範例裡，存下的每一份輸出（包括這段對話稍早的 `map` 或 `trace` 輸出）都要把實際路徑直接寫進迴圈的清單：前面指令設的變數在新的 shell 裡不存在，迴圈就會跳過它。沒有存下任何輸出時，清單是空的，兩份草稿改成不加 `--kb` 檢查。這段對話裡其他檢查的輸出，也是用這次審查的 `--head` 和 `--base` 檢查，所以其他 revision 的程式碼 locator 不算公開：這樣只會多擋，不會漏擋。
 
 ```bash
+HEAD=0123456789abcdef0123456789abcdef01234567  # head：review JSON 裡 head 的完整 SHA
+OLD=89abcdef0123456789abcdef0123456789abcdef  # old：review JSON 裡 old 的完整 SHA
+summary=/tmp/repo-context-review-kb-draft.AbC123  # 每份草稿 mktemp 印出的路徑
+review=/tmp/repo-context-review-kb-draft.DeF456
 BIN=/absolute/path/to/repo-context-review
 ran=
 # 每份存下的 "enabled": true 輸出各寫一個路徑，照實寫出來

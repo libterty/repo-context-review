@@ -12,7 +12,9 @@
 //! IDs the repository must never contain. The repository is read without the caller's Git
 //! environment or replace objects, and a `GIT_DIR` or `GIT_WORK_TREE` in it is refused, since
 //! either can name another repository or hide a work tree. A `.git/info/grafts` file can fake
-//! history, so with one the ancestry of `old` is reported as unchecked.
+//! history, so with one the ancestry of `old` is reported as unchecked. An `objects/info/alternates` file
+//! lets another repository's objects stand in, so with one nothing is checked against the
+//! repository.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -26,6 +28,7 @@ use crate::draft::{self, Checked, Kb};
 use crate::git::{Git, Object, ObjectStream};
 use crate::kb::check::is_gap_code;
 
+const ALTERNATES: &str = "the repository has an objects/info/alternates file, which lets another repository's commits and files stand in, so nothing is checked against the repository; remove the file and check again.";
 const SCHEMA: &str = "repo-context-review.findings/v1";
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_ITEMS: usize = 200;
@@ -113,6 +116,16 @@ pub fn run(path: &Path, kbs: &[PathBuf]) -> Result<Checked, String> {
     let top =
         Git::isolated_toplevel().map_err(|err| format!("Cannot open the repository: {err}"))?;
     let git = Git::at(top).isolated();
+    if git
+        .has_alternates()
+        .map_err(|err| format!("Cannot open the repository: {err}"))?
+    {
+        problems.push(ALTERNATES.to_owned());
+        return Ok(Checked {
+            problems: problems.iter().map(|p| shown(p)).collect(),
+            warnings: Vec::new(),
+        });
+    }
     let grafts = git
         .has_grafts()
         .map_err(|err| format!("Cannot open the repository: {err}"))?;
@@ -285,7 +298,10 @@ fn kb_problems(file: &Findings, kbs: &[&Kb], git: &Git) -> Vec<String> {
         return if evidence_citations(file).is_empty() {
             Vec::new()
         } else {
-            vec!["evidence citations need --kb with the saved knowledge base outputs.".to_owned()]
+            vec![
+                "evidence citations need --kb with an enabled saved knowledge base output."
+                    .to_owned(),
+            ]
         };
     }
     let mut problems = Vec::new();

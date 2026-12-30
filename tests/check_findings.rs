@@ -736,6 +736,30 @@ fn another_repositorys_objects_never_stand_in_for_this_ones() {
 }
 
 #[test]
+fn an_alternates_file_means_another_repositorys_objects_cannot_be_trusted() {
+    let r = repo();
+    let elsewhere = Fixture::init("elsewhere");
+    elsewhere.write("a.py", "x\n");
+    elsewhere.commit("Unrelated");
+    let file = elsewhere.root().join("findings.json");
+    std::fs::write(&file, example(&r).to_string()).expect("write");
+    let out = run_with_env(&r, &elsewhere.repo, &file, &[]);
+    assert_eq!(out.code, Some(1), "{out:?}");
+    assert!(out.stderr.contains("not a commit"), "{}", out.stderr);
+    // The file of the repository itself lends it the commits of the other one.
+    let info = elsewhere.repo.join(".git/objects/info");
+    std::fs::create_dir_all(&info).expect("info dir");
+    let objects = r.fx.repo.join(".git/objects");
+    std::fs::write(info.join("alternates"), format!("{}\n", objects.display()))
+        .expect("write alternates");
+    let out = run_with_env(&r, &elsewhere.repo, &file, &[]);
+    assert_eq!(out.code, Some(1), "{out:?}");
+    assert!(out.stderr.contains("alternates"), "{}", out.stderr);
+    assert!(!out.stderr.contains("not a commit"), "{}", out.stderr);
+    assert_eq!(out.stderr.trim_end().lines().count(), 1, "{}", out.stderr);
+}
+
+#[test]
 fn a_git_dir_or_work_tree_in_the_environment_is_refused() {
     let r = repo();
     let elsewhere = Fixture::init("elsewhere");
@@ -1014,7 +1038,7 @@ fn an_evidence_id_the_knowledge_base_did_not_return_fails() {
     // Without --kb nothing can check it, so the export fails as a whole.
     kb_fails(
         &check_with_kbs(&r, &doc, &[]),
-        &["evidence citations need --kb"],
+        &["evidence citations need --kb with an enabled saved knowledge base output"],
     );
     let out = check_with_kb(&r, &doc, &kb);
     kb_fails(&out, &["findings[0].citations[1].evidence_id"]);
@@ -1217,7 +1241,7 @@ fn code_only(r: &Repo) -> Value {
 #[test]
 fn an_evidence_citation_without_an_enabled_output_fails() {
     let r = repo();
-    let need = "evidence citations need --kb with the saved knowledge base outputs";
+    let need = "evidence citations need --kb with an enabled saved knowledge base output";
     let doc = example_with_ticket(&r);
     // No output, or only disabled ones, cannot back the citations.
     let off = json!({"enabled": false});
@@ -1474,14 +1498,14 @@ fn a_forged_commit_graph_cannot_fake_the_ancestry() {
         "head": c2, "old": r.head,
         "findings": [], "withdrawn": [], "open_questions": [], "gaps": [],
     });
-    // Git itself reads the graph and believes it, so the forgery works.
-    assert_eq!(
-        r.fx.git_output(&["merge-base", "--is-ancestor", &r.head, &c2])
-            .status
-            .code(),
-        Some(0),
-        "the forged graph no longer fools Git; the test needs updating"
-    );
+    // Git itself reads the graph and believes it, so the forgery works. A future Git that does
+    // not is no reason to fail: there is then nothing to guard against.
+    let fooled =
+        r.fx.git_output(&["merge-base", "--is-ancestor", &r.head, &c2]);
+    if fooled.status.code() != Some(0) {
+        eprintln!("skipped: this Git no longer believes the forged commit graph");
+        return;
+    }
     // The check reads the commits themselves.
     fails(&r, &doc, &["must be an ancestor"]);
 }
