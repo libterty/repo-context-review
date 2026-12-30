@@ -509,6 +509,11 @@ fn check_findings(
     if kb.iter().any(|k| k.as_os_str().is_empty()) {
         return Err("check-findings --kb needs a file.".to_owned());
     }
+    if kb.iter().any(|k| k.as_os_str() == "-") {
+        return Err(
+            "check-findings --kb needs a file; it does not read standard input.".to_owned(),
+        );
+    }
     match name {
         Some(name) if name != "-" => Ok(Command::CheckFindings {
             path: PathBuf::from(name),

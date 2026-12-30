@@ -376,11 +376,10 @@ const CLEANUP: &str = "find /tmp/ -maxdepth 1 -user \"$(id -un)\" \\( -name 'rep
 
 /// Shell lines both halves of kb.md carry: a failed run empties its variable, and the loop checks
 /// both kinds against every saved output.
-const KB_LOOP: [&str; 6] = [
+const KB_LOOP: [&str; 5] = [
     "> \"$out\" || { rm -f \"$out\"; out=; }",
     "> \"$out_trace\" || { rm -f \"$out_trace\"; out_trace=; }",
-    "for o in \"$out_map\" \"$out\" \"$out_trace\"; do",
-    "[ -n \"$o\" ] || continue",
+    "for o in /tmp/repo-context-review-kb-out.AAAA /tmp/repo-context-review-kb-out.BBBB; do",
     "--kind summary --head \"$HEAD\" --base \"$OLD\" --kb \"$o\" \"$summary\" &&",
     "--kind review --head \"$HEAD\" --base \"$OLD\" --kb \"$o\" \"$review\" || exit 1",
 ];

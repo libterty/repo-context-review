@@ -99,8 +99,42 @@ fn export_path(r: &Repo) -> PathBuf {
     r.fx.root().join("findings.json")
 }
 
+/// The output of `kb-check` for the items the contract example cites: its evidence citations
+/// need an enabled output, so the helpers below pass it unless a test names its outputs itself.
+fn example_kb() -> Value {
+    let cited = |id: &str, locator: &str| {
+        let mut item = draft_kb::item(
+            '1',
+            json!({"type": "issue", "native_id": id, "revision": "1"}),
+            locator,
+            None,
+        );
+        item["evidence_id"] = json!(id);
+        item
+    };
+    draft_kb::enabled(&[(
+        "internal",
+        vec![
+            cited("ev_0123", "https://tracker.example.invalid/1"),
+            cited("ev_0456", "https://tracker.example.invalid/2"),
+        ],
+    )])
+}
+
+fn example_kb_file(r: &Repo) -> PathBuf {
+    let file = r.fx.root().join("example-kb.json");
+    std::fs::write(&file, example_kb().to_string()).expect("write kb");
+    file
+}
+
 fn run_on(r: &Repo, file: &std::path::Path) -> Failure {
-    failure(r.fx.run(&["check-findings", file.to_str().expect("utf8")]))
+    let kb = example_kb_file(r);
+    failure(r.fx.run(&[
+        "check-findings",
+        "--kb",
+        kb.to_str().expect("utf8"),
+        file.to_str().expect("utf8"),
+    ]))
 }
 
 fn passes(r: &Repo, doc: &Value) {
@@ -133,6 +167,7 @@ fn mutated(r: &Repo, change: impl FnOnce(&mut Value)) -> Value {
 #[test]
 fn the_contract_example_passes() {
     let r = repo();
+    example_kb_file(&r);
     let before = (
         r.fx.state(),
         std::fs::read_dir(r.fx.root()).expect("ls").count(),
@@ -564,7 +599,13 @@ fn a_missing_non_json_or_oversized_file_fails_with_one_line() {
     let plain = Fixture::plain("plain");
     let file = plain.root().join("findings.json");
     std::fs::write(&file, example(&r).to_string()).expect("write");
-    let out = failure(plain.run(&["check-findings", file.to_str().expect("utf8")]));
+    let kb = example_kb_file(&r);
+    let out = failure(plain.run(&[
+        "check-findings",
+        "--kb",
+        kb.to_str().expect("utf8"),
+        file.to_str().expect("utf8"),
+    ]));
     one_line(&out, "repository");
 }
 
@@ -654,9 +695,15 @@ fn run_with_env(
     file: &std::path::Path,
     env: &[(&str, &str)],
 ) -> Failure {
+    let kb = example_kb_file(r);
     let mut cmd = std::process::Command::new(common::BIN);
-    cmd.args(["check-findings", file.to_str().expect("utf8")])
-        .current_dir(cwd);
+    cmd.args([
+        "check-findings",
+        "--kb",
+        kb.to_str().expect("utf8"),
+        file.to_str().expect("utf8"),
+    ])
+    .current_dir(cwd);
     r.fx.configure(&mut cmd);
     for (key, value) in env {
         cmd.env(key, value);
@@ -823,8 +870,8 @@ fn text_copied_from_the_knowledge_base_fails_only_with_kb() {
     ] {
         let mut doc = example_with_ticket(&r);
         *doc.pointer_mut(pointer).expect("pointer") = json!(copy);
-        // Without --kb the same file passes.
-        passes(&r, &doc);
+        // Without --kb the same text passes.
+        passes_without_kb(&r, &doc);
         let out = check_with_kb(&r, &doc, &kb);
         assert_eq!(out.code, Some(1), "{at}: {out:?}");
         assert_eq!(out.stdout, "");
@@ -846,9 +893,9 @@ fn evidence_ids_and_locators_from_the_knowledge_base_are_allowed() {
     let out = check_with_kb(&r, &doc, &kb);
     assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{out:?}");
     // A disabled knowledge base checks nothing, not even copied text.
-    let doc = mutated(&r, |doc| {
+    let doc = without_evidence(&mutated(&r, |doc| {
         doc["findings"][0]["title"] = json!(draft_kb::TICKET_EXCERPT)
-    });
+    }));
     let off = json!({"enabled": false});
     assert_eq!(check_with_kb(&r, &doc, &off).code, Some(0));
 }
@@ -904,8 +951,24 @@ fn html_cannot_hide_copied_text_in_a_free_text_field() {
     kb_fails(&out, &["withdrawn[0].reason", "open_questions[0]"]);
 }
 
+/// `doc` with every evidence citation dropped, so that it needs no output.
+fn without_evidence(doc: &Value) -> Value {
+    let mut doc = doc.clone();
+    let lists = ["findings", "withdrawn"];
+    for list in lists {
+        for item in doc[list].as_array_mut().expect("list") {
+            item["citations"]
+                .as_array_mut()
+                .expect("citations")
+                .retain(|c| c["kind"] == "code");
+        }
+    }
+    doc
+}
+
+/// Passes with no `--kb`: the free text is not checked against any output.
 fn passes_without_kb(r: &Repo, doc: &Value) {
-    let out = check(r, doc);
+    let out = check_with_kbs(r, &without_evidence(doc), &[]);
     assert_eq!(out.code, Some(0), "{doc}: {out:?}");
 }
 
@@ -948,8 +1011,11 @@ fn an_evidence_id_the_knowledge_base_did_not_return_fails() {
     let kb = draft_kb::ticket_kb();
     let mut doc = example_with_ticket(&r);
     doc["findings"][0]["citations"][1]["evidence_id"] = json!(draft_kb::evidence_id('2'));
-    // Without --kb nothing checks it.
-    passes_without_kb(&r, &doc);
+    // Without --kb nothing can check it, so the export fails as a whole.
+    kb_fails(
+        &check_with_kbs(&r, &doc, &[]),
+        &["evidence citations need --kb"],
+    );
     let out = check_with_kb(&r, &doc, &kb);
     kb_fails(&out, &["findings[0].citations[1].evidence_id"]);
     let mut doc = example_with_ticket(&r);
@@ -1042,8 +1108,8 @@ fn copied_and_plain_checks_run_against_every_given_output() {
 fn a_disabled_output_is_ignored_and_checks_nothing() {
     let r = repo();
     let off = json!({"enabled": false});
-    // Unknown evidence IDs, HTML and copied text all pass when every output is disabled.
-    let mut doc = example(&r);
+    // HTML and copied text pass when every output is disabled.
+    let mut doc = code_only(&r);
     doc["findings"][0]["title"] = json!("Fine <!-- x --> here");
     let out = check_with_kbs(&r, &doc, &[&off, &off]);
     assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{out:?}");
@@ -1071,7 +1137,8 @@ fn whitespace_and_invisible_characters_alone_are_empty() {
     let doc = mutated(&r, |doc| {
         doc["findings"][0]["title"] = json!("\u{200b}a\u{200b}")
     });
-    passes(&r, &doc);
+    // Not blank, so not "empty"; with an output the invisible characters are another problem.
+    passes_without_kb(&r, &doc);
 }
 
 // ---- the caller's Git objects never stand in for public text ----
@@ -1132,4 +1199,285 @@ fn a_replace_ref_base_in_the_environment_cannot_make_copied_text_look_public() {
     r.fx.git(&["update-ref", &format!("refs/x/{}", r.head), &fake]);
     let out = run_kb_with_env(&r, &doc, &[("GIT_REPLACE_REF_BASE", "refs/x/")]);
     kb_fails(&out, &["findings[0].title"]);
+}
+
+// ---- evidence citations need an enabled output ----
+
+/// The example without its evidence citations.
+fn code_only(r: &Repo) -> Value {
+    mutated(r, |doc| {
+        doc["findings"][0]["citations"]
+            .as_array_mut()
+            .expect("citations")
+            .truncate(1);
+        doc["withdrawn"][0]["citations"] = json!([]);
+    })
+}
+
+#[test]
+fn an_evidence_citation_without_an_enabled_output_fails() {
+    let r = repo();
+    let need = "evidence citations need --kb with the saved knowledge base outputs";
+    let doc = example_with_ticket(&r);
+    // No output, or only disabled ones, cannot back the citations.
+    let off = json!({"enabled": false});
+    for outputs in [vec![], vec![&off], vec![&off, &off]] {
+        let out = check_with_kbs(&r, &doc, &outputs);
+        kb_fails(&out, &[need]);
+        assert_eq!(out.stderr.trim_end().lines().count(), 1, "{}", out.stderr);
+    }
+    // One enabled output next to a disabled one is enough.
+    let out = check_with_kbs(&r, &doc, &[&off, &draft_kb::ticket_kb()]);
+    assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{out:?}");
+    // A withdrawn item's citation counts too.
+    let doc = mutated(&r, |doc| {
+        doc["findings"][0]["citations"]
+            .as_array_mut()
+            .expect("citations")
+            .truncate(1);
+    });
+    kb_fails(&check_with_kbs(&r, &doc, &[]), &[need]);
+    // An export that cites only code needs no output.
+    let out = check_with_kbs(&r, &code_only(&r), &[]);
+    assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{out:?}");
+}
+
+// ---- one copied-text pass, one grep budget ----
+
+/// Runs the binary with a `git` in front of the real one that logs each `grep` it is asked for.
+fn grep_calls(r: &Repo, doc: &Value, kb: &Value) -> (Failure, usize) {
+    let wrapper = r.fx.root().join("wrapper");
+    std::fs::create_dir_all(&wrapper).expect("wrapper dir");
+    let log = r.fx.root().join("greps.log");
+    let real = std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
+        .map(|dir| dir.join("git"))
+        .find(|git| git.is_file())
+        .expect("git on PATH");
+    let script = wrapper.join("git");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = grep ] && echo x >> '{}'; done\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.display()
+        ),
+    )
+    .expect("write wrapper");
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    let file = export_path(r);
+    std::fs::write(&file, doc.to_string()).expect("write export");
+    let kb = kb_file(r, "kb.json", kb);
+    let mut path = std::ffi::OsString::from(&wrapper);
+    path.push(":");
+    path.push(std::env::var_os("PATH").expect("PATH"));
+    let mut cmd = std::process::Command::new(common::BIN);
+    cmd.args([
+        "check-findings",
+        "--kb",
+        kb.to_str().expect("utf8"),
+        file.to_str().expect("utf8"),
+    ])
+    .current_dir(&r.fx.repo)
+    .env("PATH", path);
+    r.fx.configure(&mut cmd);
+    let out = failure(cmd.output().expect("spawn binary"));
+    let calls = std::fs::read_to_string(&log).map_or(0, |log| log.lines().count());
+    (out, calls)
+}
+
+#[test]
+fn many_copied_fields_share_one_grep_budget() {
+    let r = repo();
+    let excerpts: Vec<String> = (0..120)
+        .map(|n| {
+            format!("Finance agreed number {n} that refunds above the monthly ceiling require approver {n}.")
+        })
+        .collect();
+    let items: Vec<Value> = excerpts
+        .iter()
+        .enumerate()
+        .map(|(n, excerpt)| {
+            draft_kb::item(
+                '1',
+                json!({"type": "issue", "native_id": format!("PAY-{n}"), "revision": "7"}),
+                &format!("https://tracker.example.invalid/browse/PAY-{n}"),
+                Some(excerpt),
+            )
+        })
+        .collect();
+    let kb = draft_kb::enabled(&[("internal", items)]);
+    let mut doc = code_only(&r);
+    doc["findings"] = json!([]);
+    for excerpt in &excerpts {
+        let finding = json!({
+            "severity": "P1", "title": excerpt,
+            "anchor": {"path": "billing.py", "rev": r.head, "line": 1},
+            "citations": [],
+        });
+        doc["findings"]
+            .as_array_mut()
+            .expect("findings")
+            .push(finding);
+    }
+    let (out, greps) = grep_calls(&r, &doc, &kb);
+    kb_fails(&out, &["findings[0].title", "findings[119].title"]);
+    // Past the budget a text counts as not found, as in check-draft: every title is a problem.
+    let reported: std::collections::HashSet<&str> = out
+        .stderr
+        .lines()
+        .filter_map(|l| l.split_once(".title: ").map(|(at, _)| at))
+        .collect();
+    assert_eq!(reported.len(), 120, "{}", out.stderr);
+    // check-draft allows 50 searches in a run; so does this check, however many fields.
+    assert!((1..=50).contains(&greps), "{greps} greps");
+}
+
+// ---- free text fields: code fences, blank-looking text, control characters ----
+
+#[test]
+fn an_unclosed_code_fence_in_a_free_text_field_fails() {
+    let r = repo();
+    let kb = draft_kb::ticket_kb();
+    let mut doc = example_with_ticket(&r);
+    doc["findings"][0]["title"] = json!("Rounding\n```\nnever closed");
+    passes_without_kb(&r, &doc);
+    let out = check_with_kb(&r, &doc, &kb);
+    kb_fails(&out, &["findings[0].title", "never closed"]);
+    // A closed block is fine.
+    doc["findings"][0]["title"] = json!("Rounding\n```\nclosed\n```");
+    let out = check_with_kb(&r, &doc, &kb);
+    assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{out:?}");
+}
+
+#[test]
+fn blank_looking_characters_alone_are_empty() {
+    let r = repo();
+    for empty in [
+        "\u{2800}",
+        "\u{3164}",
+        "\u{115f}\u{1160}",
+        "\u{ffa0} \u{2800}",
+    ] {
+        let doc = mutated(&r, |doc| doc["findings"][0]["title"] = json!(empty));
+        fails(&r, &doc, &["findings[0].title: must not be empty"]);
+    }
+}
+
+#[test]
+fn control_characters_in_export_text_never_reach_the_output_raw() {
+    let r = repo();
+    let doc = mutated(&r, |doc| {
+        doc["findings"][0]["anchor"]["path"] = json!("src/a\nb.py");
+        doc["findings"][0]["citations"][0]["path"] = json!("\u{1b}[2Jx\u{7}.py");
+        doc["withdrawn"][0]["anchor"]["path"] = json!("a\r\u{2028}b.py");
+    });
+    let out = check(&r, &doc);
+    kb_fails(
+        &out,
+        &[
+            "findings[0].anchor.path",
+            "findings[0].citations[0].path",
+            "withdrawn[0].anchor.path",
+        ],
+    );
+    assert_eq!(out.stderr.trim_end().lines().count(), 3, "{}", out.stderr);
+    assert!(
+        !out.stderr
+            .trim_end()
+            .chars()
+            .any(|c| c.is_control() && c != '\n'),
+        "{:?}",
+        out.stderr
+    );
+    assert!(!out.stderr.contains('\u{2028}'), "{:?}", out.stderr);
+    // A key of the file is echoed by the parser: escaped as well.
+    let text = r#"{"a\nb\u001b": 1}"#;
+    let out = check_text(&r, text);
+    assert_eq!(out.code, Some(1), "{out:?}");
+    assert_eq!(out.stderr.trim_end().lines().count(), 1, "{:?}", out.stderr);
+    assert!(!out.stderr.contains('\u{1b}'), "{:?}", out.stderr);
+}
+
+// ---- Git state that fakes history ----
+
+/// Rewrites a commit graph file so that `child` has `parent` as its first parent, and so that
+/// `child` and the commits listed after it have the generation numbers that makes Git believe it.
+fn forge_parent(graph: &std::path::Path, child: &str, parent: &str, generations: &[(&str, u32)]) {
+    let mut data = std::fs::read(graph).expect("read graph");
+    let be = |data: &[u8], at: usize, len: usize| {
+        data[at..at + len]
+            .iter()
+            .fold(0_u64, |acc, b| (acc << 8) | u64::from(*b))
+    };
+    let chunks = usize::from(data[6]);
+    let offset_of = |data: &[u8], id: &[u8; 4]| {
+        (0..=chunks)
+            .find(|i| &data[8 + 12 * i..12 + 12 * i] == id)
+            .map(|i| usize::try_from(be(data, 12 + 12 * i, 8)).expect("offset"))
+            .expect("chunk")
+    };
+    let (oidl, cdat) = (offset_of(&data, b"OIDL"), offset_of(&data, b"CDAT"));
+    let position = |data: &[u8], sha: &str| {
+        (0..(cdat - oidl) / 20)
+            .find(|i| {
+                let id: String = data[oidl + 20 * i..oidl + 20 * (i + 1)]
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                id == sha
+            })
+            .expect("commit in graph")
+    };
+    let at = cdat + 36 * position(&data, child) + 20;
+    let parent = u32::try_from(position(&data, parent)).expect("position");
+    data[at..at + 4].copy_from_slice(&parent.to_be_bytes());
+    for (sha, generation) in generations {
+        let at = cdat + 36 * position(&data, sha) + 28;
+        let word = u32::try_from(be(&data, at, 4)).expect("word");
+        let word = (generation << 2) | (word & 3);
+        data[at..at + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    std::fs::write(graph, data).expect("write graph");
+}
+
+#[test]
+fn a_forged_commit_graph_cannot_fake_the_ancestry() {
+    let r = repo();
+    // `side` branches off `old`: old -> c -> c2. `head` is a different commit on top of `old`.
+    r.fx.git(&["switch", "-q", "-c", "side", &r.old]);
+    r.fx.write("side.py", "side\n");
+    r.fx.commit("C");
+    let c = r.fx.rev("HEAD");
+    r.fx.write("side2.py", "side\n");
+    r.fx.commit("C2");
+    let c2 = r.fx.rev("HEAD");
+    r.fx.git(&["switch", "-q", "main"]);
+    r.fx.git(&[
+        "-c",
+        "commitGraph.generationVersion=1",
+        "commit-graph",
+        "write",
+        "--reachable",
+    ]);
+    let graph = r.fx.repo.join(".git/objects/info/commit-graph");
+    std::fs::set_permissions(&graph, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+        .expect("chmod");
+    // The graph now says that `head` is the parent of `c`, with generations that agree.
+    forge_parent(&graph, &c, &r.head, &[(&c, 3), (&c2, 4)]);
+    let doc = json!({
+        "schema": "repo-context-review.findings/v1",
+        "head": c2, "old": r.head,
+        "findings": [], "withdrawn": [], "open_questions": [], "gaps": [],
+    });
+    // Git itself reads the graph and believes it, so the forgery works.
+    assert_eq!(
+        r.fx.git_output(&["merge-base", "--is-ancestor", &r.head, &c2])
+            .status
+            .code(),
+        Some(0),
+        "the forged graph no longer fools Git; the test needs updating"
+    );
+    // The check reads the commits themselves.
+    fails(&r, &doc, &["must be an ancestor"]);
 }

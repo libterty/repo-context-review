@@ -103,8 +103,8 @@ pub fn run(path: &Path, kbs: &[PathBuf]) -> Result<Checked, String> {
     refuse_git_environment()?;
     refuse_work_tree(path)?;
     let bytes = read_limited(path)?;
-    let file: Findings =
-        serde_json::from_slice(&bytes).map_err(|err| format!("Invalid findings file: {err}"))?;
+    let file: Findings = serde_json::from_slice(&bytes)
+        .map_err(|err| shown(&format!("Invalid findings file: {err}")))?;
     let kbs = kbs
         .iter()
         .map(|kb| draft::load_kb(kb))
@@ -123,9 +123,26 @@ pub fn run(path: &Path, kbs: &[PathBuf]) -> Result<Checked, String> {
     let on: Vec<&Kb> = kbs.iter().filter(|kb| kb.is_enabled()).collect();
     problems.extend(kb_problems(&file, &on, &git));
     Ok(Checked {
-        problems,
+        problems: problems.iter().map(|p| shown(p)).collect(),
         warnings: Vec::new(),
     })
+}
+
+/// `text` with the characters that could end or rewrite a line of output written as `\u{..}`:
+/// control characters, line and paragraph separators and bidirectional marks. Problem lines
+/// echo export text, and each must stay one line.
+fn shown(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control()
+                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                c.escape_unicode().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 /// A `GIT_DIR` or `GIT_WORK_TREE` can define a work tree that discovery from the file's folder
@@ -259,29 +276,35 @@ fn texts(file: &Findings) -> Vec<(String, &str)> {
     out
 }
 
-/// With at least one enabled knowledge base output: a problem per free text field that hides
-/// text in markup or repeats text of an output, and per evidence citation that names no item of
-/// an output or gives another locator than the item's. Without one, nothing here is checked.
+/// An evidence citation needs an enabled output: without one it is a single problem, since
+/// nothing could check it, and an export that cites only code needs none. With at least one, a
+/// problem per free text field that hides text in markup or repeats text of an output, and per
+/// evidence citation that names no item of an output or gives another locator than the item's.
 fn kb_problems(file: &Findings, kbs: &[&Kb], git: &Git) -> Vec<String> {
     if kbs.is_empty() {
-        return Vec::new();
+        return if evidence_citations(file).is_empty() {
+            Vec::new()
+        } else {
+            vec!["evidence citations need --kb with the saved knowledge base outputs.".to_owned()]
+        };
     }
     let mut problems = Vec::new();
-    for (at, text) in free_texts(file) {
+    let fields = free_texts(file);
+    for (at, text) in &fields {
         problems.extend(
             draft::plain_text_problems(text)
                 .iter()
-                .map(|p| in_field(&at, p)),
+                .map(|p| in_field(at, p)),
         );
-        for kb in kbs {
-            let copied = draft::copied_kb_text(text, kb, &file.head, Some(&file.old), git);
-            problems.extend(copied.iter().map(|p| in_field(&at, p)));
+    }
+    // One pass and one search budget for every field and output, as for one draft.
+    let texts: Vec<&str> = fields.iter().map(|(_, text)| *text).collect();
+    for (index, what) in draft::copied_kb_text(&texts, kbs, &file.head, Some(&file.old), git) {
+        if let Some((at, _)) = fields.get(index) {
+            problems.push(format!("{at}: {what}"));
         }
     }
     problems.extend(evidence_problems(file, kbs));
-    // The same output given twice must not say everything twice.
-    let mut seen = HashSet::new();
-    problems.retain(|problem| seen.insert(problem.clone()));
     problems
 }
 
@@ -361,10 +384,13 @@ fn is_full_sha(text: &str) -> bool {
     text.len() == 40 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// No empty, `.`, `..` or `.git` segment, which also rules out an absolute path.
+/// No control character, and no empty, `.`, `..` or `.git` segment, which also rules out an
+/// absolute path.
 fn is_plain_path(path: &str) -> bool {
-    path.split('/')
-        .all(|s| !s.is_empty() && s != "." && s != ".." && !s.eq_ignore_ascii_case(".git"))
+    !path.chars().any(char::is_control)
+        && path
+            .split('/')
+            .all(|s| !s.is_empty() && s != "." && s != ".." && !s.eq_ignore_ascii_case(".git"))
 }
 
 // ---- what the repository says ----
@@ -475,7 +501,7 @@ fn ref_problems(
         }
         if !is_plain_path(r.path) {
             problems.push(format!(
-                "{}.path: must be relative, with no empty, `.`, `..` or `.git` segment.",
+                "{}.path: must be relative, with no control character and no empty, `.`, `..` or `.git` segment.",
                 r.at
             ));
         }

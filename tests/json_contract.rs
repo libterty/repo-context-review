@@ -1263,7 +1263,19 @@ fn check_findings_follows_the_contract() {
     let file = fx.write_outside("findings.json", &doc.to_string());
     let path = file.to_str().expect("utf8");
     // Exit 0 prints nothing at all; exit 1 is an invalid file; exit 2 is a usage error.
-    let ok = fx.call_fail(&["check-findings", path]);
+    // The evidence citation needs an enabled output.
+    let item = serde_json::json!({
+        "use": "internal", "evidence_id": "ev_1", "locator": "l",
+        "object": {"type": "issue", "native_id": "X", "revision": "1"},
+    });
+    let kb = serde_json::json!({
+        "enabled": true, "gaps": [],
+        "results": [{"use": "internal", "result": {"items": [item]}}],
+    });
+    let kb = fx.write_outside("kb.json", &kb.to_string());
+    let alone = fx.call_fail(&["check-findings", path]);
+    assert_eq!((alone.code, alone.stdout.as_str()), (Some(1), ""));
+    let ok = fx.call_fail(&["check-findings", "--kb", kb.to_str().expect("utf8"), path]);
     assert_eq!(
         (ok.code, ok.stdout.as_str(), ok.stderr.as_str()),
         (Some(0), "", "")

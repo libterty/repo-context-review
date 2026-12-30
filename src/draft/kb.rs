@@ -211,37 +211,60 @@ impl KbItem {
     }
 }
 
-/// The lines of `text` that repeat excerpt text or a key-like value of the knowledge base, and
-/// nothing else: for a file whose evidence IDs and locators are allowed but whose free text is
-/// not. Code public at `head` or `base` passes, as in `problems`. Each line has the form
-/// `line N: <what>`.
-pub(super) fn copied_problems(
-    text: &str,
-    kb: &Kb,
+/// The problems of every field of `fields` that repeats excerpt text or a key-like value of an
+/// item of `kbs`, with the index of the field: one pass over all fields and outputs, one budget of
+/// repository searches for the whole run. Each field is split into lines on its own, so a code
+/// block never runs on into the next field. Code public at `head` or `base` passes, as in
+/// `problems`. Each problem reads `<what>`, without the line number.
+pub(super) fn copied_in_fields(
+    fields: &[&str],
+    kbs: &[&Kb],
     head: &str,
     base: Option<&str>,
     git: &Git,
-) -> Vec<String> {
-    if !kb.enabled {
-        return Vec::new();
+) -> Vec<(usize, String)> {
+    let mut lines = Vec::new();
+    let mut owner: Vec<usize> = Vec::new();
+    for (index, text) in fields.iter().enumerate() {
+        let (split, _) = split_lines(&text.replace("\r\n", "\n"));
+        owner.extend(std::iter::repeat_n(index, split.len()));
+        lines.extend(split);
     }
-    let (lines, _) = split_lines(&text.replace("\r\n", "\n"));
-    let blocked: Vec<&KbItem> = kb.items.iter().filter(|i| i.blocked()).collect();
+    let blocked: Vec<&KbItem> = kbs
+        .iter()
+        .filter(|kb| kb.enabled)
+        .flat_map(|kb| kb.items.iter())
+        .filter(|i| i.blocked())
+        .collect();
     copied::problems(&lines, &blocked, head, base, Some(git))
+        .into_iter()
+        .filter_map(|problem| {
+            let (line, what) = problem.strip_prefix("line ")?.split_once(": ")?;
+            let field = owner.get(line.parse::<usize>().ok()?.checked_sub(1)?)?;
+            Some((*field, what.to_owned()))
+        })
+        .collect()
 }
 
-/// Whether `text` shows nothing: empty, or only whitespace and invisible format characters.
+/// Whether `text` shows nothing: empty, or only whitespace, invisible format characters, the
+/// Braille blank and the Hangul fillers.
 pub(super) fn is_blank(text: &str) -> bool {
-    text.chars()
-        .all(|c| c.is_whitespace() || normalize::is_invisible(c))
+    text.chars().all(link_text::is_blank_looking)
 }
 
 /// The plain-text problems of `text` (HTML, character references, invisible and bidirectional
 /// characters, links), as `check-draft` finds them; each line reads `line N: <what>`.
 pub(super) fn plain_text_problems(text: &str) -> Vec<String> {
     let text = text.replace("\r\n", "\n");
-    let (lines, _) = split_lines(&text);
-    plain::problems(&lines)
+    let (lines, unclosed) = split_lines(&text);
+    let mut problems = plain::problems(&lines);
+    if let Some(start) = unclosed {
+        problems.push(format!(
+            "line {}: the code block is never closed.",
+            start + 1
+        ));
+    }
+    problems
 }
 
 /// One line per way `text` repeats or points at an item of `kb`. Code at `head`, or at `base`

@@ -219,6 +219,12 @@ fn kind_with_check_findings_exits_2_and_kb_is_taken() {
         stderr.contains("check-findings --kb needs a file."),
         "{stderr}"
     );
+    // Standard input is never read, for `--kb` either.
+    let stderr = usage_error_of(&["check-findings", "findings.json", "--kb", "-"]);
+    assert!(
+        stderr.contains("check-findings --kb needs a file; it does not read standard input."),
+        "{stderr}"
+    );
     // `--kb` with a file is not a usage error: the binary reads both files, so a missing one is
     // exit 1.
     let out = std::process::Command::new(common::BIN)

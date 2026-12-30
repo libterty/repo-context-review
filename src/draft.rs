@@ -145,17 +145,18 @@ pub fn load_kb(path: &Path) -> Result<Kb, String> {
     kb::load(path)
 }
 
-/// The lines of `text` that repeat text the knowledge base returned, checked with the same
-/// detection as `check-draft --kb`. Text found in the repository `git` reads, at `head` or
-/// `base`, passes. A line reads `line N: <what>`.
+/// The problems of every text of `fields` that repeats text the knowledge base returned, with
+/// the index of the text, checked with the same detection as `check-draft --kb`. All texts and
+/// outputs `kbs` are checked in one pass with one budget of repository searches, as one draft
+/// is. Text found in the repository `git` reads, at `head` or `base`, passes.
 pub fn copied_kb_text(
-    text: &str,
-    kb: &Kb,
+    fields: &[&str],
+    kbs: &[&Kb],
     head: &str,
     base: Option<&str>,
     git: &Git,
-) -> Vec<String> {
-    kb::copied_problems(text, kb, head, base, git)
+) -> Vec<(usize, String)> {
+    kb::copied_in_fields(fields, kbs, head, base, git)
 }
 
 /// The markup, character and link problems of `text`, the ones `check-draft` finds in a body
