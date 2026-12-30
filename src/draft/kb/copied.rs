@@ -386,20 +386,21 @@ fn public_text<'a>(run: &[Placed], segments: &'a [Segment]) -> Option<Public<'a>
 }
 
 /// One line per place the draft repeats a blocked item's excerpt or key-like value, unless the
-/// same text is in the repository at `head` or `base`.
+/// same text is in the repository `git` reads at `head` or `base`. Without a repository, no
+/// text counts as public.
 pub(super) fn problems(
     lines: &[Line],
     blocked: &[&KbItem],
     head: &str,
     base: Option<&str>,
+    git: Option<&Git>,
 ) -> Vec<String> {
     let excerpts = Excerpts::new(blocked);
     if excerpts.is_empty() {
         return Vec::new();
     }
-    let git = Git::toplevel().ok().map(Git::at);
     let mut code = CodeCheck {
-        at: lookups(git.as_ref(), head, base),
+        at: lookups(git, head, base),
         greps: 0,
         found: HashMap::new(),
     };

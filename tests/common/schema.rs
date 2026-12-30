@@ -175,6 +175,13 @@ fn check_number(
     {
         e.push(format!("{at}: {number} out of range"));
     }
+    if map
+        .get("maximum")
+        .and_then(Value::as_f64)
+        .is_some_and(|max| number > max)
+    {
+        e.push(format!("{at}: {number} out of range"));
+    }
 }
 
 fn check_integer(

@@ -73,7 +73,7 @@ where
             Ok(checked) => report_draft(&checked),
             Err(message) => fail(&message),
         },
-        Command::CheckFindings { path, kb } => match findings::run(&path, kb.as_deref()) {
+        Command::CheckFindings { path, kb } => match findings::run(&path, &kb) {
             Ok(checked) => report_draft(&checked),
             Err(message) => fail(&message),
         },

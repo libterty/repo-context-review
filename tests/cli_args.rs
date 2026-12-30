@@ -235,3 +235,42 @@ fn kind_with_check_findings_exits_2_and_kb_is_taken() {
         usage_error_of(&["check-findings", "findings.json", flag, value]);
     }
 }
+
+#[test]
+fn kb_repeats_for_check_findings_and_not_for_check_draft() {
+    // One --kb per saved output: both files are read, so a missing findings file is exit 1.
+    let out = std::process::Command::new(common::BIN)
+        .args([
+            "check-findings",
+            "--kb",
+            "a.json",
+            "--kb",
+            "b.json",
+            "absent-findings.json",
+        ])
+        .output()
+        .expect("spawn binary");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let sha = "a".repeat(40);
+    let stderr = usage_error_of(&[
+        "check-draft",
+        "--kind",
+        "summary",
+        "--head",
+        sha.as_str(),
+        "--kb",
+        "a.json",
+        "--kb",
+        "b.json",
+        "draft.md",
+    ]);
+    assert!(
+        stderr.contains("check-draft takes one --kb file."),
+        "{stderr}"
+    );
+    let stderr = usage_error_of(&["check-findings", "f.json", "--kb", "a.json", "--kb", ""]);
+    assert!(
+        stderr.contains("check-findings --kb needs a file."),
+        "{stderr}"
+    );
+}

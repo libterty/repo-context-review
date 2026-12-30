@@ -28,18 +28,15 @@ find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*'
 
 - A findings export (see [Findings export](report.md#findings-export)) written in a conversation that used the knowledge base can hold the evidence IDs and locators of the items you read. Treat it like the saved outputs: never inside the repository, never in a draft. Never post it, even when the user asks; the user passes the file on. The cleanup command above removes it too.
 
-- Before you hand a findings export over in such a conversation, run `check-findings --kb "$o" "$findings"` against every output saved in it, like the draft check below, and without `--kb` when none was saved. It fails a `title`, `concern`, `reason` or open question that copies text of an item; it catches copying, not paraphrase, and does not check `evidence_id` or `locator`, which belong in this file.
+- Before you hand a findings export over in such a conversation, run `check-findings` once with a `--kb` for every output saved in it (`check-findings --kb "$out" --kb "$out_trace" "$findings"`), and without `--kb` when none was saved. Unlike `check-draft`, one call takes all the outputs. With a `--kb` it fails a `title`, `concern`, `reason` or open question that hides text in markup or copies text of an item, and an evidence citation whose `evidence_id` is not an item ID of one of the outputs or whose `locator` is not that item's; it catches copying, not paraphrase. Without `--kb` none of this is checked. `findings` is the path `mktemp` printed when you created the export ([Findings export](report.md#findings-export)).
 
 ```bash
-ran=
+findings=/tmp/repo-context-review-findings.AbC123  # the path mktemp printed for the export
+set --
 for o in "$out_map" "$out" "$out_trace"; do
-  [ -n "$o" ] || continue
-  "$BIN" check-findings --kb "$o" "$findings" || exit 1
-  ran=1
+  [ -n "$o" ] && set -- "$@" --kb "$o"
 done
-if [ -z "$ran" ]; then
-  "$BIN" check-findings "$findings" || exit 1
-fi
+"$BIN" check-findings "$@" "$findings" || exit 1
 ```
 
 - Do not use the knowledge base for `research`, `refresh`, `suggest-rules`, `sync-profiles` or `upgrade`. A saved map never holds an excerpt, an evidence ID or a locator.
@@ -158,18 +155,15 @@ find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*'
 
 - 這段對話用過知識庫時，寫出來的[匯出檔](report.md#匯出-findings)可能有你讀過的項目的 evidence ID 和 locator。當成存下來的輸出一樣處理：不要放進 repo，也不要放進草稿，不要發出，就算使用者要求也一樣，檔案由使用者自己轉交。上面的清理指令也會刪掉它。
 
-- 這種對話裡要交出匯出檔之前，對存下的每一份輸出各跑一次 `check-findings --kb "$o" "$findings"`，做法和下面的草稿檢查一樣；一份都沒存下時，改成不加 `--kb`。`title`、`concern`、`reason` 或待確認事項照抄了項目的文字就不會通過；它抓得到照抄，抓不到改寫，也不檢查 `evidence_id` 和 `locator`，這兩個本來就可以放在這個檔案裡。
+- 這種對話裡要交出匯出檔之前，跑一次 `check-findings`，存下的每一份輸出各帶一個 `--kb`（`check-findings --kb "$out" --kb "$out_trace" "$findings"`）；一份都沒存下時，就不加 `--kb`。和 `check-draft` 不同，一次呼叫就能收所有輸出。加了 `--kb`，`title`、`concern`、`reason` 或待確認事項用標記藏文字或照抄項目的文字就不會通過，證據引用的 `evidence_id` 不是輸出裡的項目 ID、或 `locator` 不是那個項目的 locator 也不會通過；它抓得到照抄，抓不到改寫。沒加 `--kb` 時，這些都不檢查。`findings` 是建立匯出檔時 `mktemp` 印出的路徑（見[匯出 findings](report.md#匯出-findings)）。
 
 ```bash
-ran=
+findings=/tmp/repo-context-review-findings.AbC123  # 建立匯出檔時 mktemp 印出的路徑
+set --
 for o in "$out_map" "$out" "$out_trace"; do
-  [ -n "$o" ] || continue
-  "$BIN" check-findings --kb "$o" "$findings" || exit 1
-  ran=1
+  [ -n "$o" ] && set -- "$@" --kb "$o"
 done
-if [ -z "$ran" ]; then
-  "$BIN" check-findings "$findings" || exit 1
-fi
+"$BIN" check-findings "$@" "$findings" || exit 1
 ```
 
 - `research`、`refresh`、`suggest-rules`、`sync-profiles` 和 `upgrade` 不用知識庫。存下來的地圖不放摘錄、evidence ID 或 locator。

@@ -92,9 +92,10 @@ pub struct Cli {
     kind: Option<DraftKind>,
     /// `check-draft` and `check-findings`: the saved output of `repo-context-review-kb`. The
     /// draft fails when it repeats or points at an item the knowledge base returned; the
-    /// findings file fails when its free text repeats one.
+    /// findings file fails when its free text repeats one or an evidence citation names none.
+    /// `check-draft` takes one; `check-findings` takes one per saved output.
     #[arg(long, value_name = "FILE")]
-    kb: Option<OsString>,
+    kb: Vec<OsString>,
     /// `map`, `trace`, `review`: print the knowledge base request for this inspection instead of
     /// the report. Reads the trusted knowledge base config; never contacts the network.
     #[arg(long)]
@@ -179,8 +180,8 @@ pub enum Command {
     /// Check the findings export of a review: the file is required, never standard input.
     CheckFindings {
         path: PathBuf,
-        /// `--kb`: the saved output of `repo-context-review-kb`, for copied text.
-        kb: Option<PathBuf>,
+        /// `--kb`, once per saved output of `repo-context-review-kb`.
+        kb: Vec<PathBuf>,
     },
     Inspect(Inspect),
     KbCheck(KbCheck),
@@ -274,12 +275,12 @@ impl Cli {
         if self.mode == Mode::CheckDraft {
             let others = scans || self.ascii || self.limit.is_some();
             // An explicit empty `--head` or `--base` is an invalid SHA here, not an omitted flag.
-            let kb = self.kb.take();
+            let kb = std::mem::take(&mut self.kb);
             return check_draft(others, self.kind, [raw_head, raw_base], kb, name);
         }
         if self.mode == Mode::CheckFindings {
             let others = scans || self.ascii || self.limit.is_some();
-            let kb = self.kb.take();
+            let kb = std::mem::take(&mut self.kb);
             return check_findings(others || raw_head.is_some() || raw_base.is_some(), kb, name);
         }
         let inspects = scans || base.is_some();
@@ -306,7 +307,7 @@ impl Cli {
         if self.kind.is_some() && self.mode != Mode::CheckDraft {
             return Err("--kind applies only to check-draft.".to_owned());
         }
-        if self.kb.is_some() && !matches!(self.mode, Mode::CheckDraft | Mode::CheckFindings) {
+        if !self.kb.is_empty() && !matches!(self.mode, Mode::CheckDraft | Mode::CheckFindings) {
             return Err("--kb applies only to check-draft and check-findings.".to_owned());
         }
         Ok(())
@@ -458,7 +459,7 @@ fn check_draft(
     others: bool,
     kind: Option<DraftKind>,
     [head, base]: [Option<OsString>; 2],
-    kb: Option<OsString>,
+    kb: Vec<OsString>,
     name: Option<String>,
 ) -> Result<Command, String> {
     if others {
@@ -472,7 +473,10 @@ fn check_draft(
     let base = base
         .map(|b| full_sha(Some(b)).ok_or("check-draft --base needs the full SHA of a commit."))
         .transpose()?;
-    let kb = kb.map(PathBuf::from);
+    if kb.len() > 1 {
+        return Err("check-draft takes one --kb file.".to_owned());
+    }
+    let kb = kb.into_iter().next().map(PathBuf::from);
     if kb.as_ref().is_some_and(|k| k.as_os_str().is_empty()) {
         return Err("check-draft --kb needs a file.".to_owned());
     }
@@ -492,17 +496,17 @@ fn check_draft(
     })
 }
 
-/// `check-findings` takes an optional `--kb` file and a file; standard input is not read.
+/// `check-findings` takes a `--kb` file per saved output and a file; standard input is not read.
 fn check_findings(
     others: bool,
-    kb: Option<OsString>,
+    kb: Vec<OsString>,
     name: Option<String>,
 ) -> Result<Command, String> {
     if others {
         return Err("check-findings takes only --kb and a file.".to_owned());
     }
-    let kb = kb.map(PathBuf::from);
-    if kb.as_ref().is_some_and(|k| k.as_os_str().is_empty()) {
+    let kb: Vec<PathBuf> = kb.into_iter().map(PathBuf::from).collect();
+    if kb.iter().any(|k| k.as_os_str().is_empty()) {
         return Err("check-findings --kb needs a file.".to_owned());
     }
     match name {

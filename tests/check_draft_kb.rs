@@ -484,3 +484,41 @@ fn outward_items_are_blocked_in_the_pilot() {
     let kb = enabled(&[("outward", vec![outward])]);
     assert_eq!(run_json(&fx, &kb, &draft), (Some(1), copied(no, '1')));
 }
+
+// ---- the caller's Git objects never stand in for public text ----
+
+#[test]
+fn a_replace_ref_cannot_make_copied_text_look_public() {
+    let (fx, head) = code_repo();
+    fx.git(&["checkout", "-q", "-b", "fake"]);
+    fx.write("notes.txt", &format!("{TICKET_EXCERPT}\n"));
+    fx.commit("Fake");
+    let fake = fx.rev("HEAD");
+    fx.git(&["checkout", "-q", "-"]);
+    let kb = ticket_kb();
+    let draft = summary_at(&head, TICKET_EXCERPT);
+    let no = line_of(&draft, "Finance agreed");
+    let expected = (Some(1), copied(no, '1'));
+    assert_eq!(in_repo(&fx, &head, &kb, &draft), expected);
+    // `git replace` makes the head look like the fake commit to a plain Git call.
+    fx.git(&["replace", &head, &fake]);
+    assert_eq!(in_repo(&fx, &head, &kb, &draft), expected);
+    // So does a replace ref base in the caller's environment.
+    fx.git(&["replace", "-d", &head]);
+    fx.git(&["update-ref", &format!("refs/x/{head}"), &fake]);
+    let kb_file = fx.tempdir().join("kb.json");
+    std::fs::write(&kb_file, kb.to_string()).expect("write kb");
+    let draft_file = fx.tempdir().join("draft.md");
+    std::fs::write(&draft_file, &draft).expect("write draft");
+    let mut cmd = std::process::Command::new(common::BIN);
+    cmd.args(["check-draft", "--kind", "summary", "--head", &head, "--kb"])
+        .arg(&kb_file)
+        .arg(&draft_file)
+        .current_dir(&fx.repo);
+    fx.configure(&mut cmd);
+    cmd.env("GIT_REPLACE_REF_BASE", "refs/x/");
+    let out = cmd.output().expect("spawn binary");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains(&copied(no, '1')), "{stderr}");
+}

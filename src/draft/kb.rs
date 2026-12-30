@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use super::parse::{split_lines, without_code};
 use super::{LINK_TARGET, rx};
+use crate::git::Git;
 use crate::kb::check::{MAX_BODY, is_gap_code};
 
 mod copied;
@@ -34,6 +35,22 @@ use normalize::{
 pub struct Kb {
     enabled: bool,
     items: Vec<KbItem>,
+}
+
+impl Kb {
+    /// Whether the knowledge base was on, so its output has items to check against.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// The locator of every item with this evidence ID, in order; empty when no item has it.
+    pub fn locators_of(&self, evidence_id: &str) -> Vec<&str> {
+        self.items
+            .iter()
+            .filter(|i| i.evidence_id == evidence_id)
+            .map(|i| i.locator.as_str())
+            .collect()
+    }
 }
 
 /// The parts of one item the checks read. Everything here is data from the knowledge base and
@@ -198,19 +215,45 @@ impl KbItem {
 /// nothing else: for a file whose evidence IDs and locators are allowed but whose free text is
 /// not. Code public at `head` or `base` passes, as in `problems`. Each line has the form
 /// `line N: <what>`.
-pub(super) fn copied_problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> Vec<String> {
+pub(super) fn copied_problems(
+    text: &str,
+    kb: &Kb,
+    head: &str,
+    base: Option<&str>,
+    git: &Git,
+) -> Vec<String> {
     if !kb.enabled {
         return Vec::new();
     }
     let (lines, _) = split_lines(&text.replace("\r\n", "\n"));
     let blocked: Vec<&KbItem> = kb.items.iter().filter(|i| i.blocked()).collect();
-    copied::problems(&lines, &blocked, head, base)
+    copied::problems(&lines, &blocked, head, base, Some(git))
+}
+
+/// Whether `text` shows nothing: empty, or only whitespace and invisible format characters.
+pub(super) fn is_blank(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_whitespace() || normalize::is_invisible(c))
+}
+
+/// The plain-text problems of `text` (HTML, character references, invisible and bidirectional
+/// characters, links), as `check-draft` finds them; each line reads `line N: <what>`.
+pub(super) fn plain_text_problems(text: &str) -> Vec<String> {
+    let text = text.replace("\r\n", "\n");
+    let (lines, _) = split_lines(&text);
+    plain::problems(&lines)
 }
 
 /// One line per way `text` repeats or points at an item of `kb`. Code at `head`, or at `base`
 /// when given, is public: a permalink to it and text found there verbatim pass. An evidence ID
 /// is refused whatever the item. A problem line never quotes the item.
-pub(super) fn problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> Vec<String> {
+pub(super) fn problems(
+    text: &str,
+    kb: &Kb,
+    head: &str,
+    base: Option<&str>,
+    git: Option<&Git>,
+) -> Vec<String> {
     if !kb.enabled {
         return Vec::new();
     }
@@ -248,7 +291,7 @@ pub(super) fn problems(text: &str, kb: &Kb, head: &str, base: Option<&str>) -> V
             gap_codes(no, &line.text, &mut problems);
         }
     }
-    problems.extend(copied::problems(&lines, &blocked, head, base));
+    problems.extend(copied::problems(&lines, &blocked, head, base, git));
     problems
 }
 

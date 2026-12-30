@@ -4,17 +4,20 @@
 //! codes by meaning and rejects paths outside the baseline's path pattern.
 //!
 //! It reads one file and the objects of the repository in the current directory, prints no JSON
-//! and writes nothing. Every struct refuses unknown keys, so there is no slot for an excerpt;
-//! with `--kb FILE`, the free text fields are also checked for text copied from the knowledge
-//! base output FILE. A file inside a Git work tree is refused: the export can hold evidence IDs
-//! the repository must never contain. The repository is read without the caller's Git
-//! environment, and a `GIT_DIR` or `GIT_WORK_TREE` in it is refused, since either can name
-//! another repository or hide a work tree.
+//! and writes nothing. Every struct refuses unknown keys, so the format has no excerpt field.
+//! Text is checked only with `--kb FILE` (repeatable, one per saved knowledge base output): the
+//! free text fields must hold no markup that hides text and no text copied from an output
+//! (copying, not paraphrase), and every evidence citation must name an item of an output, with
+//! that item's locator. A file inside a Git work tree is refused: the export can hold evidence
+//! IDs the repository must never contain. The repository is read without the caller's Git
+//! environment or replace objects, and a `GIT_DIR` or `GIT_WORK_TREE` in it is refused, since
+//! either can name another repository or hide a work tree. A `.git/info/grafts` file can fake
+//! history, so with one the ancestry of `old` is reported as unchecked.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -92,27 +95,33 @@ fn present_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>
 }
 
 /// Check the findings file at `path` against the repository in the current directory, and with
-/// `kb`, the saved output of `repo-context-review-kb`, its free text against what the knowledge
-/// base returned. The error is a file that cannot be read or parsed, a `kb` file that is not
-/// that output, or a repository that cannot be opened; everything else is a problem line.
-pub fn run(path: &Path, kb: Option<&Path>) -> Result<Checked, String> {
+/// `kbs`, the saved outputs of `repo-context-review-kb`, its free text and evidence citations
+/// against what the knowledge base returned. The error is a file that cannot be read or parsed,
+/// a `kbs` file that is not that output, or a repository that cannot be opened; everything else
+/// is a problem line.
+pub fn run(path: &Path, kbs: &[PathBuf]) -> Result<Checked, String> {
     refuse_git_environment()?;
     refuse_work_tree(path)?;
     let bytes = read_limited(path)?;
     let file: Findings =
         serde_json::from_slice(&bytes).map_err(|err| format!("Invalid findings file: {err}"))?;
-    let kb = kb.map(draft::load_kb).transpose()?;
+    let kbs = kbs
+        .iter()
+        .map(|kb| draft::load_kb(kb))
+        .collect::<Result<Vec<Kb>, String>>()?;
     let mut problems = shape_problems(&file);
     let top =
         Git::isolated_toplevel().map_err(|err| format!("Cannot open the repository: {err}"))?;
     let git = Git::at(top).isolated();
+    let grafts = git
+        .has_grafts()
+        .map_err(|err| format!("Cannot open the repository: {err}"))?;
     let mut lookup = Lookup::new(&git);
-    let commits = commit_problems(&file, &mut lookup);
+    let commits = commit_problems(&file, &mut lookup, grafts);
     problems.extend(commits.1);
     problems.extend(ref_problems(&file, &commits.0, &mut lookup));
-    if let Some(kb) = &kb {
-        problems.extend(copied_problems(&file, kb));
-    }
+    let on: Vec<&Kb> = kbs.iter().filter(|kb| kb.is_enabled()).collect();
+    problems.extend(kb_problems(&file, &on, &git));
     Ok(Checked {
         problems,
         warnings: Vec::new(),
@@ -179,7 +188,7 @@ fn shape_problems(file: &Findings) -> Vec<String> {
     }
     check_limits(file, &mut problems);
     for (at, text) in texts(file) {
-        if text.trim().is_empty() {
+        if draft::is_blank(text) {
             problems.push(format!("{at}: must not be empty."));
         }
     }
@@ -250,17 +259,84 @@ fn texts(file: &Findings) -> Vec<(String, &str)> {
     out
 }
 
-/// A problem per free text field that repeats text of the knowledge base output. Evidence IDs
-/// and locators are not read: this file is for the requester, who may have them.
-fn copied_problems(file: &Findings, kb: &Kb) -> Vec<String> {
+/// With at least one enabled knowledge base output: a problem per free text field that hides
+/// text in markup or repeats text of an output, and per evidence citation that names no item of
+/// an output or gives another locator than the item's. Without one, nothing here is checked.
+fn kb_problems(file: &Findings, kbs: &[&Kb], git: &Git) -> Vec<String> {
+    if kbs.is_empty() {
+        return Vec::new();
+    }
     let mut problems = Vec::new();
     for (at, text) in free_texts(file) {
-        for problem in draft::copied_kb_text(text, kb, &file.head, Some(&file.old)) {
-            // A field is one text, so the line number of the draft check says nothing here.
-            let what = problem
-                .split_once(": ")
-                .map_or(problem.as_str(), |(_, what)| what);
-            problems.push(format!("{at}: {what}"));
+        problems.extend(
+            draft::plain_text_problems(text)
+                .iter()
+                .map(|p| in_field(&at, p)),
+        );
+        for kb in kbs {
+            let copied = draft::copied_kb_text(text, kb, &file.head, Some(&file.old), git);
+            problems.extend(copied.iter().map(|p| in_field(&at, p)));
+        }
+    }
+    problems.extend(evidence_problems(file, kbs));
+    // The same output given twice must not say everything twice.
+    let mut seen = HashSet::new();
+    problems.retain(|problem| seen.insert(problem.clone()));
+    problems
+}
+
+/// A field is one text, so the line number of the draft check says nothing here.
+fn in_field(at: &str, problem: &str) -> String {
+    let what = problem.split_once(": ").map_or(problem, |(_, what)| what);
+    format!("{at}: {what}")
+}
+
+/// Every evidence citation, with where it is.
+fn evidence_citations(file: &Findings) -> Vec<(String, &str, Option<&str>)> {
+    let mut out = Vec::new();
+    let groups = file
+        .findings
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (format!("findings[{i}]"), &f.citations))
+        .chain(
+            file.withdrawn
+                .iter()
+                .enumerate()
+                .map(|(i, w)| (format!("withdrawn[{i}]"), &w.citations)),
+        );
+    for (at, citations) in groups {
+        for (j, citation) in citations.iter().enumerate() {
+            if let Citation::Evidence {
+                evidence_id,
+                locator,
+            } = citation
+            {
+                out.push((
+                    format!("{at}.citations[{j}]"),
+                    evidence_id.as_str(),
+                    locator.as_deref(),
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// The ID must be an item ID of an output and the locator, when given, that item's: the two
+/// fields are free text otherwise, and an excerpt fits in either. A problem never quotes them.
+fn evidence_problems(file: &Findings, kbs: &[&Kb]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (at, id, locator) in evidence_citations(file) {
+        let known: Vec<&str> = kbs.iter().flat_map(|kb| kb.locators_of(id)).collect();
+        if known.is_empty() {
+            problems.push(format!(
+                "{at}.evidence_id: is not the ID of an item in the --kb output."
+            ));
+        } else if locator.is_some_and(|l| !known.contains(&l)) {
+            problems.push(format!(
+                "{at}.locator: is not the locator of the item with that evidence_id in the --kb output."
+            ));
         }
     }
     problems
@@ -294,7 +370,12 @@ fn is_plain_path(path: &str) -> bool {
 // ---- what the repository says ----
 
 /// The commits among `head` and `old` that the repository has, and a problem for each other.
-fn commit_problems(file: &Findings, lookup: &mut Lookup<'_>) -> (HashSet<String>, Vec<String>) {
+/// With a graft file, which can fake the ancestry, `old` being an ancestor is not checked.
+fn commit_problems(
+    file: &Findings,
+    lookup: &mut Lookup<'_>,
+    grafts: bool,
+) -> (HashSet<String>, Vec<String>) {
     let mut found = HashSet::new();
     let mut problems = Vec::new();
     for (name, sha) in [("head", &file.head), ("old", &file.old)] {
@@ -308,7 +389,13 @@ fn commit_problems(file: &Findings, lookup: &mut Lookup<'_>) -> (HashSet<String>
         }
     }
     if found.contains(&file.head) && found.contains(&file.old) {
-        problems.extend(history_problem(file, lookup));
+        if grafts {
+            problems.push(
+                "old: the repository has a .git/info/grafts file, which can fake history, so whether old is an ancestor of head is not checked; remove the file and check again.".to_owned(),
+            );
+        } else {
+            problems.extend(history_problem(file, lookup));
+        }
     }
     (found, problems)
 }

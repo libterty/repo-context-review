@@ -1277,7 +1277,7 @@ fn check_findings_follows_the_contract() {
             .code,
         Some(2)
     );
-    // Every key of the example is a key the docs list, and the docs list no other.
+    // The example uses every key the test lists, and every document names each of them.
     let mut used = BTreeSet::new();
     collect_keys(&doc, &mut used);
     assert_eq!(used, set(&FINDINGS_KEYS));
