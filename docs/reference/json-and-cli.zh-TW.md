@@ -146,7 +146,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 ## CLI
 
-指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`list-profiles [DIR]`、`diagram [FILE]`，`check-draft [FILE]`，以及 `kb-check [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
+指令有 `map`、`trace NAME`、`review`（必須且只能帶 `--base`、`--staged`、`--worktree` 其中之一），`install user` 或 `install project`，`sync-profiles [DIR]`、`list-profiles [DIR]`、`diagram [FILE]`，`check-draft [FILE]`、`check-findings FILE`，以及 `kb-check [FILE]`。`--help` 和 `--version` 輸出到 stdout，exit code 為 0。
 
 | Flag | 說明與規則 |
 |---|---|
@@ -170,7 +170,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 | `--use` | 只有 `kb-check`。自 1.9.0 起。`internal`（預設）或 `outward`：這份回覆屬於哪一個請求 |
 | `--plan` | `basic`（預設）或 `advanced`。`basic` 的輸出跟不帶這個 flag 逐 byte 相同。`advanced` 只會新增 key，資料都來自本機；不會移除或改變 `basic` 的 key，也不會調低上限。目前會加上 `plan`，`review` 另外加上 `prior_reverts_for_changed_paths` |
 
-`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base`、`--kb` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 或 `--kb` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。
+`map` 和 `review` 不接受名稱，`trace` 必須有名稱，名稱也算一個搜尋詞。`install`、`sync-profiles`、`list-profiles` 和 `diagram` 不能與任何檢查用的 flag 並用，包括 `--plan`。`--ascii` 只適用於 `diagram`，搭配其他指令會以 exit 2 結束。`--kb-request` 也算檢查用的 flag，只適用於 `map`、`trace` 和 `review`。`--profile` 只適用於 `review`，搭配 `map` 或 `trace` 會以 exit 2 結束。`check-draft` 只接受 `--kind`、`--head`、`--base`、`--kb` 和一個檔案，帶其他 flag 會以 exit 2 結束；`--kind` 或 `--kb` 搭配其他指令也會以 exit 2 結束。`kb-check` 只接受 `--status`、`--transport-error`、`--request`、`--revision`、`--use` 和一個檔案；這五個 flag 搭配其他指令會以 exit 2 結束。`check-findings` 只接受一個檔案，而且一定要給（不會讀標準輸入）；帶任何 flag 都會以 exit 2 結束。
 
 | 上限 | 值 |
 |---|---|
@@ -395,6 +395,21 @@ repo-context-review-kb review --base main
 | `--kb` 檔案 | 4 MiB；1.9.0 起 |
 | 確認公開文字時執行 `git grep` 的次數 | 50 次，`--head` 和 `--base` 合計；1.9.0 起 |
 | 多行引用比對的檔案數 | 每次搜尋 10 個，每個最多 1 MiB；1.9.0 起 |
+
+### `check-findings`
+
+自 1.9.0 起。`check-findings FILE` 檢查 Agent 在 commit 審查後寫出的 findings 匯出檔，只有使用者要求時才會有這個檔案（見[匯出 findings](../../references/report.md#匯出-findings)）。它讀 FILE 和目前目錄所在 repo 的物件，不印任何 JSON，也不寫任何檔案：FILE 合格時 exit 0 且沒有任何輸出；不合格時 exit 1，stderr 每行一個問題（檔案不存在、超過大小上限、不是 JSON，或檔案在 Git work tree 裡，都只輸出一行）；參數錯誤 exit 2。一定要給 FILE，不會讀標準輸入。
+
+格式的 schema 是 `repo-context-review.findings/v1`。欄位名稱沿用知識平台 baseline 的 review output，之後的轉接程式只要包一層就能用。每個物件都不接受沒列在這裡的 key，所以沒有地方放摘錄（excerpt）。
+
+- `schema`：`repo-context-review.findings/v1`
+- `head`、`old`：審查的 commit 和 merge base，寫成小寫完整 SHA（40 位十六進位），而且是目前的 repo 裡有的 commit
+- `findings`：一串 `{severity, title, anchor, citations}`；`severity` 是 `P0`、`P1` 或 `P2`，`title` 是文字
+- `withdrawn`：一串 `{concern, anchor, reason, citations}`：用證據排除的疑點，和排除的原因
+- `open_questions`：一串文字
+- `gaps`：一串知識庫缺口代碼，每個都是 `kb_` 後面接小寫字母和底線
+
+`anchor` 是 `{path, rev, line}`。citation 是 `{"kind": "code", rev, path, line}` 或 `{"kind": "evidence", evidence_id, locator}`：`kind` 是 `code` 或 `evidence`，`locator` 可省略。文字欄位（`title`、`concern`、`reason`、`evidence_id`、`locator` 和待確認事項）不能是空的。每個 `rev` 都是 `head` 或 `old`。每個 `path` 是相對路徑，不能有空的、`.`、`..` 或 `.git` 段，而且在它的 `rev` 上是一般檔案；每個 `line` 是整數，從 1 到該檔案的行數。`findings`、`withdrawn`、`open_questions`、`gaps` 和 `citations` 每串最多 200 項，檔案最多 1 MiB。檔案只要在任何 Git work tree 裡就會被拒絕，因為裡面可能有 evidence ID，不能讓它進到 repo。
 
 ### `list-profiles`
 

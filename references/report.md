@@ -127,6 +127,24 @@ The reason names the main driver, for example `3/5: one P1 at the payment bounda
 
 When CI still running on the reviewed commit is the only thing between the score and 5 (no confirmed finding, none of the gaps above, every other merge check passed, and no check failed), write the score as `4/5 (5/5 once CI passes)`, so a reader of that line alone knows why it is not 5. `check-draft` accepts the suffix only on a 4/5 with no findings, and fails a review with no findings that scores below 5 without a reason on its score line. Before posting, the agent reads CI once more and, if it is still running, asks whether to wait or to post now and update the score once CI finishes ([Publish the summary and the review](writing.md#publish-the-summary-and-the-review)).
 
+## Findings export
+
+Write this file only when the user asks for the findings as a file, after a commit review. It is a local JSON file for a later tool. It is not part of the report and not part of the drafts.
+
+- Create it with `mktemp /tmp/repo-context-review-findings.XXXXXX` (mode 0600), never inside the repository. It is never posted, never committed and never pasted into a draft. Tell the user the path, and that the cleanup command in [the knowledge base guide](kb.md#drafts-and-posting) removes it.
+- Fill it from the report: `schema` is `repo-context-review.findings/v1`; `head` and `old` are the full SHAs of the reviewed commit and the merge base (`old` in the review JSON); each Finding goes to `findings` as `{severity, title, anchor, citations}` with the `P0`, `P1` or `P2` label of the report; each issue you dismissed with evidence goes to `withdrawn` as `{concern, anchor, reason, citations}`; the open questions go to `open_questions`, and the gap codes of the `Knowledge base:` line (`kb_…`) go to `gaps`.
+- `anchor` is `{path, rev, line}` and a code citation is `{"kind": "code", rev, path, line}`, each at `head` or `old` and at a line that exists there. An evidence citation is `{"kind": "evidence", evidence_id, locator}` and may hold an `evidence_id` and a `locator`, never an excerpt: no quoted text from the knowledge base, a ticket or the code. The tool refuses a key it does not know.
+- Before you hand the file over, run `repo-context-review check-findings FILE` from the reviewed repository, fix every problem it prints and run it again. If you cannot make it pass, say so and do not hand the file over. See [`check-findings`](../docs/reference/json-and-cli.md#check-findings).
+
+```json
+{"schema": "repo-context-review.findings/v1",
+ "head": "<40 hex>", "old": "<40 hex>",
+ "findings": [{"severity": "P1", "title": "Totals are rounded twice",
+   "anchor": {"path": "billing.py", "rev": "<head>", "line": 7},
+   "citations": [{"kind": "code", "rev": "<head>", "path": "checkout.py", "line": 41}]}],
+ "withdrawn": [], "open_questions": [], "gaps": []}
+```
+
 ## Example
 
 A review of the [payment example](../docs/guides/review-workflow.md#the-payment-example). Paths are illustrative.
@@ -471,6 +489,24 @@ PR 的 review 在 finding 後面加一段 `Existing findings`，整理審查當�
 理由寫主要原因，例如 `3/5：金流邊界有一個 P1；reports/ 沒追`。分數是被合併前檢查壓到 4 的，要寫出是哪一項，例如 `4/5：沒有確認的 finding；審查的 commit 上 CI 還沒通過`。
 
 只差審查的 commit 上 CI 還在跑（沒有確認的 finding、沒有上面列的缺口、其他合併前檢查都通過，也沒有檢查失敗）時，分數寫成 `4/5 (5/5 once CI passes)`，讓只看分數那一行的人也知道為什麼不是 5。`check-draft` 只接受沒有 finding 的 4/5 加這段字；沒有 finding、分數低於 5 的 review，分數那一行沒寫原因也不會通過。發出前，agent 會再讀一次 CI，還在跑就問使用者要等 CI 跑完再發，還是先發、等 CI 跑完再更新分數（見[發出 summary 和 review](writing.md#發出-summary-和-review)）。
+
+## 匯出 findings
+
+只有使用者要求時才寫：commit 審查之後，把 finding 存成檔案。這是給後續工具用的本機 JSON 檔，不算報告的一部分，也不是草稿的一部分。
+
+- 用 `mktemp /tmp/repo-context-review-findings.XXXXXX` 建檔（mode 0600），不要放在 repo 裡面。這個檔案不發出、不 commit，也不貼進草稿。把路徑告訴使用者，並說明[知識庫指南](kb.md#草稿與發出)裡的清理指令會一併刪掉它。
+- 內容從報告來：`schema` 是 `repo-context-review.findings/v1`；`head` 和 `old` 是審查的 commit 和 merge base 的完整 SHA（review JSON 的 `old`）；每個 Finding 寫進 `findings`，格式是 `{severity, title, anchor, citations}`，`severity` 用報告裡的 `P0`、`P1` 或 `P2`；每個用證據排除的疑點寫進 `withdrawn`，格式是 `{concern, anchor, reason, citations}`；待確認事項寫進 `open_questions`，`知識庫：` 那一行的缺口代碼（`kb_…`）寫進 `gaps`。
+- `anchor` 是 `{path, rev, line}`，程式碼引用是 `{"kind": "code", rev, path, line}`，`rev` 都是 `head` 或 `old`，行號要真的存在於那個版本。證據引用是 `{"kind": "evidence", evidence_id, locator}`，可以放 `evidence_id` 和 `locator`，不放摘錄：知識庫、ticket 或程式碼的原文一個字都不能放。不認得的 key，工具會拒絕。
+- 交出檔案之前，在被審查的 repo 裡執行 `repo-context-review check-findings FILE`，把它印出的問題逐一修好再跑一次。修不好就說明修不好，不要把檔案交出去。見 [`check-findings`](../docs/reference/json-and-cli.zh-TW.md#check-findings)。
+
+```json
+{"schema": "repo-context-review.findings/v1",
+ "head": "<40 hex>", "old": "<40 hex>",
+ "findings": [{"severity": "P1", "title": "總額被四捨五入兩次",
+   "anchor": {"path": "billing.py", "rev": "<head>", "line": 7},
+   "citations": [{"kind": "code", "rev": "<head>", "path": "checkout.py", "line": 41}]}],
+ "withdrawn": [], "open_questions": [], "gaps": []}
+```
 
 ## 範例
 

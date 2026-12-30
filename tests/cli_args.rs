@@ -147,3 +147,78 @@ fn empty_values_follow_python_truthiness() {
         Some(2)
     );
 }
+
+/// Runs in a plain folder: a usage error comes before any file or Git access.
+fn usage_error_of(args: &[&str]) -> String {
+    let fx = Fixture::plain("plain");
+    let out = fx.call_fail(args);
+    assert_eq!(out.code, Some(2), "{args:?}: {}", out.stderr);
+    assert!(out.stdout.is_empty(), "{args:?}: stdout {}", out.stdout);
+    assert!(
+        out.stderr.contains("repo-context-review: error: "),
+        "{args:?}: {}",
+        out.stderr
+    );
+    out.stderr
+}
+
+#[test]
+fn check_findings_takes_only_a_file() {
+    let sha = "a".repeat(40);
+    let takes_only = "check-findings takes only a file.";
+    for extra in [
+        vec!["--head", sha.as_str()],
+        vec!["--base", sha.as_str()],
+        vec!["--term", "x"],
+        vec!["--focus", "src"],
+        vec!["--limit", "5"],
+        vec!["--staged"],
+        vec!["--worktree"],
+        vec!["--plan", "basic"],
+        vec!["--ticket", "https://a.b/1"],
+        vec!["--profile", "p.md"],
+        vec!["--kb-request"],
+    ] {
+        let mut args = vec!["check-findings", "findings.json"];
+        args.extend(&extra);
+        assert!(usage_error_of(&args).contains(takes_only), "{extra:?}");
+    }
+    // A flag that belongs to another command says so, as it does with any command.
+    let stderr = usage_error_of(&["check-findings", "findings.json", "--ascii"]);
+    assert!(
+        stderr.contains("--ascii applies only to diagram."),
+        "{stderr}"
+    );
+    // The file is required, and standard input is not read.
+    for args in [
+        vec!["check-findings"],
+        vec!["check-findings", ""],
+        vec!["check-findings", "-"],
+    ] {
+        let stderr = usage_error_of(&args);
+        assert!(
+            stderr.contains("check-findings needs a file"),
+            "{args:?}: {stderr}"
+        );
+    }
+    assert!(usage_error_of(&["check-findings", "a.json", "b.json"]).contains("unexpected"));
+}
+
+#[test]
+fn kind_or_kb_with_check_findings_exits_2() {
+    for (flag, value) in [("--kind", "summary"), ("--kb", "kb.json")] {
+        let stderr = usage_error_of(&["check-findings", "findings.json", flag, value]);
+        assert!(
+            stderr.contains(&format!("{flag} applies only to check-draft.")),
+            "{flag}: {stderr}"
+        );
+    }
+    // The flags of kb-check do not apply either.
+    for (flag, value) in [
+        ("--status", "200"),
+        ("--revision", "abc"),
+        ("--use", "outward"),
+    ] {
+        usage_error_of(&["check-findings", "findings.json", flag, value]);
+    }
+}

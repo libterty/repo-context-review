@@ -20,11 +20,13 @@ summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
 
-- The output and draft files can hold internal excerpts. Never put them inside the repository or copy them elsewhere. Delete the drafts when the user is done with them (`rm -f "$summary" "$review"`). You cannot tell when the conversation ends, so the saved outputs stay on disk after it, also when a review stops early. This cleanup command, the same as in [the guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md#turn-it-off-and-remove-it), removes every leftover output and draft and the script's own temporary folders. Give it to the user when they ask how to clean up; run it yourself only when they ask, since it deletes the outputs this conversation still checks against:
+- The output and draft files can hold internal excerpts. Never put them inside the repository or copy them elsewhere. Delete the drafts when the user is done with them (`rm -f "$summary" "$review"`). You cannot tell when the conversation ends, so the saved outputs stay on disk after it, also when a review stops early. This cleanup command, the same as in [the guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md#turn-it-off-and-remove-it), removes every leftover output, draft and findings file and the script's own temporary folders. Give it to the user when they ask how to clean up; run it yourself only when they ask, since it deletes the outputs this conversation still checks against:
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \) -exec rm -rf {} +
 ```
+
+- A findings export (see [Findings export](report.md#findings-export)) written in a conversation that used the knowledge base can hold the evidence IDs and locators of the items you read. Treat it like the saved outputs: never inside the repository, never in a draft. Never post it, even when the user asks; the user passes the file on. The cleanup command above removes it too.
 
 - Do not use the knowledge base for `research`, `refresh`, `suggest-rules`, `sync-profiles` or `upgrade`. A saved map never holds an excerpt, an evidence ID or a locator.
 
@@ -134,11 +136,13 @@ summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
 
-- 輸出檔和草稿檔裡可能有內部摘錄。不要放進 repo，也不要複製到別處。使用者用完草稿就刪掉（`rm -f "$summary" "$review"`）。你沒辦法知道對話什麼時候結束，所以存下的輸出在對話結束後還會留在磁碟上，審查中途停下來也一樣。下面這個清理指令和[指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md#關閉與移除)裡的一樣，會刪掉留下來的輸出檔、草稿檔和腳本自己的暫存資料夾。使用者問怎麼清理時把它給對方；只有使用者要求時才自己執行，因為它也會刪掉這段對話還要拿來比對的輸出：
+- 輸出檔和草稿檔裡可能有內部摘錄。不要放進 repo，也不要複製到別處。使用者用完草稿就刪掉（`rm -f "$summary" "$review"`）。你沒辦法知道對話什麼時候結束，所以存下的輸出在對話結束後還會留在磁碟上，審查中途停下來也一樣。下面這個清理指令和[指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md#關閉與移除)裡的一樣，會刪掉留下來的輸出檔、草稿檔、findings 檔和腳本自己的暫存資料夾。使用者問怎麼清理時把它給對方；只有使用者要求時才自己執行，因為它也會刪掉這段對話還要拿來比對的輸出：
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \) -exec rm -rf {} +
 ```
+
+- 這段對話用過知識庫時，寫出來的[匯出檔](report.md#匯出-findings)可能有你讀過的項目的 evidence ID 和 locator。當成存下來的輸出一樣處理：不要放進 repo，也不要放進草稿，不要發出，就算使用者要求也一樣，檔案由使用者自己轉交。上面的清理指令也會刪掉它。
 
 - `research`、`refresh`、`suggest-rules`、`sync-profiles` 和 `upgrade` 不用知識庫。存下來的地圖不放摘錄、evidence ID 或 locator。
 

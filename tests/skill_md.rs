@@ -372,7 +372,7 @@ fn kb_halves() -> (&'static str, &'static str) {
 }
 
 /// The cleanup command, word for word as in the guide, so an installed skill can show it.
-const CLEANUP: &str = "find /tmp/ -maxdepth 1 -user \"$(id -un)\" \\( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \\) -exec rm -rf {} +";
+const CLEANUP: &str = "find /tmp/ -maxdepth 1 -user \"$(id -un)\" \\( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \\) -exec rm -rf {} +";
 
 /// Shell lines both halves of kb.md carry: a failed run empties its variable, and the loop checks
 /// both kinds against every saved output.
@@ -644,6 +644,114 @@ fn rule_pages_drop_the_post_later_flow() {
     ] {
         for wrong in REMOVED_POST_LATER.iter().chain(&DELETES_OUTPUTS) {
             assert!(!text.contains(wrong), "{file} keeps {wrong}");
+        }
+    }
+}
+
+/// What SKILL.md's Report section says about the findings export, English then Chinese.
+const FINDINGS_IN_SKILL: [&[&str]; 2] = [
+    &[
+        "references/report.md#findings-export",
+        "check-findings FILE",
+        "only when the user asks",
+    ],
+    &[
+        "references/report.md#匯出-findings",
+        "check-findings FILE",
+        "只有使用者要求",
+    ],
+];
+
+/// What report.md's findings export section says, English then Chinese.
+const FINDINGS_IN_REPORT: [&[&str]; 2] = [
+    &[
+        "only when the user asks",
+        "mktemp /tmp/repo-context-review-findings.XXXXXX",
+        "mode 0600",
+        "`findings`",
+        "`withdrawn`",
+        "`open_questions`",
+        "`evidence_id`",
+        "`locator`",
+        "never an excerpt",
+        "never posted",
+        "never committed",
+        "never pasted into a draft",
+        "`check-findings`",
+    ],
+    &[
+        "只有使用者要求時才寫",
+        "mktemp /tmp/repo-context-review-findings.XXXXXX",
+        "mode 0600",
+        "`findings`",
+        "`withdrawn`",
+        "`open_questions`",
+        "`evidence_id`",
+        "`locator`",
+        "不放摘錄",
+        "不發出",
+        "不 commit",
+        "不貼進草稿",
+        "`check-findings`",
+    ],
+];
+
+/// The findings export is written only when the user asks: SKILL.md's Report sections point to
+/// it, and report.md says what goes where and how the file is kept.
+#[test]
+fn skill_md_writes_the_findings_export_only_when_asked_in_both_languages() {
+    let (skill_en, skill_zh) = skill_halves();
+    let (report_en, report_zh) = REPORT_MD
+        .split_once("# 報告格式")
+        .expect("both language sections");
+    for (i, (language, skill, report, heading)) in [
+        (
+            "English",
+            section(skill_en, "## Report", false),
+            report_en,
+            "## Findings export",
+        ),
+        (
+            "Chinese",
+            section(skill_zh, "## 控制範圍與輸出", false),
+            report_zh,
+            "## 匯出 findings",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for needle in FINDINGS_IN_SKILL[i] {
+            assert!(skill.contains(needle), "SKILL.md {language} lacks {needle}");
+        }
+        let body = section(report, heading, false);
+        for needle in FINDINGS_IN_REPORT[i] {
+            assert!(body.contains(needle), "report.md {language} lacks {needle}");
+        }
+    }
+}
+
+/// kb.md has the cleanup command with the findings files, and the leak rule for them: an export
+/// written in a conversation that used the knowledge base can hold its evidence IDs.
+#[test]
+fn kb_md_cleans_up_findings_files_in_both_languages() {
+    let (english, chinese) = kb_halves();
+    for (language, half, needles) in [
+        (
+            "English",
+            english,
+            [
+                "findings export",
+                "Never post it",
+                "never inside the repository",
+            ],
+        ),
+        ("Chinese", chinese, ["匯出檔", "不要發出", "不要放進 repo"]),
+    ] {
+        assert!(half.contains(CLEANUP), "kb.md {language} lacks the cleanup");
+        assert!(CLEANUP.contains("-name 'repo-context-review-findings.*'"));
+        for needle in needles {
+            assert!(half.contains(needle), "kb.md {language} lacks {needle}");
         }
     }
 }

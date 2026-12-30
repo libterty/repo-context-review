@@ -146,7 +146,7 @@ A counter key either always appears or appears only once the event happened. A m
 
 ## CLI
 
-Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, `list-profiles [DIR]`, `diagram [FILE]`, `check-draft [FILE]` and `kb-check [FILE]`. `--help` and `--version` print to stdout and exit 0.
+Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--staged` or `--worktree`, `install user` or `install project`, `sync-profiles [DIR]`, `list-profiles [DIR]`, `diagram [FILE]`, `check-draft [FILE]`, `check-findings FILE` and `kb-check [FILE]`. `--help` and `--version` print to stdout and exit 0.
 
 | Flag | Meaning and rules |
 |---|---|
@@ -170,7 +170,7 @@ Commands are `map`, `trace NAME`, `review` with exactly one of `--base`, `--stag
 | `--use` | `kb-check` only. Since 1.9.0. `internal` (default) or `outward`: which request the answer is for |
 | `--plan` | `basic` (default) or `advanced`. `basic` prints the same bytes as no flag. `advanced` only adds keys, and only local data feeds them; it never removes or reshapes a `basic` key and never lowers a limit. Today it adds `plan`, and `prior_reverts_for_changed_paths` to `review` |
 
-`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base`, `--kb` and a file; any other flag exits 2, and `--kind` or `--kb` with any other command exits 2. `kb-check` takes only `--status`, `--transport-error`, `--request`, `--revision`, `--use` and a file; those five flags with any other command exit 2.
+`map` and `review` take no name. `trace` needs one, and it counts as a term. `install`, `sync-profiles`, `list-profiles` and `diagram` cannot be combined with any inspection flag, `--plan` included. `--ascii` applies only to `diagram`; with any other command it exits 2. `--kb-request` counts as an inspection flag: it applies only to `map`, `trace` and `review`. `--profile` applies only to `review`; with `map` or `trace` it exits 2. `check-draft` takes only `--kind`, `--head`, `--base`, `--kb` and a file; any other flag exits 2, and `--kind` or `--kb` with any other command exits 2. `kb-check` takes only `--status`, `--transport-error`, `--request`, `--revision`, `--use` and a file; those five flags with any other command exit 2. `check-findings` takes only a file, which is required (it never reads standard input); any flag with it exits 2.
 
 | Limit | Value |
 |---|---|
@@ -395,6 +395,21 @@ It catches copied text, not paraphrase. A secret shorter than 16 characters fail
 | `--kb` file | 4 MiB; since 1.9.0 |
 | `git grep` runs for public text | 50, at `--head` and `--base` together; since 1.9.0 |
 | Files compared for a multi-line quote | 10 per search, each at most 1 MiB; since 1.9.0 |
+
+### `check-findings`
+
+Since 1.9.0. `check-findings FILE` checks the findings export that the agent writes after a commit review, only when the user asks for it ([Findings export](../../references/report.md#findings-export)). It reads FILE and the objects of the repository in the current directory. It prints no JSON and writes nothing: exit 0 and no output when FILE is valid; exit 1 and one problem per line on stderr when it is not (a missing, oversized or non-JSON file, or a file inside a Git work tree, is one line); exit 2 for wrong arguments. FILE is required; standard input is not read.
+
+The format has the schema `repo-context-review.findings/v1`. Its field names are the ones of the knowledge platform baseline's review output, so an adapter only wraps it. Every object refuses keys that are not listed here, so there is no place for an excerpt.
+
+- `schema`: `repo-context-review.findings/v1`
+- `head`, `old`: the reviewed commit and the merge base, as full SHAs in lower case (40 hex digits) of commits the current repository has
+- `findings`: a list of `{severity, title, anchor, citations}`; `severity` is `P0`, `P1` or `P2`, and `title` is text
+- `withdrawn`: a list of `{concern, anchor, reason, citations}`: an issue dismissed with evidence, and why
+- `open_questions`: a list of texts
+- `gaps`: a list of knowledge base gap codes, each `kb_` followed by lowercase letters and underscores
+
+An `anchor` is `{path, rev, line}`. A citation is `{"kind": "code", rev, path, line}` or `{"kind": "evidence", evidence_id, locator}`: its `kind` is `code` or `evidence`, and `locator` is optional. A text (`title`, `concern`, `reason`, `evidence_id`, `locator`, an open question) is not empty. Each `rev` is `head` or `old`. Each `path` is relative, with no empty, `.`, `..` or `.git` segment, and is a regular file at its `rev`; each `line` is a whole number from 1 to the number of lines of that file. A `findings`, `withdrawn`, `open_questions`, `gaps` or `citations` list has at most 200 items, and the file at most 1 MiB. A file inside any Git work tree is refused, since it can hold evidence IDs that the repository must never contain.
 
 ### `list-profiles`
 

@@ -23,6 +23,7 @@ pub enum Mode {
     ListProfiles,
     Diagram,
     CheckDraft,
+    CheckFindings,
     KbCheck,
 }
 
@@ -46,7 +47,7 @@ pub struct Cli {
     /// Symbol or event for `trace`; `user` or `project` for `install`; the checkout for
     /// `sync-profiles` (default: the current Git root); the checkout or skill folder for
     /// `list-profiles` (default: where `review` looks); the file for `diagram` (default:
-    /// standard input, also `-`); the draft for `check-draft` and the answer for `kb-check` (default: standard input, also `-`).
+    /// standard input, also `-`); the draft for `check-draft` and the answer for `kb-check` (default: standard input, also `-`); the findings file for `check-findings` (required).
     name: Option<String>,
     /// Review the commits since the merge base with REF; for `check-draft`, the full SHA of
     /// the commit to look names up at when the head does not have them.
@@ -174,6 +175,10 @@ pub enum Command {
         /// `--kb`: the saved output of `repo-context-review-kb`; standard input when `-`.
         kb: Option<PathBuf>,
     },
+    /// Check the findings export of a review: the file is required, never standard input.
+    CheckFindings {
+        path: PathBuf,
+    },
     Inspect(Inspect),
     KbCheck(KbCheck),
 }
@@ -244,21 +249,7 @@ impl Cli {
         let head = non_empty(raw_head.clone());
         let profile = non_empty(self.profile.take()).map(PathBuf::from);
         let name = self.name.take().filter(|n| !n.is_empty());
-        if self.has_kb_check_flags() && self.mode != Mode::KbCheck {
-            return Err(
-                "--status, --transport-error, --request, --revision and --use apply only to kb-check."
-                    .to_owned(),
-            );
-        }
-        if self.ascii && self.mode != Mode::Diagram {
-            return Err("--ascii applies only to diagram.".to_owned());
-        }
-        if self.kind.is_some() && self.mode != Mode::CheckDraft {
-            return Err("--kind applies only to check-draft.".to_owned());
-        }
-        if self.kb.is_some() && self.mode != Mode::CheckDraft {
-            return Err("--kb applies only to check-draft.".to_owned());
-        }
+        self.check_flag_scopes()?;
         // Every inspection argument except `--base`, `--head` and `--limit`.
         let scans = self.staged
             || self.worktree
@@ -283,6 +274,10 @@ impl Cli {
             let kb = self.kb.take();
             return check_draft(others, self.kind, [raw_head, raw_base], kb, name);
         }
+        if self.mode == Mode::CheckFindings {
+            let others = scans || self.ascii || self.limit.is_some();
+            return check_findings(others || raw_head.is_some() || raw_base.is_some(), name);
+        }
         let inspects = scans || base.is_some();
         if matches!(
             self.mode,
@@ -291,6 +286,26 @@ impl Cli {
             return maintenance_command(self.mode, inspects || head.is_some(), name, self.ascii);
         }
         self.inspect_command(base, head, profile, name)
+    }
+
+    /// Flags that belong to one command are refused with any other.
+    fn check_flag_scopes(&self) -> Result<(), String> {
+        if self.has_kb_check_flags() && self.mode != Mode::KbCheck {
+            return Err(
+                "--status, --transport-error, --request, --revision and --use apply only to kb-check."
+                    .to_owned(),
+            );
+        }
+        if self.ascii && self.mode != Mode::Diagram {
+            return Err("--ascii applies only to diagram.".to_owned());
+        }
+        if self.kind.is_some() && self.mode != Mode::CheckDraft {
+            return Err("--kind applies only to check-draft.".to_owned());
+        }
+        if self.kb.is_some() && self.mode != Mode::CheckDraft {
+            return Err("--kb applies only to check-draft.".to_owned());
+        }
+        Ok(())
     }
 
     fn has_kb_check_flags(&self) -> bool {
@@ -471,6 +486,19 @@ fn check_draft(
         base,
         kb,
     })
+}
+
+/// `check-findings` takes a file and nothing else; standard input is not read.
+fn check_findings(others: bool, name: Option<String>) -> Result<Command, String> {
+    if others {
+        return Err("check-findings takes only a file.".to_owned());
+    }
+    match name {
+        Some(name) if name != "-" => Ok(Command::CheckFindings {
+            path: PathBuf::from(name),
+        }),
+        _ => Err("check-findings needs a file; it does not read standard input.".to_owned()),
+    }
 }
 
 /// The value in lower case when it is a full commit SHA.

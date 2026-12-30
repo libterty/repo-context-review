@@ -12,7 +12,7 @@ fn read(relative: &str) -> String {
 }
 
 /// Needles both guides carry word for word.
-const GUIDE_NEEDLES: [&str; 25] = [
+const GUIDE_NEEDLES: [&str; 26] = [
     "token=$(jq -er .token_file \"$home/.config/repo-context-review/kb.json\") || token=",
     "[ -n \"$token\" ] && rm \"$token\"",
     "`needs jq`",
@@ -31,9 +31,10 @@ const GUIDE_NEEDLES: [&str; 25] = [
     "etckeeper",
     "env -u XDG_CONFIG_HOME",
     "admin_disabled",
-    "find /tmp/ -maxdepth 1 -user \"$(id -un)\" \\( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \\) -exec rm -rf {} +",
+    "find /tmp/ -maxdepth 1 -user \"$(id -un)\" \\( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \\) -exec rm -rf {} +",
     "git remote get-url --all <remote>",
     "repo-context-review-kb-draft.*",
+    "repo-context-review-findings.*",
     "--kb-request",
     "bin/repo-context-review-kb",
     "`bash <script>`",
@@ -277,4 +278,28 @@ fn readme_notices_say_nothing_is_posted() {
         assert!(text.contains(needle), "{file} lacks {needle}");
         assert!(!text.contains(wrong), "{file} keeps {wrong}");
     }
+}
+
+/// The `find` lines of a document, whole, in order.
+fn cleanup_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter(|line| line.starts_with("find /tmp/ "))
+        .collect()
+}
+
+/// The cleanup command is the same in the guide and in kb.md, in both languages, keeps the
+/// slash after `/tmp`, and removes the findings files with the rest.
+#[test]
+fn guide_cleanup_command_matches_kb_md() {
+    let kb = read("references/kb.md");
+    let guide_en = read("docs/guides/knowledge-base.md");
+    let guide_zh = read("docs/guides/knowledge-base.zh-TW.md");
+    let in_kb = cleanup_lines(&kb);
+    assert_eq!(in_kb.len(), 2, "one per language in kb.md");
+    assert_eq!(in_kb[0], in_kb[1], "kb.md languages differ");
+    for (file, text) in [("English guide", &guide_en), ("Chinese guide", &guide_zh)] {
+        assert_eq!(cleanup_lines(text), [in_kb[0]], "{file} differs from kb.md");
+    }
+    assert!(in_kb[0].contains("-name 'repo-context-review-findings.*'"));
+    assert!(in_kb[0].starts_with("find /tmp/ -maxdepth 1 "));
 }
