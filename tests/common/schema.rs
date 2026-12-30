@@ -1,7 +1,7 @@
 // A small JSON Schema checker for the vendored knowledge platform contract. Included with
 // #[path] by the tests that need it. It knows what the response schemas use: `$ref` (into
-// `$defs` and across the vendored files), `const`, `type`, `required`, `properties`, `items`,
-// `oneOf`, `enum`, `minLength`, `maxLength`, `minimum`, `maximum`, `pattern` and `if`/`then`/
+// `$defs` and across the vendored files), `const`, `type` (string, number, integer, boolean, null, array, object), `required`, `properties`, `items`,
+// `oneOf`, `not`, `enum`, `minLength`, `maxLength`, `minimum`, `maximum`, `pattern` and `if`/`then`/
 // `else`. Extra keys are allowed, as the schemas say. A keyword it does not know is a panic, so
 // a new contract version cannot pass unchecked.
 #![allow(dead_code)]
@@ -9,7 +9,7 @@
 use regex::Regex;
 use serde_json::Value;
 
-const KNOWN: [&str; 24] = [
+const KNOWN: [&str; 25] = [
     "$schema",
     "$id",
     "$ref",
@@ -34,12 +34,19 @@ const KNOWN: [&str; 24] = [
     "then",
     "else",
     "additionalProperties",
+    "not",
 ];
 
+/// A vendored file: the knowledge platform contract in `tests/data/kb`, else the baseline's
+/// review output schema in `tests/data/kb-baseline`.
 pub fn load(name: &str) -> Value {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/kb")
-        .join(name);
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let kb = data.join("kb").join(name);
+    let path = if kb.exists() {
+        kb
+    } else {
+        data.join("kb-baseline").join(name)
+    };
     serde_json::from_str(&std::fs::read_to_string(&path).expect("read vendored file"))
         .expect("vendored file is JSON")
 }
@@ -81,6 +88,13 @@ fn check(instance: &Value, node: &Value, file: &str, at: &str, errors: &mut Vec<
     {
         errors.push(format!("{at}: not {constant}"));
     }
+    if let Some(forbidden) = map.get("not") {
+        let mut inner = Vec::new();
+        check(instance, forbidden, file, at, &mut inner);
+        if inner.is_empty() {
+            errors.push(format!("{at}: matches a schema it must not match"));
+        }
+    }
     if let Some(options) = map.get("enum").and_then(Value::as_array)
         && !options.contains(instance)
     {
@@ -101,6 +115,9 @@ fn check(instance: &Value, node: &Value, file: &str, at: &str, errors: &mut Vec<
     }
     match map.get("type").and_then(Value::as_str) {
         Some("string") => check_string(instance, map, at, errors),
+        // A `not` with only a `pattern` (no `type`) still applies to a string.
+        None if instance.is_string() => check_string(instance, map, at, errors),
+        Some("number") => check_number(instance, map, at, errors),
         Some("integer") => check_integer(instance, map, at, errors),
         Some("boolean") if !instance.is_boolean() => errors.push(format!("{at}: not a boolean")),
         Some("null") if !instance.is_null() => errors.push(format!("{at}: not null")),
@@ -139,6 +156,31 @@ fn check_string(
         && !Regex::new(pattern).expect("pattern").is_match(text)
     {
         e.push(format!("{at}: {text:?} does not match {pattern}"));
+    }
+}
+
+fn check_number(
+    instance: &Value,
+    map: &serde_json::Map<String, Value>,
+    at: &str,
+    e: &mut Vec<String>,
+) {
+    let Some(number) = instance.as_f64() else {
+        return e.push(format!("{at}: not a number"));
+    };
+    if map
+        .get("minimum")
+        .and_then(Value::as_f64)
+        .is_some_and(|min| number < min)
+    {
+        e.push(format!("{at}: {number} out of range"));
+    }
+    if map
+        .get("maximum")
+        .and_then(Value::as_f64)
+        .is_some_and(|max| number > max)
+    {
+        e.push(format!("{at}: {number} out of range"));
     }
 }
 

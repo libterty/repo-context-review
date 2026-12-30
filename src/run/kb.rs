@@ -1,11 +1,12 @@
 //! `--kb-request`: prints the knowledge base request for this inspection instead of the report.
 //! Reads the trusted config and Git, never the network. The revision sent is the merge base of
-//! the inspected revision with the default branch of the mapped remote: the commit
+//! the inspected revision (for `review --base`, of the review's base and head, which must be in
+//! the default branch) with the default branch of the mapped remote: the commit
 //! `refs/remotes/<name>/HEAD` points to, as of the last fetch. Local refs cannot prove what a
 //! server has, so nothing else counts: not a head outside the default branch, not another
 //! branch of the remote. A head that is not yet in the default branch, and any name that
-//! exists only there, never leave this process; a head already in it is its own merge base,
-//! so its SHA is the revision sent. Git runs with replace
+//! exists only there, never leave this process; for `map`, `trace` and staged or worktree
+//! reviews, a head already in it is its own merge base, so its SHA is the revision sent. Git runs with replace
 //! objects off, and a `.git/info/grafts` file makes the revision not synchronized, so neither
 //! can change what is an ancestor of what. Git also runs without the caller's Git environment
 //! (`GIT_DIR`, `GIT_CONFIG_*` and the like), so it cannot make this checkout look like another

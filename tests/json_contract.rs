@@ -1195,3 +1195,144 @@ fn kb_check_follows_the_contract() {
         }
     }
 }
+
+/// `check-findings`, since 1.9.0: the keys of the export it checks, and the limits, are
+/// documented in both languages.
+const FINDINGS_KEYS: [&str; 19] = [
+    "schema",
+    "head",
+    "old",
+    "findings",
+    "withdrawn",
+    "open_questions",
+    "gaps",
+    "severity",
+    "title",
+    "anchor",
+    "citations",
+    "concern",
+    "reason",
+    "path",
+    "rev",
+    "line",
+    "kind",
+    "evidence_id",
+    "locator",
+];
+
+/// The part of the `check-findings` section of a document up to the next `###` heading.
+fn check_findings_section(file: &str) -> String {
+    let text = contract_text(file);
+    let start = text
+        .find("### `check-findings`")
+        .expect("check-findings section");
+    let rest = &text[start + 3..];
+    let end = rest.find("\n### ").unwrap_or(rest.len());
+    rest[..end].to_owned()
+}
+
+#[test]
+fn check_findings_follows_the_contract() {
+    let fx = Fixture::minimal();
+    let old = fx.rev("HEAD");
+    fx.write("second.md", "second\n");
+    fx.commit("Second");
+    let head = fx.rev("HEAD");
+    let doc = serde_json::json!({
+        "schema": "repo-context-review.findings/v1",
+        "head": head,
+        "old": old,
+        "findings": [{
+            "severity": "P2",
+            "title": "t",
+            "anchor": {"path": "README.md", "rev": head, "line": 1},
+            "citations": [
+                {"kind": "code", "rev": head, "path": "README.md", "line": 1},
+                {"kind": "evidence", "evidence_id": "ev_1", "locator": "l"},
+            ],
+        }],
+        "withdrawn": [{
+            "concern": "c",
+            "anchor": {"path": "README.md", "rev": head, "line": 1},
+            "reason": "r",
+            "citations": [],
+        }],
+        "open_questions": ["q"],
+        "gaps": ["kb_partial_history"],
+    });
+    let file = fx.write_outside("findings.json", &doc.to_string());
+    let path = file.to_str().expect("utf8");
+    // Exit 0 prints nothing at all; exit 1 is an invalid file; exit 2 is a usage error.
+    // The evidence citation needs an enabled output.
+    let item = serde_json::json!({
+        "use": "internal", "evidence_id": "ev_1", "locator": "l",
+        "object": {"type": "issue", "native_id": "X", "revision": "1"},
+    });
+    let kb = serde_json::json!({
+        "enabled": true, "gaps": [],
+        "results": [{"use": "internal", "result": {"items": [item]}}],
+    });
+    let kb = fx.write_outside("kb.json", &kb.to_string());
+    let alone = fx.call_fail(&["check-findings", path]);
+    assert_eq!((alone.code, alone.stdout.as_str()), (Some(1), ""));
+    let ok = fx.call_fail(&["check-findings", "--kb", kb.to_str().expect("utf8"), path]);
+    assert_eq!(
+        (ok.code, ok.stdout.as_str(), ok.stderr.as_str()),
+        (Some(0), "", "")
+    );
+    let missing = fx.root().join("absent.json");
+    let bad = fx.call_fail(&["check-findings", missing.to_str().expect("utf8")]);
+    assert_eq!((bad.code, bad.stdout.as_str()), (Some(1), ""));
+    assert_eq!(fx.call_fail(&["check-findings"]).code, Some(2));
+    assert_eq!(
+        fx.call_fail(&["check-findings", path, "--kind", "summary"])
+            .code,
+        Some(2)
+    );
+    // The example uses every key the test lists, and every document names each of them.
+    let mut used = BTreeSet::new();
+    collect_keys(&doc, &mut used);
+    assert_eq!(used, set(&FINDINGS_KEYS));
+    for file in DOCS {
+        let section = check_findings_section(file);
+        for key in FINDINGS_KEYS {
+            assert!(section.contains(&format!("`{key}`")), "{file}: no `{key}`");
+        }
+        for needle in [
+            "repo-context-review.findings/v1",
+            "1 MiB",
+            "200",
+            "40",
+            "1.9.0",
+            "excerpt",
+            "kb_",
+            "--kb",
+            "16 MiB",
+            "source_unavailable",
+            "partial_history",
+            "excerpt_withheld",
+            "permission_unverified",
+            "not_synced",
+            "kb_unavailable",
+            "kb_access_denied",
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+        ] {
+            assert!(section.contains(needle), "{file}: no {needle}");
+        }
+    }
+}
+
+/// Every object key in `value`, at any depth.
+fn collect_keys(value: &Value, keys: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                keys.insert(key.clone());
+                collect_keys(inner, keys);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| collect_keys(item, keys)),
+        _ => {}
+    }
+}

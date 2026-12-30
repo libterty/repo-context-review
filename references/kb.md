@@ -20,10 +20,20 @@ summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
 
-- The output and draft files can hold internal excerpts. Never put them inside the repository or copy them elsewhere. Delete the drafts when the user is done with them (`rm -f "$summary" "$review"`). You cannot tell when the conversation ends, so the saved outputs stay on disk after it, also when a review stops early. This cleanup command, the same as in [the guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md#turn-it-off-and-remove-it), removes every leftover output and draft and the script's own temporary folders. Give it to the user when they ask how to clean up; run it yourself only when they ask, since it deletes the outputs this conversation still checks against:
+- The output and draft files can hold internal excerpts. Never put them inside the repository or copy them elsewhere. Delete the drafts when the user is done with them (`rm -f "$summary" "$review"`). You cannot tell when the conversation ends, so the saved outputs stay on disk after it, also when a review stops early. This cleanup command, the same as in [the guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md#turn-it-off-and-remove-it), removes every leftover output, draft and findings file and the script's own temporary folders. Give it to the user when they ask how to clean up; run it yourself only when they ask, since it deletes the outputs this conversation still checks against:
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \) -exec rm -rf {} +
+```
+
+- A findings export (see [Findings export](report.md#findings-export)) written in a conversation that used the knowledge base can hold the evidence IDs and locators of the items you read. Treat it like the saved outputs: never inside the repository, never in a draft. Never post it, even when the user asks; the user passes the file on. The cleanup command above removes it too.
+
+- Before you hand a findings export over in such a conversation, run `check-findings` once with a `--kb` for every `"enabled": true` output saved in it, from every review, `map` and `trace` of the conversation. Write the real path of each one into the command as a literal `--kb` argument: a shell variable from an earlier command does not exist in a new shell, and the command then runs with no `--kb`. Unlike `check-draft`, one call takes all the outputs. The command fails when an evidence citation has no enabled output to check it against, so it cannot pass silently with the outputs missing, empty or disabled; an export that cites only code needs none. With a `--kb` it fails a `title`, `concern`, `reason` or open question that hides text in markup or copies text of an item, and an evidence citation whose `evidence_id` is not an item ID of one of the outputs or whose `locator` is not that item's; it catches copying, not paraphrase. `findings` is the path `mktemp` printed when you created the export ([Findings export](report.md#findings-export)).
+
+```bash
+findings=/tmp/repo-context-review-findings.AbC123  # the path mktemp printed for the export
+BIN=/absolute/path/to/repo-context-review  # the binary, as in the draft check below
+"$BIN" check-findings --kb /tmp/repo-context-review-kb-out.AAAA --kb /tmp/repo-context-review-kb-out.BBBB "$findings" || exit 1
 ```
 
 - Do not use the knowledge base for `research`, `refresh`, `suggest-rules`, `sync-profiles` or `upgrade`. A saved map never holds an excerpt, an evidence ID or a locator.
@@ -90,12 +100,17 @@ The knowledge base was used in a conversation once any script output in it print
 - When the review has drafts (a PR or branch review, or a local one the user asked drafts for), still write both, so the user can post them. Write them in plain Markdown. The only HTML is the hidden marker line and the bare tags `<details>`, `<details open>`, `<summary>`, `<code>`, `<b>`, `<sub>`, `<br>`, `<pre>`, `<dl>` and `<dd>`, with no attributes: put a link in the section body as Markdown, not as `<a href>` in `<summary>`. Use no character reference other than `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. Every link shows its text and target, with no backslash in the target, and links only to plain ASCII host names. Use ordinary spaces, no invisible or bidirectional characters outside emoji, and write each word in one script.
 - Drafts cite only code that is public in the PR, through head and base permalinks ([links to evidence](writing.md#links-to-evidence)). Leave out evidence IDs, locators, ticket keys and other IDs, gap codes, excerpt text, and phrases such as "the knowledge base says", whatever the item's `use`. A fact that only a knowledge base item shows stays in the report. `check-draft --kb` catches copied text, not paraphrase, so this rule is what keeps internal content out.
 - The code review has no inline comments: the user posts the body, so each finding stays in it with its file:line link. Inline comments would go in the `comments` array of a review request, which `check-draft` never reads.
-- Before you print the drafts, run `check-draft` on both drafts once per output saved in this conversation, such as `check-draft --kb "$out"`, and fix them until both pass against every file. Rewrite what a check lists from code public in the PR, never from what you remember of the items. When no output was saved (the state was unknown), check both drafts without `--kb`. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word. In the example, `$out_map` is a `map` output saved earlier in the conversation; list every saved output. The loop skips a run that saved no output, and when nothing was checked it checks both drafts without `--kb`. Outputs from other inspections in the conversation are checked with this review's `--head` and `--base`, so a code locator at another revision does not count as public: such a check can only fail more, never less.
+- Before you print the drafts, run `check-draft` on both drafts once per output saved in this conversation, such as `check-draft --kb "$out"`, and fix them until both pass against every file. Rewrite what a check lists from code public in the PR, never from what you remember of the items. When no output was saved (the state was unknown), check both drafts without `--kb`. `$OLD` is `old` in the review JSON, and `--kb` goes before the draft file, so the file stays the last word. In the example, write the real path of every saved output into the loop list, including a `map` or `trace` output from earlier in the conversation, as literal paths: a variable from an earlier command does not exist in a new shell, and the loop would then skip it. When no output was saved, the loop list is empty and both drafts are checked without `--kb`. Outputs from other inspections in the conversation are checked with this review's `--head` and `--base`, so a code locator at another revision does not count as public: such a check can only fail more, never less.
 
 ```bash
+HEAD=0123456789abcdef0123456789abcdef01234567  # head: the full SHA of the review JSON
+OLD=89abcdef0123456789abcdef0123456789abcdef  # old: the full SHA of the review JSON
+summary=/tmp/repo-context-review-kb-draft.AbC123  # the path mktemp printed for each draft
+review=/tmp/repo-context-review-kb-draft.DeF456
+BIN=/absolute/path/to/repo-context-review
 ran=
-for o in "$out_map" "$out" "$out_trace"; do
-  [ -n "$o" ] || continue
+# one path per saved "enabled": true output, written out as it is
+for o in /tmp/repo-context-review-kb-out.AAAA /tmp/repo-context-review-kb-out.BBBB; do
   "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
     "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
   ran=1
@@ -134,10 +149,20 @@ summary=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 review=$(mktemp /tmp/repo-context-review-kb-draft.XXXXXX)
 ```
 
-- 輸出檔和草稿檔裡可能有內部摘錄。不要放進 repo，也不要複製到別處。使用者用完草稿就刪掉（`rm -f "$summary" "$review"`）。你沒辦法知道對話什麼時候結束，所以存下的輸出在對話結束後還會留在磁碟上，審查中途停下來也一樣。下面這個清理指令和[指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md#關閉與移除)裡的一樣，會刪掉留下來的輸出檔、草稿檔和腳本自己的暫存資料夾。使用者問怎麼清理時把它給對方；只有使用者要求時才自己執行，因為它也會刪掉這段對話還要拿來比對的輸出：
+- 輸出檔和草稿檔裡可能有內部摘錄。不要放進 repo，也不要複製到別處。使用者用完草稿就刪掉（`rm -f "$summary" "$review"`）。你沒辦法知道對話什麼時候結束，所以存下的輸出在對話結束後還會留在磁碟上，審查中途停下來也一樣。下面這個清理指令和[指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md#關閉與移除)裡的一樣，會刪掉留下來的輸出檔、草稿檔、findings 檔和腳本自己的暫存資料夾。使用者問怎麼清理時把它給對方；只有使用者要求時才自己執行，因為它也會刪掉這段對話還要拿來比對的輸出：
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \) -exec rm -rf {} +
+```
+
+- 這段對話用過知識庫時，寫出來的[匯出檔](report.md#匯出-findings)可能有你讀過的項目的 evidence ID 和 locator。當成存下來的輸出一樣處理：不要放進 repo，也不要放進草稿，不要發出，就算使用者要求也一樣，檔案由使用者自己轉交。上面的清理指令也會刪掉它。
+
+- 這種對話裡要交出匯出檔之前，跑一次 `check-findings`，這段對話存下的每一份 `"enabled": true` 輸出（每次審查、`map` 和 `trace` 的都算）各帶一個 `--kb`。每份的實際路徑都要直接寫成指令裡的 `--kb` 參數：前面指令設的 shell 變數，在新的 shell 裡不存在，指令就會在沒有 `--kb` 的情況下執行。和 `check-draft` 不同，一次呼叫就能收所有輸出。證據引用沒有任何啟用的輸出可以對照時，指令會失敗，所以輸出沒存、是空的或是停用的，都不會默默通過；只引用程式碼的匯出檔不需要輸出。加了 `--kb`，`title`、`concern`、`reason` 或待確認事項用標記藏文字或照抄項目的文字就不會通過，證據引用的 `evidence_id` 不是輸出裡的項目 ID、或 `locator` 不是那個項目的 locator 也不會通過；它抓得到照抄，抓不到改寫。`findings` 是建立匯出檔時 `mktemp` 印出的路徑（見[匯出 findings](report.md#匯出-findings)）。
+
+```bash
+findings=/tmp/repo-context-review-findings.AbC123  # 建立匯出檔時 mktemp 印出的路徑
+BIN=/absolute/path/to/repo-context-review  # repo-context-review 執行檔，和下面的草稿檢查一樣
+"$BIN" check-findings --kb /tmp/repo-context-review-kb-out.AAAA --kb /tmp/repo-context-review-kb-out.BBBB "$findings" || exit 1
 ```
 
 - `research`、`refresh`、`suggest-rules`、`sync-profiles` 和 `upgrade` 不用知識庫。存下來的地圖不放摘錄、evidence ID 或 locator。
@@ -204,12 +229,17 @@ test -e ~/.config/repo-context-review/kb.json ||
 - 本來就要寫草稿的審查（PR 或分支審查，或使用者要求草稿的本機審查），兩份草稿還是要寫，讓使用者自己發。草稿用純 Markdown 寫。HTML 只能有隱藏記號那一行，以及不帶屬性的 `<details>`、`<details open>`、`<summary>`、`<code>`、`<b>`、`<sub>`、`<br>`、`<pre>`、`<dl>`、`<dd>`：連結用 Markdown 寫在段落內文，不要用 `<summary>` 裡的 `<a href>`。字元參照只能用 `&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&#39;`。每個連結都要看得到文字和目標，目標裡不要有反斜線，而且只連到純 ASCII 的主機名稱。用一般的空白，emoji 以外不要有看不見的字元或雙向控制字元，每個字只用一種文字系統。
 - 草稿只引用這個 PR 裡公開的程式碼，用 head 和 base 的固定連結（見[證據連結](writing.md#證據連結)）。不論項目的 `use` 是什麼，都不要寫 evidence ID、locator、ticket 編號或其他 ID、缺口代碼、摘錄原文，也不要寫「知識庫說」這類句子。只有知識庫項目才看得到的事實，留在報告裡。`check-draft --kb` 抓得到照抄，抓不到改寫，所以真正擋住內部內容的是這條規則。
 - code review 沒有 inline comment：本文是使用者自己發，每個問題都留在本文裡，附上 file:line 連結。inline comment 會放在 review 請求的 `comments` 陣列裡，`check-draft` 讀不到。
-- 印出草稿之前，這段對話裡存下的每份輸出都要拿來對兩份草稿各跑一次 `check-draft`，例如 `check-draft --kb "$out"`，改到兩份草稿對每個檔案都通過為止。檢查列出的地方，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。沒有存下任何輸出時（狀態不明），兩份草稿都不加 `--kb` 檢查。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字。範例裡的 `$out_map` 是這段對話稍早存下的 `map` 輸出，存下的每一份都要列進去。沒有存下輸出的那次執行，迴圈會跳過；一次都沒檢查到時，兩份草稿改成不加 `--kb` 檢查。這段對話裡其他檢查的輸出，也是用這次審查的 `--head` 和 `--base` 檢查，所以其他 revision 的程式碼 locator 不算公開：這樣只會多擋，不會漏擋。
+- 印出草稿之前，這段對話裡存下的每份輸出都要拿來對兩份草稿各跑一次 `check-draft`，例如 `check-draft --kb "$out"`，改到兩份草稿對每個檔案都通過為止。檢查列出的地方，只能根據這個 PR 裡公開的程式碼重寫，不能憑記憶中的項目內容寫。沒有存下任何輸出時（狀態不明），兩份草稿都不加 `--kb` 檢查。`$OLD` 是 review JSON 的 `old`，`--kb` 放在草稿檔案前面，讓檔案維持最後一個字。範例裡，存下的每一份輸出（包括這段對話稍早的 `map` 或 `trace` 輸出）都要把實際路徑直接寫進迴圈的清單：前面指令設的變數在新的 shell 裡不存在，迴圈就會跳過它。沒有存下任何輸出時，清單是空的，兩份草稿改成不加 `--kb` 檢查。這段對話裡其他檢查的輸出，也是用這次審查的 `--head` 和 `--base` 檢查，所以其他 revision 的程式碼 locator 不算公開：這樣只會多擋，不會漏擋。
 
 ```bash
+HEAD=0123456789abcdef0123456789abcdef01234567  # head：review JSON 裡 head 的完整 SHA
+OLD=89abcdef0123456789abcdef0123456789abcdef  # old：review JSON 裡 old 的完整 SHA
+summary=/tmp/repo-context-review-kb-draft.AbC123  # 每份草稿 mktemp 印出的路徑
+review=/tmp/repo-context-review-kb-draft.DeF456
+BIN=/absolute/path/to/repo-context-review
 ran=
-for o in "$out_map" "$out" "$out_trace"; do
-  [ -n "$o" ] || continue
+# 每份存下的 "enabled": true 輸出各寫一個路徑，照實寫出來
+for o in /tmp/repo-context-review-kb-out.AAAA /tmp/repo-context-review-kb-out.BBBB; do
   "$BIN" check-draft --kind summary --head "$HEAD" --base "$OLD" --kb "$o" "$summary" &&
     "$BIN" check-draft --kind review --head "$HEAD" --base "$OLD" --kb "$o" "$review" || exit 1
   ran=1

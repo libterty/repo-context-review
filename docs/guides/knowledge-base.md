@@ -169,10 +169,10 @@ When the script exits non-zero, it prints why on stderr. The agent treats that r
 
 5. The script stays in each skill's `bin/`, and `install user` and the upgrade put it back. Without a config it connects to nothing. Removing the skill folders removes it with everything else.
 
-Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its draft files when you are done with them. The agent keeps its saved outputs until the conversation ends, and since it cannot tell when that is, they stay behind. Drafts stay too when a session ends before you are done with them, and an interrupted run can leave the script's folder, which can hold raw answers from the service. Remove them all with this cleanup command:
+Nothing else is stored. The binary keeps no state, the script removes its temporary folder on exit, and the agent deletes its draft files when you are done with them. The agent keeps its saved outputs until the conversation ends, and since it cannot tell when that is, they stay behind. The findings file the agent writes when you ask for one (`/tmp/repo-context-review-findings.*`) stays too, and in a conversation that used the knowledge base it can hold evidence IDs and locators, so keep it out of repositories and never post it. Drafts stay too when a session ends before you are done with them, and an interrupted run can leave the script's folder, which can hold raw answers from the service. Remove them all with this cleanup command:
 
 ```bash
-find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' \) -exec rm -rf {} +
+find /tmp/ -maxdepth 1 -user "$(id -un)" \( -name 'repo-context-review-kb-out.*' -o -name 'repo-context-review-kb-draft.*' -o -name 'repo-context-review-kb.*' -o -name 'repo-context-review-findings.*' \) -exec rm -rf {} +
 ```
 
 Keep the slash in `/tmp/`: on macOS `/tmp` is a symlink, and `find` does not follow it without one.

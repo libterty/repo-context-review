@@ -361,6 +361,13 @@ impl Fixture {
         std::fs::write(target, content).expect("write");
     }
 
+    /// Writes a file next to the repository, in no work tree, and returns its path.
+    pub fn write_outside(&self, name: &str, content: &str) -> PathBuf {
+        let target = self.root.join(name);
+        std::fs::write(&target, content).expect("write");
+        target
+    }
+
     pub fn append(&self, path: &str, content: &str) {
         let old = std::fs::read_to_string(self.repo.join(path)).expect("read");
         self.write(path, &format!("{old}{content}"));

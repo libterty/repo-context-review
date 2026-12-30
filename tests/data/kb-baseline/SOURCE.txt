@@ -1,0 +1,6 @@
+review-output.v1.json is a copy of crates/kb-baseline/schemas/review-output.v1.json from the
+knowledge-platform repository (libterty/knowledge-platform) at commit a3a0430 ("test(baseline):
+publish the first real baseline with its runs and report (#58)").
+tests/check_findings.rs checks that a `check-findings` export, wrapped with the harness fields
+of the baseline's run template, matches this schema. Update the copy when the baseline's output
+format changes; do not edit it by hand.
