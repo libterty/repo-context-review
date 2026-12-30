@@ -28,7 +28,7 @@ use crate::draft::{self, Checked, Kb};
 use crate::git::{Git, Object, ObjectStream};
 use crate::kb::check::is_gap_code;
 
-const ALTERNATES: &str = "the repository has an objects/info/alternates file, which lets another repository's commits and files stand in, so nothing is checked against the repository; remove the file and check again.";
+const ALTERNATES: &str = "the repository has an objects/info/alternates file, which lets another repository's commits and files stand in, so nothing is checked against the repository; check the export in a clone that does not borrow objects.";
 const SCHEMA: &str = "repo-context-review.findings/v1";
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_ITEMS: usize = 200;

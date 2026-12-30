@@ -263,7 +263,11 @@ impl Git {
             "objects/info/alternates",
         ]))?;
         let relative = PathBuf::from(os_from_bytes(out.strip_suffix(b"\n").unwrap_or(&out)));
-        Ok(std::fs::metadata(self.dir().join(relative)).is_ok_and(|m| m.len() > 0))
+        match std::fs::metadata(self.dir().join(relative)) {
+            Ok(meta) => Ok(meta.len() > 0),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(format!("cannot check objects/info/alternates: {err}")),
+        }
     }
 
     /// `(remote name, refspec)` for every `remote.<name>.fetch` value.

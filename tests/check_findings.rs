@@ -1502,10 +1502,11 @@ fn a_forged_commit_graph_cannot_fake_the_ancestry() {
     // not is no reason to fail: there is then nothing to guard against.
     let fooled =
         r.fx.git_output(&["merge-base", "--is-ancestor", &r.head, &c2]);
-    if fooled.status.code() != Some(0) {
+    if fooled.status.code() == Some(1) {
         eprintln!("skipped: this Git no longer believes the forged commit graph");
         return;
     }
+    assert_eq!(fooled.status.code(), Some(0), "{fooled:?}");
     // The check reads the commits themselves.
     fails(&r, &doc, &["must be an ancestor"]);
 }
