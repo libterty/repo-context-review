@@ -278,3 +278,61 @@ fn readme_notices_say_nothing_is_posted() {
         assert!(!text.contains(wrong), "{file} keeps {wrong}");
     }
 }
+
+/// The contract, SECURITY.md and the guide say in both languages that only a head not yet in
+/// the default branch stays unsent, and that a head already in it is sent as its own merge base.
+#[test]
+fn a_head_on_the_default_branch_is_sent_as_its_own_merge_base() {
+    let security = read("SECURITY.md");
+    let (security_en, security_zh) = security
+        .split_once("## 繁體中文")
+        .expect("both language halves");
+    let contract_en = read("docs/reference/json-and-cli.md");
+    let contract_zh = read("docs/reference/json-and-cli.zh-TW.md");
+    let guide_en = read("docs/guides/knowledge-base.md");
+    let guide_zh = read("docs/guides/knowledge-base.zh-TW.md");
+    for (file, text, needle) in [
+        (
+            "SECURITY.md English",
+            security_en,
+            "A head that is already in the default branch is its own merge base, so its SHA is sent as the revision.",
+        ),
+        (
+            "SECURITY.md Chinese",
+            security_zh,
+            "已經在預設分支上的 head，merge base 就是它自己，所以它的 SHA 會當成 revision 送出。",
+        ),
+        (
+            "contract English",
+            contract_en.as_str(),
+            "Never sent: the SHA of a head that is not yet in the default branch",
+        ),
+        (
+            "contract Chinese",
+            contract_zh.as_str(),
+            "不會送出：還不在預設分支上的 head SHA",
+        ),
+        (
+            "guide English",
+            guide_en.as_str(),
+            "A head that is already in the default branch is its own merge base",
+        ),
+        (
+            "guide Chinese",
+            guide_zh.as_str(),
+            "已經在預設分支上的 head，merge base 就是它自己",
+        ),
+    ] {
+        assert!(text.contains(needle), "{file} lacks {needle}");
+        for wrong in [
+            "Never sent: the head commit's SHA",
+            "so no head SHA and no name that only the head has is sent",
+            "never the head itself",
+            "不會送出：head commit SHA",
+            "所以不會送出 head SHA",
+            "一定不是 head 本身",
+        ] {
+            assert!(!text.contains(wrong), "{file} keeps {wrong}");
+        }
+    }
+}
