@@ -28,23 +28,28 @@ static NUMBER: LazyLock<Regex> = LazyLock::new(|| rx(r"^v?[0-9][0-9.]*$"));
 static CAMEL: LazyLock<Regex> = LazyLock::new(|| rx(r"[a-z][A-Z]"));
 
 /// One warning line for each backticked name in `text` that the commit `head` of the
-/// repository in the current directory contains nowhere, nor the commit `base` when given.
-/// Empty outside a repository, or when `head` is not a commit there. A `base` that is not a
-/// commit there is skipped.
-pub(super) fn warnings(text: &str, head: &str, base: Option<&str>) -> Vec<String> {
+/// repository `git` reads contains nowhere, nor the commit `base` when given. Empty without a
+/// repository, or when `head` is not a commit there. A `base` that is not a commit there is
+/// skipped.
+pub(super) fn warnings(
+    text: &str,
+    head: &str,
+    base: Option<&str>,
+    git: Option<&Git>,
+) -> Vec<String> {
     let names = candidates(text);
     if names.is_empty() {
         return Vec::new();
     }
-    let Some(git) = Git::toplevel().ok().map(Git::at) else {
+    let Some(git) = git else {
         return Vec::new();
     };
-    let Some(at_head) = Lookup::open(&git, head) else {
+    let Some(at_head) = Lookup::open(git, head) else {
         return Vec::new();
     };
     let missing: Vec<String> = names.into_iter().filter(|n| !at_head.finds(n)).collect();
     let at_base = match base {
-        Some(base) if !missing.is_empty() => Lookup::open(&git, base),
+        Some(base) if !missing.is_empty() => Lookup::open(git, base),
         _ => None,
     };
     let place = match &at_base {

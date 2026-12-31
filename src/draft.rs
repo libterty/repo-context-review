@@ -111,17 +111,18 @@ pub fn run(
     };
     let text = String::from_utf8(bytes).map_err(|_| "The input is not valid UTF-8.".to_owned())?;
     let mut problems = check(&text, kind, head);
+    // The repository is read as the knowledge base path does: real objects, none of the
+    // caller's Git environment, so neither can make copied text look public or decide which
+    // names count as found.
+    let git = Git::isolated_toplevel()
+        .ok()
+        .map(|top| Git::at(top).isolated());
     if let Some(kb) = &kb {
-        // The repository is read as the knowledge base path does: real objects, none of the
-        // caller's Git environment, so neither can make copied text look public.
-        let git = Git::isolated_toplevel()
-            .ok()
-            .map(|top| Git::at(top).isolated());
         problems.extend(kb::problems(&text, kb, head, base, git.as_ref()));
     }
     Ok(Checked {
         problems,
-        warnings: names::warnings(&text, head, base),
+        warnings: names::warnings(&text, head, base, git.as_ref()),
     })
 }
 
