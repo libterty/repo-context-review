@@ -681,6 +681,10 @@ const FINDINGS_IN_REPORT: [&[&str]; 2] = [
         "kb.md#run-the-script",
         "knowledge base reference",
         "not paraphrase",
+        "that relied on a knowledge base item cites it as",
+        "copied from the saved script output",
+        "`check-findings --kb` verifies these citations",
+        "Drafts stay unchanged",
     ],
     &[
         "只有使用者要求時才寫",
@@ -700,6 +704,10 @@ const FINDINGS_IN_REPORT: [&[&str]; 2] = [
         "kb.md#執行腳本",
         "知識庫參考",
         "抓不到改寫",
+        "用到知識庫項目才下的 finding 或撤回",
+        "從存下的腳本輸出複製",
+        "`check-findings --kb` 會驗證這些引用",
+        "草稿維持不變",
     ],
 ];
 
