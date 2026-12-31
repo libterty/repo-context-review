@@ -28,20 +28,20 @@ static NUMBER: LazyLock<Regex> = LazyLock::new(|| rx(r"^v?[0-9][0-9.]*$"));
 static CAMEL: LazyLock<Regex> = LazyLock::new(|| rx(r"[a-z][A-Z]"));
 
 /// One warning line for each backticked name in `text` that the commit `head` of the
-/// repository `git` reads contains nowhere, nor the commit `base` when given. Empty without a
-/// repository, or when `head` is not a commit there. A `base` that is not a commit there is
-/// skipped.
-pub(super) fn warnings(
+/// repository `git` returns contains nowhere, nor the commit `base` when given. `git` is called
+/// only when the text has a name to look up. Empty without a repository, or when `head` is not
+/// a commit there. A `base` that is not a commit there is skipped.
+pub(super) fn warnings<'g>(
     text: &str,
     head: &str,
     base: Option<&str>,
-    git: Option<&Git>,
+    git: impl FnOnce() -> Option<&'g Git>,
 ) -> Vec<String> {
     let names = candidates(text);
     if names.is_empty() {
         return Vec::new();
     }
-    let Some(git) = git else {
+    let Some(git) = git() else {
         return Vec::new();
     };
     let Some(at_head) = Lookup::open(git, head) else {

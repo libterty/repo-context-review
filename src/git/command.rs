@@ -227,6 +227,10 @@ pub(super) const CALLER_GIT: [&str; 16] = [
 ///
 /// The commit graph is off too: it is a cache that a repository can ship with parents or
 /// generation numbers other than the commits', and ancestry read from it would be fake.
+///
+/// Every transport is disallowed (`GIT_ALLOW_PROTOCOL` empty), so a Git older than 2.44, which
+/// ignores `GIT_NO_LAZY_FETCH`, cannot fetch the missing objects of a partial clone either, now
+/// that the caller's own `GIT_ALLOW_PROTOCOL` is removed with the rest.
 pub(super) fn isolated_command(dir: Option<&Path>, args: &[OsString]) -> Command {
     let no_graph = ["-c", "core.commitGraph=false"].map(OsString::from);
     let args: Vec<OsString> = no_graph.into_iter().chain(args.iter().cloned()).collect();
@@ -242,6 +246,7 @@ pub(super) fn isolated_command(dir: Option<&Path>, args: &[OsString]) -> Command
     for (key, value) in ENV {
         cmd.env(key, value);
     }
+    cmd.env("GIT_ALLOW_PROTOCOL", "");
     cmd
 }
 
@@ -316,6 +321,9 @@ mod tests {
                     "{key}"
                 );
             }
+            // No transport is allowed, so a Git that ignores GIT_NO_LAZY_FETCH cannot fetch.
+            let no_transport = ("GIT_ALLOW_PROTOCOL".to_owned(), Some(String::new()));
+            assert!(env.contains(&no_transport), "{env:?}");
         }
         // A config dir mounted under a checkout on another file system is still inside it.
         let env = env_of(&guard_command(dir, &os(&["status"])));

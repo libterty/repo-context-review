@@ -5,7 +5,8 @@
 //! sections and their order, the labels, the pinned links, the reviewed commit, and the
 //! markup GitHub renders. Then it warns about backticked names and paths that the reviewed
 //! commit of the repository in the current directory does not contain; a warning never fails
-//! the check. Nothing is written, and Git runs with `GIT_NO_LAZY_FETCH` (Git 2.44+ honors it).
+//! the check. Nothing is written, and Git runs with `GIT_NO_LAZY_FETCH` (Git 2.44+ honors it)
+//! and no transport allowed, so no Git fetches.
 //!
 //! This file holds the entry point and the checks both kinds share: markup, collapsed
 //! sections and requester lines. `parse` splits the body into lines and `<details>`
@@ -13,6 +14,7 @@
 //! the backticked names up at the reviewed commit. With `--kb`, `kb` fails a draft that
 //! repeats or points at what the knowledge base returned.
 
+use std::cell::LazyCell;
 use std::io::Read;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -113,16 +115,18 @@ pub fn run(
     let mut problems = check(&text, kind, head);
     // The repository is read as the knowledge base path does: real objects, none of the
     // caller's Git environment, so neither can make copied text look public or decide which
-    // names count as found.
-    let git = Git::isolated_toplevel()
-        .ok()
-        .map(|top| Git::at(top).isolated());
+    // names count as found. It is found only when a check needs it, and then once.
+    let git = LazyCell::new(|| {
+        Git::isolated_toplevel()
+            .ok()
+            .map(|top| Git::at(top).isolated())
+    });
     if let Some(kb) = &kb {
         problems.extend(kb::problems(&text, kb, head, base, git.as_ref()));
     }
     Ok(Checked {
         problems,
-        warnings: names::warnings(&text, head, base, git.as_ref()),
+        warnings: names::warnings(&text, head, base, || git.as_ref()),
     })
 }
 
