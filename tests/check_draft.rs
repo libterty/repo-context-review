@@ -888,3 +888,65 @@ fn cli_base_needs_a_full_sha() {
         assert!(stderr.contains(message), "{stderr}");
     }
 }
+
+// The name check reads the repository as the other draft checks do: real objects, none of the
+// caller's Git environment.
+
+/// Runs check-draft in the repository with `env` added and returns the exit code and stderr.
+fn cli_env(fx: &Fixture, head: &str, body: &str, env: (&str, &Path)) -> (Option<i32>, String) {
+    let file = fx.tempdir().join("draft.md");
+    std::fs::write(&file, body).expect("write draft");
+    let mut cmd = Command::new(BIN);
+    cmd.args(["check-draft", "--kind", "summary", "--head", head])
+        .arg(&file)
+        .current_dir(&fx.repo);
+    fx.configure(&mut cmd);
+    cmd.env(env.0, env.1);
+    let out = cmd.output().expect("spawn binary");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_replace_ref_cannot_hide_a_missing_name() {
+    let fx = reviewed_repo();
+    let (head, text) = payment_summary(&fx, "No tests change for `missing_helper`.");
+    let expected = (
+        Some(0),
+        format!("Warning: not found at {}: `missing_helper`\n", &head[..7]),
+    );
+    fx.git(&["checkout", "-q", "-b", "fake"]);
+    fx.write("orders/fake.py", "def missing_helper():\n    pass\n");
+    fx.commit("Fake");
+    let fake = fx.rev("HEAD");
+    fx.git(&["checkout", "-q", "-"]);
+    // `git replace` makes the head look like the fake commit to a plain Git call.
+    fx.git(&["replace", &head, &fake]);
+    assert_eq!(cli_in(&fx, &fx.repo, "summary", &head, &text), expected);
+}
+
+#[test]
+fn an_inherited_git_dir_or_object_directory_does_not_skip_the_lookup() {
+    let fx = reviewed_repo();
+    let (head, text) = payment_summary(&fx, "No tests change for `missing_helper`.");
+    let expected = (
+        Some(0),
+        format!("Warning: not found at {}: `missing_helper`\n", &head[..7]),
+    );
+    // Another repository, which lacks the head commit.
+    let other = fx.tempdir().join("other");
+    let mut init = Command::new("git");
+    init.args(["init", "-q"]).arg(&other);
+    fx.configure(&mut init);
+    assert!(init.status().expect("spawn git").success());
+    let git_dir = other.join(".git");
+    let objects = git_dir.join("objects");
+    for env in [
+        ("GIT_DIR", git_dir.as_path()),
+        ("GIT_OBJECT_DIRECTORY", &objects),
+    ] {
+        assert_eq!(cli_env(&fx, &head, &text, env), expected, "{}", env.0);
+    }
+}
