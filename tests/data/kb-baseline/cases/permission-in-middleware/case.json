@@ -1,0 +1,35 @@
+{
+  "schema": "kb-baseline.case/v1",
+  "id": "permission-in-middleware",
+  "title": "The read check moves from the view into the middleware",
+  "as_of": "2026-01-05T00:00:00Z",
+  "base": "init",
+  "head": "head",
+  "snapshot": "snap-permission-in-middleware-1",
+  "frozen": {
+    "guideline_version": "guideline-2026-01-rcr",
+    "model": "claude-opus-5-5",
+    "temperature": 1.0
+  },
+  "audience": {
+    "internal_recipients": [
+      {
+        "kind": "user",
+        "tenant": "tenant-a",
+        "id": "caller"
+      },
+      {
+        "kind": "model",
+        "tenant": "tenant-a",
+        "id": "review-model"
+      }
+    ],
+    "outward_recipients": [
+      {
+        "kind": "user",
+        "tenant": "tenant-a",
+        "id": "author"
+      }
+    ]
+  }
+}

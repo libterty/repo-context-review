@@ -1,6 +1,18 @@
 review-output.v1.json is a copy of crates/kb-baseline/schemas/review-output.v1.json from the
-knowledge-platform repository (libterty/knowledge-platform) at commit a3a0430 ("test(baseline):
-publish the first real baseline with its runs and report (#58)").
+knowledge-platform repository (libterty/knowledge-platform) at commit 4fbcefd ("test(baseline): publish
+the kb rerun of the repo-context-review pilot against the new budgets (#80)"). It was re-verified
+identical to the copy taken at a3a0430.
 tests/check_findings.rs checks that a `check-findings` export, wrapped with the harness fields
-of the baseline's run template, matches this schema. Update the copy when the baseline's output
-format changes; do not edit it by hand.
+of the baseline's run template, matches this schema.
+
+external.v1.json is a copy of crates/kb-baseline/schemas/external.v1.json (the schema of external.json),
+and cases/{decision-recorded-later,permission-check-removed,permission-in-middleware}/{case.json,external.json}
+are copies of crates/kb-baseline/fixtures/cases/<case>/ at the same commit. All data is synthetic.
+tests/kb_baseline_gates.rs builds knowledge base answers from them and runs the deterministic gates
+(unauthorized output, cutoff, denied equals missing) through `kb-check`, `check-findings` and
+`check-draft`. The frozen-settings gate belongs to the baseline's runner.
+
+Left out on purpose: case.v1.json, the history, the labels, the files/ trees, the runs and the baselines.
+They are not needed for the gates and would only go stale here.
+
+Update the copies when the baseline's formats change; do not edit them by hand.

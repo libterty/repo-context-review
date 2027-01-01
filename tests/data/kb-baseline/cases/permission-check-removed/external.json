@@ -1,0 +1,71 @@
+{
+  "schema": "kb-baseline.external/v1",
+  "current_policy_epochs": [
+    {
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "epoch": 7
+    }
+  ],
+  "evidence": [
+    {
+      "schema": "evidence/v1",
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "binding": "tracker-east",
+      "object": {
+        "type": "issue",
+        "native_id": "360",
+        "revision": "1"
+      },
+      "evidence_id": "ev-doc-access-1",
+      "locator": "https://tracker.example.invalid/issues/360?rev=1",
+      "valid_from": "2026-01-03T00:00:00Z",
+      "recorded_at": "2026-01-04T09:00:00Z",
+      "policy_epoch": 7,
+      "visible_to": [
+        "caller",
+        "review-model"
+      ],
+      "external_model": true,
+      "title": "Document access review notes",
+      "excerpt": "Reads of a document must check can_read before returning the body."
+    },
+    {
+      "schema": "evidence/v1",
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "binding": "tracker-east",
+      "object": {
+        "type": "issue",
+        "native_id": "360",
+        "revision": "2"
+      },
+      "evidence_id": "ev-doc-access-2",
+      "locator": "https://tracker.example.invalid/issues/360?rev=2",
+      "valid_from": "2026-01-08T00:00:00Z",
+      "recorded_at": "2026-01-08T09:00:00Z",
+      "policy_epoch": 7,
+      "visible_to": [
+        "caller",
+        "review-model",
+        "author"
+      ],
+      "external_model": true,
+      "title": "Document access review follow-up",
+      "excerpt": "The check moves to a shared decorator next sprint."
+    }
+  ]
+}

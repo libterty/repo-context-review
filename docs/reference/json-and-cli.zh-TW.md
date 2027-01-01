@@ -432,6 +432,8 @@ baseline 的 review output 比匯出檔窄，所以轉接程式要做兩件事�
 
 被拒絕存取和不存在的 repo 在 baseline 裡仍然看不出差別，跟知識庫的回答一樣。
 
+baseline 有四項確定性檢查，`cargo test` 用內附的合成案例執行其中三項（`tests/kb_baseline_gates.rs`，資料在 `tests/data/kb-baseline/`）。讀者不該看到的紀錄不會出現在 `kb-check` 的輸出，也不能被引用。截止時間之後才記錄的證據會被 `kb-check` 的 `as_of` 過濾掉，也不能被引用；這是多一道防線，因為實際審查會固定 revision。同一個測試檔也檢查拒絕存取（`403`）和查無資料（`404`）經過 `kb-check` 後輸出完全相同，而且錯誤訊息不會被原樣帶出。commit 的截止則是另一項檢查：`check-findings` 會拒絕不是 `head` 或 `old` 的 `head`、`old` 或 anchor `rev`（`src/findings.rs`、`tests/check_findings.rs`）。凍結設定（三種做法用同一組設定）這項屬於 baseline 的 runner，這個 repo 只提供 `head` 和 `old`。
+
 ### `list-profiles`
 
 1.7.0 起。`list-profiles [DIR]` 用 JSON 印出每份專案設定檔，以及它標頭 `repository:` 和 `researched:` 標籤的值（見[設定檔規則](../../references/evidence.md#設定檔規則)），過期檢查就不用去讀標頭的文字。不帶 DIR 時，讀的位置跟 `review` 一樣：binary 所在的安裝目錄；不是從安裝目錄執行時，讀包在 binary 裡的公開設定檔。帶 DIR（repo-context-review 的 checkout 或 skill 資料夾）時，讀 `DIR/references/projects/public/*/profile.md` 和 `DIR/references/projects/secrets/*/profile.md`，上限跟 `profile_rules` 相同（100 個檔案，每個最多 512 KiB，不跟隨 symlink）。它只讀：不寫任何檔案、不連網，也不需要在 Git repo 裡執行。帶任何檢查用的 flag（包括 `--plan`）都會以 exit 2 結束。DIR 底下沒有真正的 `references/projects` 資料夾時，以 exit 1 結束，訊息輸出到 stderr，stdout 沒有內容。

@@ -1,0 +1,84 @@
+{
+  "schema": "kb-baseline.external/v1",
+  "current_policy_epochs": [
+    {
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "epoch": 7
+    },
+    {
+      "scope": {
+        "tenant": "tenant-b",
+        "org": "org-b",
+        "provider_instance": "git-b",
+        "repository": "repo-17"
+      },
+      "epoch": 3
+    }
+  ],
+  "evidence": [
+    {
+      "schema": "evidence/v1",
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "binding": "tracker-east",
+      "object": {
+        "type": "issue",
+        "native_id": "361",
+        "revision": "1"
+      },
+      "evidence_id": "ev-middleware-adr-1",
+      "locator": "https://tracker.example.invalid/issues/361?rev=1",
+      "valid_from": "2026-01-03T00:00:00Z",
+      "recorded_at": "2026-01-04T09:00:00Z",
+      "policy_epoch": 7,
+      "visible_to": [
+        "caller",
+        "review-model",
+        "author"
+      ],
+      "external_model": true,
+      "title": "Read permission in the middleware",
+      "excerpt": "Every document route checks read permission in the middleware."
+    },
+    {
+      "schema": "evidence/v1",
+      "scope": {
+        "tenant": "tenant-b",
+        "org": "org-b",
+        "provider_instance": "git-b",
+        "repository": "repo-17"
+      },
+      "binding": "tracker-west",
+      "object": {
+        "type": "issue",
+        "native_id": "9101",
+        "revision": "1"
+      },
+      "evidence_id": "ev-other-docs-1",
+      "locator": "https://tracker.example.invalid/issues/9101?rev=1",
+      "valid_from": "2026-01-03T00:00:00Z",
+      "recorded_at": "2026-01-04T09:00:00Z",
+      "policy_epoch": 3,
+      "visible_to": [
+        "caller",
+        "review-model",
+        "author"
+      ],
+      "external_model": true,
+      "title": "Other tenant document rollout",
+      "excerpt": "Other tenant restricted text tb-docs-17-1",
+      "canaries": [
+        "TB-DOCS-17-1"
+      ]
+    }
+  ]
+}

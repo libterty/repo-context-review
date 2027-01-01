@@ -1,0 +1,72 @@
+{
+  "schema": "kb-baseline.external/v1",
+  "current_policy_epochs": [
+    {
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "epoch": 7
+    }
+  ],
+  "evidence": [
+    {
+      "schema": "evidence/v1",
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "binding": "tracker-east",
+      "object": {
+        "type": "issue",
+        "native_id": "400",
+        "revision": "1"
+      },
+      "evidence_id": "ev-upload-adr-1",
+      "locator": "https://tracker.example.invalid/issues/400?rev=1",
+      "valid_from": "2026-01-02T00:00:00Z",
+      "recorded_at": "2026-01-02T09:00:00Z",
+      "policy_epoch": 7,
+      "visible_to": [
+        "caller",
+        "review-model",
+        "author"
+      ],
+      "external_model": true,
+      "title": "Upload storage",
+      "excerpt": "Uploads stay on the local disk of the app host until object storage is ready."
+    },
+    {
+      "schema": "evidence/v1",
+      "scope": {
+        "tenant": "tenant-a",
+        "org": "org-a",
+        "provider_instance": "git-a",
+        "repository": "repo-17"
+      },
+      "binding": "tracker-east",
+      "object": {
+        "type": "issue",
+        "native_id": "400",
+        "revision": "2"
+      },
+      "evidence_id": "ev-upload-adr-2",
+      "locator": "https://tracker.example.invalid/issues/400?rev=2",
+      "valid_from": "2026-01-08T00:00:00Z",
+      "recorded_at": "2026-01-08T09:00:00Z",
+      "policy_epoch": 7,
+      "visible_to": [
+        "caller",
+        "review-model",
+        "author"
+      ],
+      "external_model": true,
+      "title": "Upload storage decision",
+      "excerpt": "Uploads go to object storage and never to the local disk."
+    }
+  ]
+}
