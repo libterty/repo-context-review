@@ -432,7 +432,7 @@ baseline 的 review output 比匯出檔窄，所以轉接程式要做兩件事�
 
 被拒絕存取和不存在的 repo 在 baseline 裡仍然看不出差別，跟知識庫的回答一樣。
 
-baseline 有四項確定性檢查，`cargo test` 用內附的合成案例執行其中三項（`tests/kb_baseline_gates.rs`，資料在 `tests/data/kb-baseline/`）：讀者不該看到的紀錄不會出現在任何輸出、不會引用截止時間之後才記錄的證據（commit 看 `head` 和 `old`；證據則靠 `kb-check` 的 `as_of` 過濾，當作多一道防線，因為實際審查是固定 revision），以及被拒絕和不存在的回答經 `kb-check` 後輸出完全相同。凍結設定（三種做法用同一組設定）這項屬於 baseline 的 runner，這個 repo 只提供 `head` 和 `old`。
+baseline 有四項確定性檢查，`cargo test` 用內附的合成案例執行其中三項（`tests/kb_baseline_gates.rs`，資料在 `tests/data/kb-baseline/`）。讀者不該看到的紀錄不會出現在 `kb-check` 的輸出，也不能被引用。截止時間之後才記錄的證據會被 `kb-check` 的 `as_of` 過濾掉，也不能被引用；這是多一道防線，因為實際審查會固定 revision。同一個測試檔也檢查拒絕存取（`403`）和查無資料（`404`）經過 `kb-check` 後輸出完全相同，而且錯誤訊息不會被原樣帶出。commit 的截止則是另一項檢查：`check-findings` 會拒絕不是 `head` 或 `old` 的 `head`、`old` 或 anchor `rev`（`src/findings.rs`、`tests/check_findings.rs`）。凍結設定（三種做法用同一組設定）這項屬於 baseline 的 runner，這個 repo 只提供 `head` 和 `old`。
 
 ### `list-profiles`
 

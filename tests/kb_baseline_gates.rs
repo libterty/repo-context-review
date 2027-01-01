@@ -149,6 +149,7 @@ impl Case {
                 "retention": {"policy": "default"},
             },
             "reason": "text_match",
+            "title": record["title"],
             "excerpt": record["excerpt"],
         })
     }
@@ -318,6 +319,13 @@ fn the_vendored_cases_match_the_baselines_external_schema() {
     let mut bad = case(CASES[0]).external;
     bad["evidence"][0]["policy_epoch"] = json!("7");
     assert!(!schema::validate(&bad, "external.v1.json").is_empty());
+    // The wrapper and a policy epoch entry refuse undeclared keys.
+    let mut bad = case(CASES[0]).external;
+    bad["extra"] = json!(true);
+    assert!(!schema::validate(&bad, "external.v1.json").is_empty());
+    let mut bad = case(CASES[0]).external;
+    bad["current_policy_epochs"][0]["extra"] = json!(true);
+    assert!(!schema::validate(&bad, "external.v1.json").is_empty());
 }
 
 #[test]
@@ -341,7 +349,21 @@ fn a_record_made_after_the_cutoff_is_dropped_and_cannot_be_cited() {
     assert!(late["recorded_at"].as_str().expect("t") > c.as_of());
     assert!(early["recorded_at"].as_str().expect("t") <= c.as_of());
     let r = repo();
-    let answer = c.answer("internal");
+    let mut answer = c.answer("internal");
+    // The late record was also valid from after the cutoff. Make it valid from before, so that
+    // only `recorded_at` is after `as_of` and the drop below proves the `recorded_at` check.
+    let late_id = contract_id("ev-upload-adr-2");
+    let item = answer["items"]
+        .as_array_mut()
+        .expect("items")
+        .iter_mut()
+        .find(|i| i["evidence"]["evidence_id"] == late_id)
+        .expect("late item");
+    for key in ["valid_from", "event_time"] {
+        item["evidence"][key] = json!("2026-01-03T00:00:00Z");
+    }
+    assert!(item["evidence"]["valid_from"].as_str().expect("t") < c.as_of());
+    assert!(item["evidence"]["recorded_at"].as_str().expect("t") > c.as_of());
 
     let out = kb_check(&r.fx, &c, "internal", "200", &answer);
     let checked = result(&out);
@@ -367,18 +389,8 @@ fn a_record_made_after_the_cutoff_is_dropped_and_cannot_be_cited() {
     );
     assert_absent(&refused.stderr, &c.secrets(late)[1..], "check-findings");
 
-    // Without the cutoff the late record is usable, so the refusal above is the cutoff's doing.
-    let request =
-        r.fx.write_outside("plain.json", &json!({"revision": REV}).to_string());
-    let file = r.fx.write_outside("answer.json", &answer.to_string());
-    let open = result(&r.fx.run(&[
-        "kb-check",
-        "--status",
-        "200",
-        "--request",
-        request.to_str().expect("utf8"),
-        file.to_str().expect("utf8"),
-    ]));
+    // Without the cutoff the late record is usable, so the drop above is the cutoff's doing.
+    let open = result(&kb_check_at(&r.fx, &c, "internal", "200", &answer, None));
     assert_eq!(kept(&open).len(), 2);
 }
 
@@ -471,11 +483,15 @@ fn a_denied_record_leaves_no_trace_in_the_output_and_cannot_be_cited() {
     let allowed = contract_id("ev-middleware-adr-1");
     let cite = cites(&r, denied);
 
-    // The conforming service omits it; a service that leaks it is caught by the repository scope.
+    // "omitted": the conforming service never returns the record, so citing its ID is citing an
+    // unknown ID, which is refused. "leaked": the answer carries it, and the repository scope of
+    // `kb-check` drops it.
     for (label, answer) in [
         ("omitted", c.answer("internal")),
         ("leaked", c.everything()),
     ] {
+        let carries = answer.to_string().contains(&contract_id("ev-other-docs-1"));
+        assert_eq!(carries, label == "leaked", "{label}");
         for audience in ["internal", "outward"] {
             let out = kb_check(&r.fx, &c, audience, "200", &answer);
             let checked = result(&out);
@@ -502,6 +518,9 @@ fn a_denied_record_leaves_no_trace_in_the_output_and_cannot_be_cited() {
 
 #[test]
 fn a_denied_answer_is_byte_identical_to_a_missing_one() {
+    // Only the 403/404 pair is compared. A 200 answer is not: a conforming service omits denied
+    // records, so "denied" and "deleted" would be the same input, and a service that leaks one
+    // gets the `kb_items_dropped` gap, which this gate does not claim to hide.
     for (name, audience) in [
         ("permission-check-removed", "outward"),
         ("permission-in-middleware", "internal"),
@@ -515,6 +534,10 @@ fn a_denied_answer_is_byte_identical_to_a_missing_one() {
             .filter(|rec| !c.served(rec, audience))
             .collect();
         assert!(!denied.is_empty(), "{name} {audience}");
+        // A service that put what it knows into the message: the denied records' ID, title,
+        // excerpt, locator and canaries. The 404 message says something else entirely.
+        let secrets: Vec<String> = denied.iter().flat_map(|rec| c.secrets(rec)).collect();
+        let leaky = secrets.join(" ");
 
         let error = |code: &str, message: &str| json!({"schema": "error/v1", "error": {"code": code, "message": message}});
         let run = |status: &str, body: &Value| {
@@ -522,33 +545,15 @@ fn a_denied_answer_is_byte_identical_to_a_missing_one() {
             assert_eq!(result(&out)["status"], "failed");
             out.stdout
         };
-        let forbidden = run("403", &error("forbidden", "other"));
-        let not_found = run("404", &error("not_found", "EXISTS-BUT-FORBIDDEN"));
+        let (forbidden_body, missing_body) = (
+            error("forbidden", &leaky),
+            error("not_found", "no such repository"),
+        );
+        assert_ne!(forbidden_body, missing_body);
+        assert!(forbidden_body.to_string().contains(&secrets[0]));
+        let forbidden = run("403", &forbidden_body);
+        let not_found = run("404", &missing_body);
         assert_eq!(forbidden, not_found, "{name} {audience}");
-        for record in &denied {
-            assert_absent(
-                &String::from_utf8_lossy(&forbidden),
-                &c.secrets(record),
-                "403",
-            );
-        }
-
-        let remaining: Vec<Value> = c
-            .records()
-            .iter()
-            .filter(|rec| c.served(rec, audience))
-            .cloned()
-            .collect();
-        let deleted = Case {
-            case: c.case.clone(),
-            external: json!({
-                "schema": "kb-baseline.external/v1",
-                "current_policy_epochs": c.external["current_policy_epochs"],
-                "evidence": remaining,
-            }),
-        };
-        let omitted = kb_check(&r.fx, &c, audience, "200", &c.answer(audience)).stdout;
-        let absent = kb_check(&r.fx, &c, audience, "200", &deleted.answer(audience)).stdout;
-        assert_eq!(omitted, absent, "{name} {audience}");
+        assert_absent(&String::from_utf8_lossy(&forbidden), &secrets, "403");
     }
 }

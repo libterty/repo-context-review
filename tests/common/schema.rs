@@ -2,7 +2,7 @@
 // #[path] by the tests that need it. It knows what the response schemas use: `$ref` (into
 // `$defs` and across the vendored files), `const`, `type` (string, number, integer, boolean, null, array, object), `required`, `properties`, `items`,
 // `oneOf`, `not`, `enum`, `minLength`, `maxLength`, `minimum`, `maximum`, `pattern` and `if`/`then`/
-// `else`. Extra keys are allowed, as the schemas say. A keyword it does not know is a panic, so
+// `else`. Extra keys are allowed unless a schema says `additionalProperties: false`. A keyword it does not know is a panic, so
 // a new contract version cannot pass unchecked.
 #![allow(dead_code)]
 
@@ -215,6 +215,14 @@ fn check_object(instance: &Value, node: &Value, file: &str, at: &str, errors: &m
         for (key, sub) in properties {
             if let Some(value) = map.get(key) {
                 check(value, sub, file, &format!("{at}.{key}"), errors);
+            }
+        }
+    }
+    if node.get("additionalProperties") == Some(&Value::Bool(false)) {
+        let declared = node["properties"].as_object();
+        for key in map.keys() {
+            if !declared.is_some_and(|d| d.contains_key(key)) {
+                errors.push(format!("{at}: unexpected key {key}"));
             }
         }
     }

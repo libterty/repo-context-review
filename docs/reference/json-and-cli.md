@@ -432,7 +432,7 @@ The baseline's review output is narrower than the export, so an adapter does two
 
 A denied and a missing repository stay identical in the baseline, as they are in the knowledge base answer.
 
-`cargo test` enforces three of the baseline's four deterministic gates on vendored synthetic cases (`tests/kb_baseline_gates.rs`, fixtures in `tests/data/kb-baseline/`): no output of a record the audience may not see, no citation of evidence recorded after the cutoff (commits through `head` and `old`; evidence through the `as_of` filter of `kb-check`, as defence in depth, since real reviews pin the revision), and identical `kb-check` output for a denied and a missing answer. The frozen-settings gate, the same settings across the three setups, belongs to the baseline's runner; this repository contributes only `head` and `old`.
+`cargo test` enforces three of the baseline's four deterministic gates on vendored synthetic cases (`tests/kb_baseline_gates.rs`, fixtures in `tests/data/kb-baseline/`). Nothing a recipient may not see appears in the output of `kb-check`, and a record the recipients may not see cannot be cited. Evidence recorded after the cutoff is dropped by the `as_of` filter of `kb-check` and cannot be cited; this is defence in depth, since real reviews pin the revision. The same test file checks that a `403` and a `404` give identical `kb-check` output and that the error message is not echoed. The cutoff for commits is a different check: `check-findings` fails a `head`, `old` or anchor `rev` that is not one of the two commits (`src/findings.rs`, `tests/check_findings.rs`). The frozen-settings gate, the same settings across the three setups, belongs to the baseline's runner; this repository contributes only `head` and `old`.
 
 ### `list-profiles`
 
