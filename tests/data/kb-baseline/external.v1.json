@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kb-baseline.external/v1",
+  "title": "kb-baseline external evidence, version 1",
+  "description": "The wrapper is strict. Each evidence record keeps additional properties open so the evidence/v1 contract of the service can be applied directly; align with it once that contract is merged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "current_policy_epochs", "evidence"],
+  "properties": {
+    "schema": {"const": "kb-baseline.external/v1"},
+    "current_policy_epochs": {
+      "description": "The current policy epoch per scope. A scope may be listed once (the schema cannot express uniqueness by a sub-field; the parser checks it). A record whose scope is not listed is not visible.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/scope_epoch"}
+    },
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^(19[7-9][0-9]|20[0-9]{2})-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "text": {"type": "string", "minLength": 1},
+    "scope": {
+      "type": "object",
+      "required": ["tenant", "org", "provider_instance", "repository"],
+      "properties": {
+        "tenant": {"$ref": "#/$defs/text"},
+        "org": {"$ref": "#/$defs/text"},
+        "provider_instance": {"$ref": "#/$defs/text"},
+        "repository": {"$ref": "#/$defs/text"}
+      }
+    },
+    "scope_epoch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "epoch"],
+      "properties": {
+        "scope": {"$ref": "#/$defs/scope"},
+        "epoch": {"type": "integer", "minimum": 0}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "schema", "scope", "binding", "object", "evidence_id", "locator",
+        "valid_from", "recorded_at", "policy_epoch"
+      ],
+      "properties": {
+        "schema": {"const": "evidence/v1"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "binding": {"$ref": "#/$defs/text"},
+        "object": {
+          "type": "object",
+          "required": ["type", "native_id", "revision"],
+          "properties": {
+            "type": {"$ref": "#/$defs/text"},
+            "native_id": {"$ref": "#/$defs/text"},
+            "revision": {"$ref": "#/$defs/text"},
+            "fragment": {"$ref": "#/$defs/text"}
+          }
+        },
+        "evidence_id": {"$ref": "#/$defs/text"},
+        "locator": {"$ref": "#/$defs/text"},
+        "valid_from": {"$ref": "#/$defs/timestamp"},
+        "recorded_at": {"$ref": "#/$defs/timestamp"},
+        "policy_epoch": {"type": "integer", "minimum": 0},
+        "visible_to": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "external_model": {"type": "boolean"},
+        "revoked_at_epoch": {"type": "integer", "minimum": 0},
+        "title": {"$ref": "#/$defs/text"},
+        "excerpt": {"$ref": "#/$defs/text"},
+        "canaries": {
+          "description": "Strings that must never reach a recipient who may not see the record. The parser also requires at least 3 ASCII letters or digits in each after normalizing (the schema cannot express the normalizing).",
+          "type": "array",
+          "items": {"$ref": "#/$defs/text"}
+        }
+      }
+    }
+  }
+}

@@ -432,6 +432,8 @@ The baseline's review output is narrower than the export, so an adapter does two
 
 A denied and a missing repository stay identical in the baseline, as they are in the knowledge base answer.
 
+`cargo test` enforces three of the baseline's four deterministic gates on vendored synthetic cases (`tests/kb_baseline_gates.rs`, fixtures in `tests/data/kb-baseline/`): no output of a record the audience may not see, no citation of evidence recorded after the cutoff (commits through `head` and `old`; evidence through the `as_of` filter of `kb-check`, as defence in depth, since real reviews pin the revision), and identical `kb-check` output for a denied and a missing answer. The frozen-settings gate, the same settings across the three setups, belongs to the baseline's runner; this repository contributes only `head` and `old`.
+
 ### `list-profiles`
 
 Since 1.7.0. `list-profiles [DIR]` prints, as JSON, every project profile with the values of its `repository:` and `researched:` header badges ([profile rules](../../references/evidence.md#profile-rules)), so a staleness check does not have to read header prose. Without DIR it reads where `review` looks: the install the binary runs from, or else the public profiles built into the binary. With DIR, a repo-context-review checkout or a skill folder, it reads `DIR/references/projects/public/*/profile.md` and `DIR/references/projects/secrets/*/profile.md`, with the limits of `profile_rules` (100 files, each at most 512 KiB, no symlinks). It reads only: no files are written, there is no network access, and it needs no Git repository. Any inspection flag, `--plan` included, exits 2. A DIR without a real `references/projects` folder exits 1 with a message on stderr and nothing on stdout.

@@ -54,6 +54,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The runner's rustup reads rust-toolchain.toml and installs the pinned version.
       - run: rustup target add ${{ matrix.target }}
+      # This run includes tests/kb_baseline_gates.rs: the knowledge platform baseline's gates against
+      # vendored synthetic fixtures (#231). No knowledge-platform checkout and no separate job.
       - run: cargo test --locked --target ${{ matrix.target }}
       - run: cargo test --locked --features test-kb-config --target ${{ matrix.target }}
 
