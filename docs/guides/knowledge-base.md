@@ -53,7 +53,7 @@ It never sends the diff, the SHA of a head that is not yet in the default branch
 
    Keep the token file and the config outside every Git work tree, ignored or not. The token file can live anywhere outside Git: if your home folder is a dotfiles repository, put it in a folder that no Git work tree contains and write that absolute path as `token_file`. `kb.json` cannot move: the script reads it only at `$home/.config/repo-context-review/kb.json`. If your home folder or `~/.config` is a Git work tree, the config is refused there, and the pilot cannot be used with this account.
 
-4. Write `$home/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 "$home/.config/repo-context-review/kb.json"`. The keys of `repos` are remote URLs exactly as Git prints them for the remote of the repository, such as `origin` or `upstream`. Every fetch URL and every push URL of that remote must map to the same repository, so add each URL that `git remote get-url --all <remote>` and `git remote get-url --all --push <remote>` print, such as one from `pushurl` or `pushInsteadOf`, as a key with the same value.
+4. Write `$home/.config/repo-context-review/kb.json` with every key your administrator gave you, then `chmod 600 "$home/.config/repo-context-review/kb.json"`. The keys of `repos` are remote URLs exactly as Git prints them for the remote of the repository, such as `origin` or `upstream`. Every fetch URL and every push URL of that remote must map to the same repository, so add each URL that `git remote get-url --all <remote>` and `git remote get-url --all --push <remote>` print, such as one from `pushurl` or `pushInsteadOf`, as a key with the same value. Give each mapping `paths`: the top-level folder of every checkout you trust for that remote, as `git rev-parse --show-toplevel` prints it in that checkout. A linked worktree (`git worktree add`) has its own folder and needs its own entry. A mapping without `paths` makes the whole file refused, and a checkout whose folder is not listed gets no request.
 
    ```json
    {
@@ -63,7 +63,8 @@ It never sends the diff, the SHA of a head that is not yet in the default branch
        "git@github.com:example-org/example-repo.git": {
          "org": "example-org",
          "provider_instance": "github.com",
-         "repository": "example-repo"
+         "repository": "example-repo",
+         "paths": ["/home/you/src/example-repo"]
        }
      },
      "recipients_model": {"provider": "example-provider", "region": "example-region"},
@@ -135,6 +136,7 @@ When it is on but nothing came back, the output has gaps instead:
 |---|---|
 | `kb_not_synced` | No trusted default-branch commit for this revision: the revision is not on the default branch yet, the mapped remote's default-branch ref is missing, a fetch URL (`git remote get-url --all <remote>`) or a push URL (`git remote get-url --all --push <remote>`) is not mapped to the same repository, or the client refuses other remote settings (see the [contract](../reference/json-and-cli.md#--kb-request)). Fetch, run `git remote set-head <remote> --auto` for the remote in `repos`, push the commit to the default branch, or add every fetch and push URL to `repos` with the same value, then review again. |
 | `kb_repo_not_mapped`, `kb_repo_ambiguous` | Compare the keys of `repos` with `git remote -v`. |
+| `kb_checkout_not_trusted` | If you trust this checkout, add its top-level folder (`git rev-parse --show-toplevel`) to `paths` of the mapping for its remote. |
 | `kb_token_rejected` | Check that the token file is yours, mode 600, with one token on one line. |
 | `kb_endpoint_rejected` | Use an `https` endpoint. |
 | `kb_unavailable` | The service did not answer in time. A proxy or a private CA is not supported yet. |

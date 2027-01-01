@@ -70,6 +70,7 @@ List every top-level `gaps` code and every `results[].result.gaps` code in the r
 |---|---|---|
 | `kb_not_synced` | No trusted default-branch commit for this revision: the revision is not on the default branch yet, the mapped remote's default-branch ref is missing, a fetch URL (`git remote get-url --all <remote>`) or a push URL (`git remote get-url --all --push <remote>`) is not mapped to the same repository, or other remote settings the client refuses (see [`--kb-request`](https://github.com/libterty/repo-context-review/blob/main/docs/reference/json-and-cli.md#--kb-request)). | Tell the user to fetch, run `git remote set-head <remote> --auto`, push to the default branch, or map every fetch and push URL, then review again. Do not fetch or set the head yourself. |
 | `kb_repo_not_mapped`, `kb_repo_ambiguous` | No remote of this checkout is mapped, or the mapped remotes disagree. | Tell the user to check `repos` in `kb.json`. |
+| `kb_checkout_not_trusted` | This checkout's top-level folder is not in the `paths` of its remote's mapping. | Tell the user to add it to that mapping's `paths` in `kb.json` only if they trust this checkout. |
 | `kb_nothing_to_query`, `kb_objects_truncated` | Nothing to ask about at the merge base, or only the first 50 objects were asked. | Review the rest locally. |
 | `kb_endpoint_rejected`, `kb_token_rejected` | The script refused to send. | Tell the user to check the endpoint or the token file ([the guide](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.md)). |
 | `kb_unavailable`, `kb_quota_exhausted` | The service did not answer, or the quota is used up. | Review locally. Do not retry within this review. |
@@ -199,6 +200,7 @@ test -e ~/.config/repo-context-review/kb.json ||
 |---|---|---|
 | `kb_not_synced` | 這個 revision 沒有可信任的預設分支 commit：revision 還不在預設分支上、對應的 remote 沒有預設分支的 ref、有 fetch 網址（`git remote get-url --all <remote>`）或 push 網址（`git remote get-url --all --push <remote>`）沒有對應到同一個 repo，或是用戶端拒絕的其他 remote 設定（見 [`--kb-request`](https://github.com/libterty/repo-context-review/blob/main/docs/reference/json-and-cli.zh-TW.md#--kb-request)）。 | 請使用者 fetch、執行 `git remote set-head <remote> --auto`、推到預設分支，或把每個 fetch 和 push 網址都加進對應，再審一次。不要自己 fetch 或設定 head。 |
 | `kb_repo_not_mapped`、`kb_repo_ambiguous` | 這個 checkout 沒有 remote 對應到 repo，或對應到的 remote 指向不同的 repo。 | 請使用者檢查 `kb.json` 的 `repos`。 |
+| `kb_checkout_not_trusted` | 這個 checkout 的最上層資料夾不在它的 remote 對應的 `paths` 裡。 | 請使用者確定信任這個 checkout 後，才把它加進 `kb.json` 那個對應的 `paths`。 |
 | `kb_nothing_to_query`、`kb_objects_truncated` | merge base 上沒有可以查的東西，或只查了前 50 個物件。 | 其餘部分在本機審查。 |
 | `kb_endpoint_rejected`、`kb_token_rejected` | 腳本拒絕送出。 | 請使用者檢查 endpoint 或 token 檔（見[指南](https://github.com/libterty/repo-context-review/blob/main/docs/guides/knowledge-base.zh-TW.md)）。 |
 | `kb_unavailable`、`kb_quota_exhausted` | 服務沒有回應，或額度用完了。 | 在本機審查，同一次審查裡不要重試。 |

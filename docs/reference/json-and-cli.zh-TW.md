@@ -218,7 +218,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 - `endpoint`：服務的基底網址，不含 `/v1` 這類路徑：傳輸腳本會拿掉結尾的一個 `/`，再接上 `/v1/query`
 - `token_file`：存放 token 的檔案的絕對路徑。只檢查它的權限和位置
-- `repos`：物件，鍵是 remote 網址，以 Git 套用 `insteadOf` 改寫後的結果為準（`git remote get-url` 的輸出），值是 `{org, provider_instance, repository}`
+- `repos`：物件，鍵是 remote 網址，以 Git 套用 `insteadOf` 改寫後的結果為準（`git remote get-url` 的輸出），值是 `{org, provider_instance, repository, paths}`。`paths` 必填：不能是空的絕對路徑清單，列出你信任、可以用這個對應的每個 checkout 的最上層資料夾。少了它，整個檔案都會被拒絕
 - `recipients_model`：收到結果的模型 `{provider, region}`，也是唯一送出的收件者
 - `audiences`：`{internal, outward}`。`internal` 是 Agent 自己查詢時的對象，通常是 `self`；選填的 `outward` 是為了寫進 PR 的文字而查詢時的對象
 - `deadline_ms`：選填，1 到 60000，預設 5000
@@ -235,6 +235,8 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 
 **revision。** `map`、`trace`、`review --staged` 和 `review --worktree` 都一樣：被檢查的 revision（head，即 `--head`，否則 `HEAD`）和對應 remote 預設分支的 merge base。預設分支是 `refs/remotes/<name>/<default>` 在上次 fetch 或 push 時的 commit，`<default>` 是符號 ref `refs/remotes/<name>/HEAD` 指向的分支。head 本來就在該分支裡時，它自己就是 merge base，送出的 revision 就是它的 SHA。其他一律不送，連別的 remote-tracking 分支已經有的 head 也不送：本機 ref 證明不了伺服器有什麼，所以只認預設分支。`review --base` 用它本來就會算的 merge base，而且這個 commit 必須在預設分支裡。找不到 `refs/remotes/<name>/HEAD` 時，執行 `git remote set-head <name> --auto`（clone 會設好，`git remote add` 不會）。這段流程的 Git 一律關閉 replace objects，也不繼承呼叫端的 Git 環境變數（`GIT_DIR`、`GIT_CONFIG_COUNT` 搭配 `GIT_CONFIG_KEY_<n>`、`GIT_CONFIG_PARAMETERS` 等所有 `GIT_*` 都會拿掉，那裡的 `insteadOf` 無法讓這個 checkout 看起來像另一個 repo），所以 `refs/replace/` 改不了歷史；`.git/info/grafts` 可以偽造祖先關係，所以只要這個檔案存在，就視為未同步。
 
+**受信任的 checkout。** 已對應的 remote 只有在 checkout 的最上層資料夾（`git rev-parse --show-toplevel` 印出的，所以在任何子資料夾執行都算）列在那個 remote 對應的 `paths` 裡時，才會選定它的 repo。兩邊都先解析 symlink 再比對；不存在的路徑不信任任何 checkout。linked worktree（`git worktree add`）有自己的最上層資料夾，要另外列進去。在其他地方不會產生請求，gap 是 `kb_checkout_not_trusted`：光靠 remote 網址選不到 repo，因為從不可信來源複製來的 checkout，可以在自己的 `.git/config` 裡把網址設成任何值。
+
 只有對應的那個 remote 算：它的 fetch 網址在 `repos` 裡，而且它的每個 push 網址都是同一個 repo。只有 `pushurl` 在 `repos` 的 remote 不算已對應。比對的網址是 Git 實際會用的那個（`git remote get-url`），已套用 `insteadOf` 和 `pushInsteadOf`。出現下列任一情況，就視為未同步：
 
 - 任何 remote（包含對應的那個）的 fetch refspec，其目的地可能寫入預設分支的 ref，或 `refs/remotes/<name>/HEAD`（寫入這個符號 ref 會連動改掉預設分支）：每個目的地都拿來和這兩個 ref 比對，`*` 代表任意文字，英文字母不分大小寫（在不分大小寫的檔案系統上，`Origin` 和 `origin` 是同一個 ref），讀不懂的目的地一律當成會寫入。對應的 remote 只有兩種 refspec 放行：`refs/heads/*` 對應到 `refs/remotes/<name>/*`，以及 `refs/heads/<default>` 對應到 `refs/remotes/<name>/<default>`；
@@ -247,6 +249,7 @@ diff 為空的 `review` 在輸出 `changed` 後就結束，有帶 `--ticket` 時
 - `kb_not_synced`：這個 revision 沒有可信的預設分支 ref 可比對，或不在其中。先 fetch、執行 `git remote set-head <name> --auto`，或 push 到預設分支，再問一次
 - `kb_repo_not_mapped`：checkout 的 remote 沒有一個在 `repos` 裡
 - `kb_repo_ambiguous`：設定檔列出的 remote 指向不同的 repo
+- `kb_checkout_not_trusted`：checkout 的最上層資料夾不在它的 remote 對應的 `paths` 裡
 - `kb_nothing_to_query`：那個 revision 上沒有任何檔案或名稱可查
 - `kb_objects_truncated`：超過 50 個 object，或變更檔超過 50 個；請求只帶前 50 個，檔案排在前面，所以排在後面的宣告和名稱會被省略；給了超過 51 個不重複的 `--term` 時也會出現，因為只搜尋前 51 個
 

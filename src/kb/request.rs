@@ -93,6 +93,10 @@ pub const REPO_NOT_MAPPED: Gap = Gap {
     code: "kb_repo_not_mapped",
     message: "No remote of this checkout is in the repos of the knowledge base config.",
 };
+pub const CHECKOUT_NOT_TRUSTED: Gap = Gap {
+    code: "kb_checkout_not_trusted",
+    message: "This checkout's top-level folder is not in the paths of its remote's mapping in the knowledge base config. If you trust this checkout, add that folder to the mapping's paths in kb.json.",
+};
 pub const REPO_AMBIGUOUS: Gap = Gap {
     code: "kb_repo_ambiguous",
     message: "The mapped remotes of this checkout stand for different repositories.",

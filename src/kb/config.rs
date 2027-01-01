@@ -125,6 +125,16 @@ pub enum Loaded {
     Enabled(Box<Config>),
 }
 
+/// A remote URL, the repository it stands for and the checkouts trusted to use it.
+#[derive(Debug)]
+pub struct Mapping {
+    /// The remote URL, exactly as configured in Git.
+    pub remote: String,
+    pub repo: RepoRef,
+    /// The absolute top-level folders of the checkouts trusted for this remote, as written.
+    pub paths: Vec<PathBuf>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct RepoRef {
     pub org: String,
@@ -143,8 +153,7 @@ pub struct Model {
 pub struct Config {
     pub endpoint: String,
     pub token_file: PathBuf,
-    /// Remote URL, exactly as configured in Git, and the repository it stands for.
-    pub repos: Vec<(String, RepoRef)>,
+    pub repos: Vec<Mapping>,
     pub model: Model,
     /// The audience of a query for the agent's own use.
     pub audience_internal: String,
@@ -172,6 +181,8 @@ struct RawRepo {
     org: String,
     provider_instance: String,
     repository: String,
+    /// Optional here so a missing list gets a message that says what to add.
+    paths: Option<Vec<PathBuf>>,
 }
 
 #[derive(Deserialize)]
@@ -468,8 +479,8 @@ fn parse(text: &str, trust: &Trust) -> Result<Config, String> {
     })
 }
 
-/// The remote URLs and the repositories they stand for; at least one.
-fn repo_map(raw: BTreeMap<String, RawRepo>) -> Result<Vec<(String, RepoRef)>, String> {
+/// The remote URLs, the repositories they stand for and their trusted checkouts; at least one.
+fn repo_map(raw: BTreeMap<String, RawRepo>) -> Result<Vec<Mapping>, String> {
     if raw.is_empty() {
         return Err("repos: needs at least one repository".to_owned());
     }
@@ -481,16 +492,34 @@ fn repo_map(raw: BTreeMap<String, RawRepo>) -> Result<Vec<(String, RepoRef)>, St
             non_empty("repos org", &repo.org)?;
             non_empty("repos provider_instance", &repo.provider_instance)?;
             non_empty("repos repository", &repo.repository)?;
-            Ok((
+            let paths = trusted_paths(repo.paths)?;
+            Ok(Mapping {
                 remote,
-                RepoRef {
+                repo: RepoRef {
                     org: repo.org,
                     provider_instance: repo.provider_instance,
                     repository: repo.repository,
                 },
-            ))
+                paths,
+            })
         })
         .collect()
+}
+
+/// At least one absolute path. A mapping without `paths` is refused, so a remote URL alone,
+/// which any checkout can claim in its own `.git/config`, never selects a repository.
+fn trusted_paths(paths: Option<Vec<PathBuf>>) -> Result<Vec<PathBuf>, String> {
+    let paths = paths.unwrap_or_default();
+    if paths.is_empty() {
+        return Err(
+            "repos paths: list the absolute top-level folder of each checkout you trust for this remote"
+                .to_owned(),
+        );
+    }
+    if paths.iter().any(|path| !path.is_absolute()) {
+        return Err("repos paths: each path must be absolute".to_owned());
+    }
+    Ok(paths)
 }
 
 fn non_empty(name: &str, value: &str) -> Result<(), String> {
@@ -646,7 +675,8 @@ mod tests {
                     "https://scm.example.invalid/example-org/repo-17": {
                         "org": "example-org",
                         "provider_instance": "scm.example.invalid",
-                        "repository": "repo-17"
+                        "repository": "repo-17",
+                        "paths": [self.repo]
                     }
                 },
                 "recipients_model": {"provider": "example-model", "region": "example-region"},
@@ -701,9 +731,44 @@ mod tests {
         assert_eq!(config.audience_outward.as_deref(), Some("example-readers"));
         assert_eq!(config.model.provider, "example-model");
         assert_eq!(config.model.region, "example-region");
-        let (remote, repo) = config.repos.first().expect("one repo");
-        assert_eq!(remote, "https://scm.example.invalid/example-org/repo-17");
-        assert_eq!(repo.repository, "repo-17");
+        let mapping = config.repos.first().expect("one repo");
+        assert_eq!(
+            mapping.remote,
+            "https://scm.example.invalid/example-org/repo-17"
+        );
+        assert_eq!(mapping.repo.repository, "repo-17");
+        assert_eq!(mapping.paths, std::slice::from_ref(&s.repo));
+    }
+
+    #[test]
+    fn a_mapping_needs_absolute_trusted_paths() {
+        let remote = "https://scm.example.invalid/example-org/repo-17";
+        for (paths, message) in [
+            (None, "list the absolute top-level folder"),
+            (
+                Some(serde_json::json!([])),
+                "list the absolute top-level folder",
+            ),
+            (
+                Some(serde_json::json!(["relative/work"])),
+                "must be absolute",
+            ),
+        ] {
+            let s = setup();
+            let mut config = s.valid();
+            match &paths {
+                None => {
+                    config["repos"][remote]
+                        .as_object_mut()
+                        .expect("repo")
+                        .remove("paths");
+                }
+                Some(paths) => config["repos"][remote]["paths"] = paths.clone(),
+            }
+            s.put_user(&config.to_string());
+            let loaded = s.load();
+            assert!(rejected(&loaded).contains(message), "{paths:?}");
+        }
     }
 
     #[test]

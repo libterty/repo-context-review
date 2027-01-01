@@ -139,6 +139,7 @@ pub fn is_gap_code(code: &str) -> bool {
         request::NOT_SYNCED,
         request::REPO_NOT_MAPPED,
         request::REPO_AMBIGUOUS,
+        request::CHECKOUT_NOT_TRUSTED,
         request::NOTHING_TO_QUERY,
         request::OBJECTS_TRUNCATED,
     ];

@@ -66,8 +66,9 @@ pub fn write_token(fx: &Fixture) -> PathBuf {
 
 pub const TOKEN_MARKER: &str = "SYNTHETIC-TOKEN-MARKER-0123";
 
-/// A complete config that maps the remote URL `remote` to a synthetic repository.
-pub fn valid_config(token: &Path, remote: &str) -> Value {
+/// A complete config that maps the remote URL `remote` to a synthetic repository, trusted for
+/// the checkout at `checkout`.
+pub fn valid_config(token: &Path, remote: &str, checkout: &Path) -> Value {
     json!({
         "endpoint": "https://kb.example.invalid",
         "token_file": token,
@@ -75,7 +76,8 @@ pub fn valid_config(token: &Path, remote: &str) -> Value {
             remote: {
                 "org": "example-org",
                 "provider_instance": "scm.example.invalid",
-                "repository": "repo-17"
+                "repository": "repo-17",
+                "paths": [checkout]
             }
         },
         "recipients_model": {"provider": "example-model", "region": "example-region"},

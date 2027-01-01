@@ -14,16 +14,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::path::Path;
 
 use serde_json::json;
 
 use crate::blobs::{self, Source};
 use crate::cli::{Inspect, Mode, Scope};
 use crate::git::Git;
-use crate::kb::config::{self, Config, Loaded, Locations, RepoRef};
+use crate::kb::config::{self, Config, Loaded, Locations, Mapping, RepoRef};
 use crate::kb::request::{
-    Gap, Kind, MAX_OBJECTS, NOT_SYNCED, NOTHING_TO_QUERY, Object, Plan, Purpose, Query,
-    REPO_AMBIGUOUS, REPO_NOT_MAPPED,
+    CHECKOUT_NOT_TRUSTED, Gap, Kind, MAX_OBJECTS, NOT_SYNCED, NOTHING_TO_QUERY, Object, Plan,
+    Purpose, Query, REPO_AMBIGUOUS, REPO_NOT_MAPPED,
 };
 use crate::output::{self, Counter, Report};
 use crate::paths::RepoPath;
@@ -54,6 +55,12 @@ fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>
         Ok(repo) => repo,
         Err(gap) => return Ok(Plan::gaps_only(config, vec![gap])),
     };
+    if !remotes
+        .iter()
+        .all(|remote| trusts(remote.mapping, git.dir()))
+    {
+        return Ok(Plan::gaps_only(config, vec![CHECKOUT_NOT_TRUSTED]));
+    }
     let not_synced = || Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
     let Some(default) = default_branch(git, &remotes)? else {
         return not_synced();
@@ -122,6 +129,8 @@ fn kb_revision(
 struct Mapped<'c> {
     name: String,
     repo: &'c RepoRef,
+    /// The config entry of the fetch URL, with the checkouts it trusts.
+    mapping: &'c Mapping,
     /// Every push URL is that same repository. A push URL elsewhere makes the remote's
     /// tracking refs say nothing about what the knowledge base's repository has: a push
     /// updates them even though the commit went to the other repository.
@@ -133,10 +142,10 @@ struct Mapped<'c> {
 /// or a push to another repository unnoticed. A remote with no `url` is left out, even when its
 /// `pushurl` is mapped, because what it fetched came from somewhere else.
 fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, Failure> {
-    let known: HashMap<&str, &RepoRef> = config
+    let known: HashMap<&str, &Mapping> = config
         .repos
         .iter()
-        .map(|(url, repo)| (url.as_str(), repo))
+        .map(|mapping| (mapping.remote.as_str(), mapping))
         .collect();
     let entries = git.remote_entries()?;
     let mut mapped = Vec::new();
@@ -146,7 +155,7 @@ fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, 
             continue;
         }
         let fetch = git.resolved_urls(&entry.name, false)?;
-        let Some(repo) = fetch
+        let Some(mapping) = fetch
             .first()
             .and_then(|url| known.get(url.as_str()))
             .copied()
@@ -157,14 +166,29 @@ fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, 
         let one_repository = fetch
             .iter()
             .chain(&push)
-            .all(|url| known.get(url.as_str()) == Some(&repo));
+            .all(|url| known.get(url.as_str()).map(|m| &m.repo) == Some(&mapping.repo));
         mapped.push(Mapped {
             name: entry.name.clone(),
-            repo,
+            repo: &mapping.repo,
+            mapping,
             one_repository,
         });
     }
     Ok(mapped)
+}
+
+/// Whether the checkout at `top`, its top-level folder, is one of the paths `mapping` trusts.
+/// Both sides are compared after resolving symlinks; a path that cannot be resolved, such as
+/// one that no longer exists, trusts nothing. A linked worktree has its own top-level folder.
+fn trusts(mapping: &Mapping, top: &Path) -> bool {
+    let Ok(top) = top.canonicalize() else {
+        return false;
+    };
+    mapping
+        .paths
+        .iter()
+        .filter_map(|path| path.canonicalize().ok())
+        .any(|path| path == top)
 }
 
 /// The one repository the mapped remotes stand for.
