@@ -109,14 +109,20 @@ impl Git {
         Ok(PathBuf::from(os_from_bytes(trimmed)))
     }
 
-    /// The Git directory of the current directory for the knowledge base path, found as
-    /// `isolated_toplevel` finds the top level, with symlinks resolved.
-    pub fn isolated_git_dir() -> Result<PathBuf, String> {
+    /// The top-level folder and the Git directory of the current directory for the knowledge
+    /// base path, both from one discovery without the caller's Git environment, with symlinks
+    /// resolved. A path with a line break in it fails to resolve.
+    pub fn isolated_location() -> Result<(PathBuf, PathBuf), String> {
         let out = run_command(isolated_command(
             None,
-            &os_args(&["rev-parse", "--absolute-git-dir"]),
+            &os_args(&["rev-parse", "--show-toplevel", "--absolute-git-dir"]),
         ))?;
-        resolved(&out)
+        let text = out.strip_suffix(b"\n").unwrap_or(&out);
+        let mut lines = text.splitn(2, |&b| b == b'\n');
+        let (Some(top), Some(git_dir)) = (lines.next(), lines.next()) else {
+            return Err("Git printed no Git directory".to_owned());
+        };
+        Ok((resolved(top)?, resolved(git_dir)?))
     }
 
     /// The Git directory of the repository this value reads, with symlinks resolved.

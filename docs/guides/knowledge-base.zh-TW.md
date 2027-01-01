@@ -53,7 +53,7 @@ diff、還不在預設分支上的 head SHA、工作區內容、只有 head 才�
 
    token 檔和設定檔都不能放在 Git 工作目錄裡，有沒有被 ignore 都一樣。token 檔可以放在 Git 以外的任何地方：家目錄本身是 dotfiles repo 的話，就放到不在任何 Git 工作目錄裡的資料夾，再把那個絕對路徑寫進 `token_file`。`kb.json` 不能搬，腳本只讀 `$home/.config/repo-context-review/kb.json`。家目錄或 `~/.config` 是 Git 工作目錄的話，設定檔放在那裡會被拒絕，這個帳號就沒辦法使用試行版。
 
-4. 寫好 `$home/.config/repo-context-review/kb.json`，填入管理者給的每個值，再執行 `chmod 600 "$home/.config/repo-context-review/kb.json"`。`repos` 的 key 是 remote 網址，要和 Git 對這個 repo 的 remote（例如 `origin` 或 `upstream`）印出來的一字不差。這個 remote 的每個 fetch 網址和每個 push 網址都要對應到同一個 repo，所以 `git remote get-url --all <remote>` 和 `git remote get-url --all --push <remote>` 印出來的每個網址（例如 `pushurl` 或 `pushInsteadOf` 設的）都要各加成一個 key，值都一樣。每個對應都要寫 `paths`：列出你信任、可以用這個 remote 的每個 checkout 的最上層資料夾，也就是在那個 checkout 裡執行 `git rev-parse --show-toplevel` 印出的路徑。linked worktree（`git worktree add`）有自己的資料夾，要另外列一筆。沒寫 `paths` 的對應會讓整個檔案被拒絕；資料夾沒列在裡面的 checkout 不會產生請求。
+4. 寫好 `$home/.config/repo-context-review/kb.json`，填入管理者給的每個值，再執行 `chmod 600 "$home/.config/repo-context-review/kb.json"`。`repos` 的 key 是 remote 網址，要和 Git 對這個 repo 的 remote（例如 `origin` 或 `upstream`）印出來的一字不差。這個 remote 的每個 fetch 網址和每個 push 網址都要對應到同一個 repo，所以 `git remote get-url --all <remote>` 和 `git remote get-url --all --push <remote>` 印出來的每個網址（例如 `pushurl` 或 `pushInsteadOf` 設的）都要各加成一個 key，值都一樣。每個對應都要寫 `paths`：列出你信任、可以用這個 remote 的每個 checkout 的最上層資料夾，也就是在那個 checkout 裡執行 `git rev-parse --show-toplevel` 印出的路徑。linked worktree（`git worktree add`）有自己的資料夾，要另外列一筆。同一個 checkout 的每個網址（fetch 和 push 都算）對應的 key，都要列出它。沒寫 `paths` 的對應會讓整個檔案被拒絕；資料夾沒列在裡面的 checkout 不會產生請求。
 
    ```json
    {

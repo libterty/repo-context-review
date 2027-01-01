@@ -112,6 +112,29 @@ fn symlinked_paths_are_compared_after_resolving_them() {
 }
 
 #[test]
+fn every_mapping_a_remote_url_matches_must_list_the_checkout() {
+    let (fx, remote) = pushed();
+    let push = "https://scm.example.invalid/example-org/repo-17-push";
+    fx.git(&["remote", "set-url", "--push", "origin", push]);
+    let elsewhere = fx.root().join("elsewhere");
+    std::fs::create_dir(&elsewhere).expect("elsewhere");
+    let token = kb::write_token(&fx);
+    let mut config = kb::valid_config(&token, &remote, &fx.repo);
+    // The push URL maps the same repository, but its entry trusts only another folder.
+    let mut push_entry = config["repos"][remote.as_str()].clone();
+    push_entry["paths"] = serde_json::json!([elsewhere.display().to_string()]);
+    config["repos"][push] = push_entry;
+    kb::write_config_text(&fx, &config.to_string());
+    let value = map_in(&fx, &fx.repo);
+    assert_eq!(gap_codes(&value), [NOT_TRUSTED], "{value}");
+    assert!(!planned(&value), "{value}");
+    // Once that entry lists the checkout too, the query is planned.
+    config["repos"][push]["paths"] = serde_json::json!([fx.repo.display().to_string()]);
+    kb::write_config_text(&fx, &config.to_string());
+    assert!(planned(&map_in(&fx, &fx.repo)));
+}
+
+#[test]
 fn a_repository_config_or_gitfile_pointing_at_a_trusted_checkout_plans_nothing() {
     let (fx, remote) = pushed();
     configure(&fx, &remote, &[&fx.repo]);
