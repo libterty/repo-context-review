@@ -228,9 +228,10 @@ pub(super) const CALLER_GIT: [&str; 16] = [
 /// The commit graph is off too: it is a cache that a repository can ship with parents or
 /// generation numbers other than the commits', and ancestry read from it would be fake.
 ///
-/// Every transport is disallowed (`GIT_ALLOW_PROTOCOL` empty), so a Git older than 2.44, which
-/// ignores `GIT_NO_LAZY_FETCH`, cannot fetch the missing objects of a partial clone either, now
-/// that the caller's own `GIT_ALLOW_PROTOCOL` is removed with the rest.
+/// Every transport is disallowed (`GIT_ALLOW_PROTOCOL` empty), so a Git that ignores
+/// `GIT_NO_LAZY_FETCH` (before 2.45.0, except the maintenance releases 2.39.4, 2.40.2,
+/// 2.41.1, 2.42.2, 2.43.4 and 2.44.1) cannot fetch the missing objects of a partial clone
+/// either, now that the caller's own `GIT_ALLOW_PROTOCOL` is removed with the rest.
 pub(super) fn isolated_command(dir: Option<&Path>, args: &[OsString]) -> Command {
     let no_graph = ["-c", "core.commitGraph=false"].map(OsString::from);
     let args: Vec<OsString> = no_graph.into_iter().chain(args.iter().cloned()).collect();
