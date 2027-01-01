@@ -109,6 +109,22 @@ impl Git {
         Ok(PathBuf::from(os_from_bytes(trimmed)))
     }
 
+    /// The Git directory of the current directory for the knowledge base path, found as
+    /// `isolated_toplevel` finds the top level, with symlinks resolved.
+    pub fn isolated_git_dir() -> Result<PathBuf, String> {
+        let out = run_command(isolated_command(
+            None,
+            &os_args(&["rev-parse", "--absolute-git-dir"]),
+        ))?;
+        resolved(&out)
+    }
+
+    /// The Git directory of the repository this value reads, with symlinks resolved.
+    pub fn absolute_git_dir(&self) -> Result<PathBuf, String> {
+        let out = self.run(&os_args(&["rev-parse", "--absolute-git-dir"]))?;
+        resolved(&out)
+    }
+
     /// The work tree that contains `dir`, or `None` when `dir` is in no repository. Any other
     /// Git failure is an error, so a caller guarding private files fails closed.
     pub fn work_tree_of(dir: &Path) -> Result<Option<PathBuf>, String> {
@@ -401,4 +417,11 @@ impl Git {
             }
         }
     }
+}
+
+/// The path of one line of Git output, with symlinks resolved.
+fn resolved(out: &[u8]) -> Result<PathBuf, String> {
+    let path = PathBuf::from(os_from_bytes(out.strip_suffix(b"\n").unwrap_or(out)));
+    path.canonicalize()
+        .map_err(|err| format!("Cannot resolve {}: {err}", path.display()))
 }

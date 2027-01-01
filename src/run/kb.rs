@@ -34,8 +34,14 @@ use super::Failure;
 use super::changes::tree_seeds;
 use super::report::{Located, locate_changes};
 
-/// The JSON `--kb-request` prints.
-pub(super) fn request_json(git: &Git, inspect: &Inspect) -> Result<String, Failure> {
+/// The JSON `--kb-request` prints. The checkout's top-level folder is resolved once, here, and
+/// every later Git call and the trust check read that same resolved path.
+pub(super) fn request_json(inspect: &Inspect) -> Result<String, Failure> {
+    let top = Git::isolated_toplevel()?;
+    let top = top
+        .canonicalize()
+        .map_err(|err| Failure::Runtime(format!("Cannot resolve {}: {err}", top.display())))?;
+    let git = &Git::at(top).isolated();
     let encoded = match config::load(&Locations::standard(), git.dir()) {
         Loaded::Absent => output::to_json(&json!({"enabled": false})),
         Loaded::Disabled { code, detail } => {
@@ -55,10 +61,10 @@ fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>
         Ok(repo) => repo,
         Err(gap) => return Ok(Plan::gaps_only(config, vec![gap])),
     };
-    if !remotes
+    let trusted = remotes
         .iter()
-        .all(|remote| trusts(remote.mapping, git.dir()))
-    {
+        .all(|remote| trusts(remote.mapping, git.dir()));
+    if !trusted || !own_checkout(git) {
         return Ok(Plan::gaps_only(config, vec![CHECKOUT_NOT_TRUSTED]));
     }
     let not_synced = || Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
@@ -177,13 +183,23 @@ fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, 
     Ok(mapped)
 }
 
-/// Whether the checkout at `top`, its top-level folder, is one of the paths `mapping` trusts.
-/// Both sides are compared after resolving symlinks; a path that cannot be resolved, such as
-/// one that no longer exists, trusts nothing. A linked worktree has its own top-level folder.
+/// Whether the repository found from the current directory is the one `git`, opened at the
+/// top-level folder, reads. A repository config can name another folder as its work tree
+/// (`core.worktree`), so the top level alone would let an untrusted checkout borrow a trusted
+/// folder's name. A folder whose `.git` file points into another repository keeps its own top
+/// level, which the path check then compares.
+fn own_checkout(git: &Git) -> bool {
+    match (Git::isolated_git_dir(), git.absolute_git_dir()) {
+        (Ok(here), Ok(there)) => here == there,
+        _ => false,
+    }
+}
+
+/// Whether the checkout at `top`, its resolved top-level folder, is one of the paths `mapping`
+/// trusts. Each path is compared after resolving symlinks; a path that cannot be resolved,
+/// such as one that no longer exists, trusts nothing. A linked worktree has its own top-level
+/// folder.
 fn trusts(mapping: &Mapping, top: &Path) -> bool {
-    let Ok(top) = top.canonicalize() else {
-        return false;
-    };
     mapping
         .paths
         .iter()

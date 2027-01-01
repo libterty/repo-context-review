@@ -110,3 +110,27 @@ fn symlinked_paths_are_compared_after_resolving_them() {
     configure(&fx, &remote, &[&other]);
     assert_eq!(gap_codes(&map_in(&fx, &fx.repo)), [NOT_TRUSTED]);
 }
+
+#[test]
+fn a_repository_config_or_gitfile_pointing_at_a_trusted_checkout_plans_nothing() {
+    let (fx, remote) = pushed();
+    configure(&fx, &remote, &[&fx.repo]);
+    let trusted = fx.repo.display().to_string();
+    // An untrusted checkout whose own config names the trusted folder as its work tree: its
+    // top-level folder reads as the trusted one, but its repository is not that checkout's.
+    let forged = fx.root().join("forged");
+    let forged_arg = forged.display().to_string();
+    fx.git(&["clone", "-q", &remote, &forged_arg]);
+    fx.git(&["-C", &forged_arg, "remote", "set-head", "origin", "main"]);
+    fx.git(&["-C", &forged_arg, "config", "core.worktree", &trusted]);
+    let value = map_in(&fx, &forged);
+    assert_eq!(gap_codes(&value), [NOT_TRUSTED], "{value}");
+    assert!(!planned(&value), "{value}");
+    // A folder whose `.git` file points at the trusted repository has its own top level.
+    let shim = fx.root().join("shim");
+    std::fs::create_dir(&shim).expect("shim");
+    std::fs::write(shim.join(".git"), format!("gitdir: {trusted}/.git\n")).expect("gitfile");
+    let value = map_in(&fx, &shim);
+    assert_eq!(gap_codes(&value), [NOT_TRUSTED], "{value}");
+    assert!(!planned(&value), "{value}");
+}
