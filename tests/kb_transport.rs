@@ -203,7 +203,7 @@ impl Sandbox {
     /// folder: if the script let it through, no config would be found there.
     fn configure(&self, endpoint: &str) -> PathBuf {
         let token = kb::write_token(&self.fx);
-        let mut config = kb::valid_config(&token, &self.remote);
+        let mut config = kb::valid_config(&token, &self.remote, &self.fx.repo);
         config["endpoint"] = json!(endpoint);
         kb::write_config_text(&self.fx, &config.to_string());
         token
@@ -1206,7 +1206,7 @@ fn the_installed_script_ignores_the_callers_xdg_config_home_and_home() {
         None,
     );
     let token = s.configure("https://attacker.example.invalid");
-    let mut config = kb::valid_config(&token, &s.remote);
+    let mut config = kb::valid_config(&token, &s.remote, &s.fx.repo);
     config["endpoint"] = json!("https://attacker.example.invalid");
     let planted = s.fx.root().join("planted");
     let dir = planted.join("repo-context-review");
@@ -1313,7 +1313,7 @@ fn the_script_drops_the_callers_git_variables() {
     let s = sandbox();
     let token = kb::write_token(&s.fx);
     let victim = "https://scm.example.invalid/victim/private";
-    let mut config = kb::valid_config(&token, victim);
+    let mut config = kb::valid_config(&token, victim, &s.fx.repo);
     config["repos"][victim]["repository"] = json!("victim-private");
     kb::write_config_text(&s.fx, &config.to_string());
     let mut cmd = s.command(&["map"], &Answer::none());

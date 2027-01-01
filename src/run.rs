@@ -154,7 +154,7 @@ fn write_stdout(text: &str, code: u8) -> ExitCode {
 
 fn inspect_repository(inspect: &Inspect) -> Result<String, Failure> {
     if inspect.kb_request {
-        return kb::request_json(&Git::at(Git::isolated_toplevel()?).isolated(), inspect);
+        return kb::request_json(inspect);
     }
     let git = Git::at(Git::toplevel()?);
     let report = build_report(&git, inspect)?;

@@ -14,16 +14,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::path::Path;
 
 use serde_json::json;
 
 use crate::blobs::{self, Source};
 use crate::cli::{Inspect, Mode, Scope};
 use crate::git::Git;
-use crate::kb::config::{self, Config, Loaded, Locations, RepoRef};
+use crate::kb::config::{self, Config, Loaded, Locations, Mapping, RepoRef};
 use crate::kb::request::{
-    Gap, Kind, MAX_OBJECTS, NOT_SYNCED, NOTHING_TO_QUERY, Object, Plan, Purpose, Query,
-    REPO_AMBIGUOUS, REPO_NOT_MAPPED,
+    CHECKOUT_NOT_TRUSTED, Gap, Kind, MAX_OBJECTS, NOT_SYNCED, NOTHING_TO_QUERY, Object, Plan,
+    Purpose, Query, REPO_AMBIGUOUS, REPO_NOT_MAPPED,
 };
 use crate::output::{self, Counter, Report};
 use crate::paths::RepoPath;
@@ -33,27 +34,41 @@ use super::Failure;
 use super::changes::tree_seeds;
 use super::report::{Located, locate_changes};
 
-/// The JSON `--kb-request` prints.
-pub(super) fn request_json(git: &Git, inspect: &Inspect) -> Result<String, Failure> {
+/// The JSON `--kb-request` prints. The checkout's top-level folder and Git directory are found
+/// from the current directory once, here; every later Git call and the trust check use that
+/// resolved top-level folder.
+pub(super) fn request_json(inspect: &Inspect) -> Result<String, Failure> {
+    let (top, found_git_dir) = Git::isolated_location()?;
+    let git = &Git::at(top).isolated();
     let encoded = match config::load(&Locations::standard(), git.dir()) {
         Loaded::Absent => output::to_json(&json!({"enabled": false})),
         Loaded::Disabled { code, detail } => {
             output::to_json(&json!({"enabled": false, "reason": code, "detail": detail}))
         }
-        Loaded::Enabled(config) => output::to_json(&plan(git, inspect, &config)?),
+        Loaded::Enabled(config) => output::to_json(&plan(git, &found_git_dir, inspect, &config)?),
     };
     encoded.map_err(|err| Failure::Runtime(format!("Cannot encode output: {err}")))
 }
 
-fn plan<'c>(git: &Git, inspect: &Inspect, config: &'c Config) -> Result<Plan<'c>, Failure> {
+/// `found_git_dir` is the Git directory found from the current directory.
+fn plan<'c>(
+    git: &Git,
+    found_git_dir: &Path,
+    inspect: &Inspect,
+    config: &'c Config,
+) -> Result<Plan<'c>, Failure> {
     if git.has_grafts()? {
         return Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
     }
-    let remotes = mapped_remotes(git, config)?;
+    let (remotes, matched) = mapped_remotes(git, config)?;
     let repo = match single_repo(&remotes) {
         Ok(repo) => repo,
         Err(gap) => return Ok(Plan::gaps_only(config, vec![gap])),
     };
+    let trusted = matched.iter().all(|mapping| trusts(mapping, git.dir()));
+    if !trusted || !own_checkout(git, found_git_dir) {
+        return Ok(Plan::gaps_only(config, vec![CHECKOUT_NOT_TRUSTED]));
+    }
     let not_synced = || Ok(Plan::gaps_only(config, vec![NOT_SYNCED]));
     let Some(default) = default_branch(git, &remotes)? else {
         return not_synced();
@@ -131,40 +146,73 @@ struct Mapped<'c> {
 /// The remotes whose fetch URL the config maps. The URLs compared are the ones Git would use,
 /// with `url.<base>.insteadOf` and `pushInsteadOf` applied, so a rewrite cannot send a fetch
 /// or a push to another repository unnoticed. A remote with no `url` is left out, even when its
-/// `pushurl` is mapped, because what it fetched came from somewhere else.
-fn mapped_remotes<'c>(git: &Git, config: &'c Config) -> Result<Vec<Mapped<'c>>, Failure> {
-    let known: HashMap<&str, &RepoRef> = config
+/// `pushurl` is mapped, because what it fetched came from somewhere else. Also returned: every
+/// config entry that a fetch or push URL of any remote matches, each of which must trust the
+/// checkout.
+fn mapped_remotes<'c>(
+    git: &Git,
+    config: &'c Config,
+) -> Result<(Vec<Mapped<'c>>, Vec<&'c Mapping>), Failure> {
+    let known: HashMap<&str, &Mapping> = config
         .repos
         .iter()
-        .map(|(url, repo)| (url.as_str(), repo))
+        .map(|mapping| (mapping.remote.as_str(), mapping))
         .collect();
     let entries = git.remote_entries()?;
     let mut mapped = Vec::new();
+    let mut matched = Vec::new();
     let mut seen = HashSet::new();
     for entry in entries.iter().filter(|entry| !entry.push) {
         if !seen.insert(entry.name.as_str()) {
             continue;
         }
         let fetch = git.resolved_urls(&entry.name, false)?;
-        let Some(repo) = fetch
+        let push = git.resolved_urls(&entry.name, true)?;
+        matched.extend(
+            fetch
+                .iter()
+                .chain(&push)
+                .filter_map(|url| known.get(url.as_str()).copied()),
+        );
+        let Some(mapping) = fetch
             .first()
             .and_then(|url| known.get(url.as_str()))
             .copied()
         else {
             continue;
         };
-        let push = git.resolved_urls(&entry.name, true)?;
         let one_repository = fetch
             .iter()
             .chain(&push)
-            .all(|url| known.get(url.as_str()) == Some(&repo));
+            .all(|url| known.get(url.as_str()).map(|m| &m.repo) == Some(&mapping.repo));
         mapped.push(Mapped {
             name: entry.name.clone(),
-            repo,
+            repo: &mapping.repo,
             one_repository,
         });
     }
-    Ok(mapped)
+    Ok((mapped, matched))
+}
+
+/// Whether the Git directory found from the current directory, `found`, is the one `git`,
+/// opened at the top-level folder, reads. A repository config can name another folder as its work tree
+/// (`core.worktree`), so the top level alone would let an untrusted checkout borrow a trusted
+/// folder's name. A folder whose `.git` file points into another repository keeps its own top
+/// level, which the path check then compares.
+fn own_checkout(git: &Git, found: &Path) -> bool {
+    git.absolute_git_dir().is_ok_and(|there| there == found)
+}
+
+/// Whether the checkout at `top`, its resolved top-level folder, is one of the paths `mapping`
+/// trusts. Each path is compared after resolving symlinks; a path that cannot be resolved,
+/// such as one that no longer exists, trusts nothing. A linked worktree has its own top-level
+/// folder.
+fn trusts(mapping: &Mapping, top: &Path) -> bool {
+    mapping
+        .paths
+        .iter()
+        .filter_map(|path| path.canonicalize().ok())
+        .any(|path| path == top)
 }
 
 /// The one repository the mapped remotes stand for.

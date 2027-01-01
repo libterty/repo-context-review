@@ -68,7 +68,10 @@ fn pushed() -> Pushed {
 /// Writes a valid config that maps the fixture's remote and returns the token path.
 fn configure(p: &Pushed) -> PathBuf {
     let token = kb::write_token(&p.fx);
-    kb::write_config_text(&p.fx, &kb::valid_config(&token, &p.remote).to_string());
+    kb::write_config_text(
+        &p.fx,
+        &kb::valid_config(&token, &p.remote, &p.fx.repo).to_string(),
+    );
     token
 }
 
@@ -144,7 +147,7 @@ fn a_config_reached_through_xdg_config_home_inside_the_repository_is_refused() {
     let file = planted.join("repo-context-review").join("kb.json");
     std::fs::write(
         &file,
-        kb::valid_config(&token, &p.remote)
+        kb::valid_config(&token, &p.remote, &p.fx.repo)
             .to_string()
             .replace("kb.example.invalid", "evil.example.invalid"),
     )
@@ -176,7 +179,10 @@ fn a_symlinked_config_and_a_token_in_a_repository_are_refused() {
     let token = other.join("token");
     std::fs::write(&token, "x").expect("write");
     chmod(&token, 0o600);
-    kb::write_config_text(&p.fx, &kb::valid_config(&token, &p.remote).to_string());
+    kb::write_config_text(
+        &p.fx,
+        &kb::valid_config(&token, &p.remote, &p.fx.repo).to_string(),
+    );
     let value = request(&p, &["map", "--kb-request"]);
     assert!(
         disabled_reason(&value).1.contains("Git repository"),
@@ -213,7 +219,7 @@ fn a_config_inside_another_git_checkout_is_refused() {
     let other = p.fx.root().join("other");
     std::fs::create_dir_all(&other).expect("other");
     p.fx.git(&["init", "-q", other.to_str().expect("path")]);
-    let mut config = kb::valid_config(&token, &p.remote);
+    let mut config = kb::valid_config(&token, &p.remote, &p.fx.repo);
     config["endpoint"] = json!("https://attacker.example.invalid");
     for base in [other.join("cfg"), p.fx.root().join("plain-cfg")] {
         let dir = base.join("repo-context-review");
@@ -254,7 +260,7 @@ fn the_callers_git_environment_cannot_map_this_checkout_to_another_repository() 
     let p = pushed();
     let token = kb::write_token(&p.fx);
     let victim = "https://scm.example.invalid/victim/private";
-    let mut config = kb::valid_config(&token, victim);
+    let mut config = kb::valid_config(&token, victim, &p.fx.repo);
     config["repos"][victim]["repository"] = json!("victim-private");
     kb::write_config_text(&p.fx, &config.to_string());
     let key = format!("url.{victim}.insteadOf");
@@ -539,7 +545,12 @@ fn a_remote_the_config_does_not_map_has_a_gap() {
     let token = kb::write_token(&p.fx);
     kb::write_config_text(
         &p.fx,
-        &kb::valid_config(&token, "https://scm.example.invalid/example-org/other").to_string(),
+        &kb::valid_config(
+            &token,
+            "https://scm.example.invalid/example-org/other",
+            &p.fx.repo,
+        )
+        .to_string(),
     );
     let value = request(&p, &["review", "--base", "origin/main", "--kb-request"]);
     assert_eq!(value["requests"], json!([]));
@@ -549,7 +560,10 @@ fn a_remote_the_config_does_not_map_has_a_gap() {
     let other = p.fx.root().join("second.git").display().to_string();
     p.fx.git(&["init", "-q", "--bare", &other]);
     p.fx.git(&["remote", "add", "second", &other]);
-    kb::write_config_text(&p.fx, &kb::valid_config(&token, &other).to_string());
+    kb::write_config_text(
+        &p.fx,
+        &kb::valid_config(&token, &other, &p.fx.repo).to_string(),
+    );
     let value = request(&p, &["review", "--base", "origin/main", "--kb-request"]);
     assert_eq!(gap_codes(&value), ["kb_not_synced"], "{value}");
 }
@@ -558,7 +572,7 @@ fn a_remote_the_config_does_not_map_has_a_gap() {
 fn the_outward_request_exists_only_when_the_config_has_an_outward_audience() {
     let p = pushed();
     let token = kb::write_token(&p.fx);
-    let mut config = kb::valid_config(&token, &p.remote);
+    let mut config = kb::valid_config(&token, &p.remote, &p.fx.repo);
     config["audiences"] = json!({"internal": "self"});
     config
         .as_object_mut()
@@ -620,7 +634,10 @@ fn a_commit_fetched_from_an_unmapped_url_is_not_sent_for_a_mapped_push_url() {
     let p = pushed();
     let mapped = bare_repo(&p, "mapped.git");
     let token = kb::write_token(&p.fx);
-    kb::write_config_text(&p.fx, &kb::valid_config(&token, &mapped).to_string());
+    kb::write_config_text(
+        &p.fx,
+        &kb::valid_config(&token, &mapped, &p.fx.repo).to_string(),
+    );
     // `origin` fetches from an unmapped repository and pushes to the mapped one.
     p.fx.git(&["remote", "set-url", "--push", "origin", &mapped]);
     let value = request(

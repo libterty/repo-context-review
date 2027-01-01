@@ -30,7 +30,11 @@ fn chmod(path: &Path, mode: u32) {
 /// A valid config with `OVERRIDE_ENDPOINT`, in a private folder outside the repository.
 fn write_override(fx: &Fixture) -> PathBuf {
     let token = kb::write_token(fx);
-    let mut config = kb::valid_config(&token, "https://scm.example.invalid/example-org/repo-17");
+    let mut config = kb::valid_config(
+        &token,
+        "https://scm.example.invalid/example-org/repo-17",
+        &fx.repo,
+    );
     config["endpoint"] = json!(OVERRIDE_ENDPOINT);
     let dir = fx.root().join("override");
     std::fs::create_dir_all(&dir).expect("dir");
@@ -145,7 +149,7 @@ mod test_build {
         let path = write_override(&fx);
         // A home config naming another endpoint loses.
         let home_token = kb::write_token(&fx);
-        let mut home = kb::valid_config(&home_token, "https://scm.example.invalid/x/y");
+        let mut home = kb::valid_config(&home_token, "https://scm.example.invalid/x/y", &fx.repo);
         home["endpoint"] = json!("https://home.example.invalid");
         kb::write_config_text(&fx, &home.to_string());
         let plan = kb::stdout_json(&run_with(&fx, &path));
@@ -182,6 +186,7 @@ mod test_build {
         let home = kb::valid_config(
             &home_token,
             "https://scm.example.invalid/example-org/repo-17",
+            &fx.repo,
         );
         kb::write_config_text(&fx, &home.to_string());
         let mut cmd = Command::new(BIN);

@@ -118,7 +118,7 @@ fn without_the_flag_the_output_is_byte_identical_whatever_is_configured() {
     {
         let token = kb::write_token(&fx);
         let remote = "https://scm.example.invalid/example-org/repo-17";
-        let config = kb::valid_config(&token, remote);
+        let config = kb::valid_config(&token, remote, &fx.repo);
         kb::write_config_text(&fx, &config.to_string());
     }
     let after: Vec<Vec<u8>> = COMMANDS
