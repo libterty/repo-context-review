@@ -5,8 +5,9 @@
 //! sections and their order, the labels, the pinned links, the reviewed commit, and the
 //! markup GitHub renders. Then it warns about backticked names and paths that the reviewed
 //! commit of the repository in the current directory does not contain; a warning never fails
-//! the check. Nothing is written, and Git runs with `GIT_NO_LAZY_FETCH` (Git 2.44+ honors it)
-//! and no transport allowed, so no Git fetches.
+//! the check. Nothing is written, and Git runs with `GIT_NO_LAZY_FETCH` (Git 2.45.0+ and the
+//! maintenance releases 2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4 and 2.44.1 honor it) and no
+//! transport allowed, so no Git fetches.
 //!
 //! This file holds the entry point and the checks both kinds share: markup, collapsed
 //! sections and requester lines. `parse` splits the body into lines and `<details>`
