@@ -8,6 +8,8 @@ What counts as a major, minor or patch change for the CLI and JSON output is def
 
 ## [Unreleased]
 
+## [1.9.0] - 2027-01-02
+
 ### Added
 
 - A test-only cargo feature, `test-kb-config`, makes the binary read the user's knowledge base config from the absolute path in `RCR_TEST_KB_CONFIG`, for the knowledge-platform baseline. It is off by default and never enabled by a release or `install user`; the default binary and `repo-context-review-kb` contain no code that reads the variable, the file and its token pass the usual trust rules, and the administrator's file can still switch the client off.
@@ -221,7 +223,8 @@ First release. The skill runs a Rust binary, and the JSON output and CLI are a s
 - Frozen JSON and CLI contract with a version policy ([#52](https://github.com/libterty/repo-context-review/pull/52)).
 - Release archives for four platforms with `SHA256SUMS` and build provenance attestations ([#46](https://github.com/libterty/repo-context-review/pull/46)).
 
-[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/libterty/repo-context-review/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/libterty/repo-context-review/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/libterty/repo-context-review/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/libterty/repo-context-review/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/libterty/repo-context-review/compare/v1.6.0...v1.6.1
